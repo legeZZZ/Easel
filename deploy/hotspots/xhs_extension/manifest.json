@@ -1,0 +1,40 @@
+{
+  "manifest_version": 3,
+  "name": "笔记数据采集",
+  "version": "0.2.2",
+  "minimum_chrome_version": "111",
+  "description": "点击扩展按钮，将当前小红书创作者数据页已返回的笔记上传至热点工作台。",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEApus3BdIzs2d7AxyUczhQLU30fh/hGTYY3Sj2EuWHXpSbWDlDUJaVPsq1KyhwtHlmc3SgL8uEeEcx6BaAdONjwCgoPzPoGas10dIPIx965Dafi3C6yZoKRZ6Qyiz3o7xIp3//C96zqUpnbITl3pAzHamDit6y6UEfXlk8oGPqpIxAVGwsXe7cn25ObIrp7NeGSOJ+HRIaHcJrrgPYluFQTAKBzo24AJXy0KsbCkouRgv0SPQihdgqhN72kQ50AC0DrbMLaU6jK7++15N8MoS9KUml7X8mro56Azbthky5e2+qRzaQCcuxfz//y93A1SecMAEzsOnTXFCTTaOfOng5awIDAQAB",
+  "host_permissions": [
+    "https://creator.xiaohongshu.com/*",
+    "https://124.221.86.114/*"
+  ],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "action": {
+    "default_title": "笔记数据采集 · 点击上传当前页"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://creator.xiaohongshu.com/*"
+      ],
+      "js": [
+        "observer.js"
+      ],
+      "run_at": "document_start",
+      "world": "MAIN"
+    },
+    {
+      "matches": [
+        "https://creator.xiaohongshu.com/*"
+      ],
+      "js": [
+        "page.js"
+      ],
+      "run_at": "document_start"
+    }
+  ]
+}

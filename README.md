@@ -339,6 +339,7 @@ API 直连模式不提供此 OpenClaw 专用开关。
 |---|---|
 | `easel web [--port 7860]` | 启动 Web 工作台 |
 | `easel chat` | 在终端开启多轮对话并选择账号画像 |
+| `easel trends [scan\|watch\|show]` | 采集热点事件、持续监测或读取已保存的事件 |
 | `easel skill <name> -i "..." [-p <画像>]` | 直接运行指定 Skill；输入也可以是文件路径 |
 | `easel doctor` | 检查 Python、Node.js、OpenClaw 和关键配置 |
 | `easel ping` | 检查 gateway 与 Agent 连通性 |
@@ -353,6 +354,10 @@ easel skill quality-gate -i "这是一段待发布文案" -p 科技数码达人
 ```
 
 Web 工作台提供同样的能力，并额外管理会话、素材、账号、画像、内容库和发布状态。拖入对话框的素材会作为结构化附件传给 Agent，用户消息只显示实际输入的文字。
+
+「热点雷达」会在本机页面打开时更新实时热点。榜单只采用最近 15 分钟的有效快照，按在榜平台数、最佳名次和升幅排序。来源状态会显示平台的快照时间或直取时间。可常驻运行 `easel trends watch`，在首次建立基线后接收新上榜、上升和跨平台提醒。将 `config/trend-monitor.example.json` 复制为 `config/trend-monitor.json` 可调整热榜来源与采集间隔，`EASEL_NEWSNOW_URL` 可指向自托管的 `/api/s` 地址。
+
+在「实时热点」点击「下载 Markdown」，或运行 `easel trends scan > 热点.md`，即可导出 Top 30。报告包含健康保险与健康生活选题候选、事件概述和逐平台来源。需要结构化数据时使用 `--format json`。
 
 ## 🧬 账号画像
 

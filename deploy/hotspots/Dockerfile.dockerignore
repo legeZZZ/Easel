@@ -1,0 +1,15 @@
+**
+!deploy/
+!deploy/hotspots/
+!deploy/hotspots/requirements.txt
+!deploy/hotspots/wheels/
+!deploy/hotspots/wheels/*.whl
+!easel/
+!easel/__init__.py
+!easel/timeouts.py
+!easel/trends/
+!easel/trends/**
+easel/trends/**/__pycache__/
+easel/trends/**/*.pyc
+!config/
+!config/trend-monitor.example.json

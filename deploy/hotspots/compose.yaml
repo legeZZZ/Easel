@@ -1,0 +1,41 @@
+name: easel-hotspots
+services:
+  app:
+    build:
+      context: ../..
+      dockerfile: deploy/hotspots/Dockerfile
+      args:
+        PIP_INDEX_URL: ${HOTSPOT_PIP_INDEX_URL:-https://pypi.org/simple}
+    environment:
+      HOTSPOT_READ_TOKEN: ${HOTSPOT_READ_TOKEN:?Set a read token}
+      HOTSPOT_WRITE_TOKEN: ${HOTSPOT_WRITE_TOKEN:?Set a write token}
+      HOTSPOT_TEAM_OWNER_USERNAME: ${HOTSPOT_TEAM_OWNER_USERNAME:-}
+      XAI_API_KEY: ${XAI_API_KEY:-}
+      HOTSPOT_XAI_MODEL: ${HOTSPOT_XAI_MODEL:-}
+      EASEL_NEWSNOW_URL: ${EASEL_NEWSNOW_URL:-https://newsnow.busiyi.world/api/s}
+    ports:
+      - "127.0.0.1:17862:8080"
+    volumes:
+      - sqlite:/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/healthz', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+  https:
+    image: caddy:2-alpine
+    environment:
+      HOTSPOT_ADDRESS: ${HOTSPOT_ADDRESS:?Set the public IP or DNS name}
+    ports:
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy:/data
+    depends_on:
+      app:
+        condition: service_healthy
+    restart: unless-stopped
+volumes:
+  sqlite:
+  caddy:

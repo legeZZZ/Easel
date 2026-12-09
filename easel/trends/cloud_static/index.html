@@ -1,0 +1,372 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>热点雷达 · 小时榜单</title>
+  <link rel="stylesheet" href="/static/dashboard.css?v=lingxi-report-1">
+  <link rel="stylesheet" href="/static/lingxi-report.css?v=1">
+  <script defer src="/static/dashboard.js?v=lingxi-report-1"></script>
+  <script defer src="/static/matrix.js?v=publishing-accounts-1"></script>
+  <script defer src="/static/xhs-notes.js?v=account-detail-1"></script>
+  <script defer src="/static/lingxi-report.js?v=1"></script>
+  <script defer src="/static/publishing-accounts.js?v=lingxi-report-1"></script>
+  <script defer src="/static/member-admin.js?v=team-usage-1"></script>
+  <script defer src="/static/desk.js?v=team-usage-1"></script>
+</head>
+<body>
+  <header class="masthead">
+    <div class="masthead-inner">
+      <div class="brand"><span class="signal" aria-hidden="true"><i></i><i></i><i></i></span>热点雷达</div>
+      <nav aria-label="个人账号"><span id="account-name"></span><button id="logout" class="quiet" hidden>退出</button></nav>
+    </div>
+  </header>
+  <main>
+    <section id="access" class="access surface">
+      <h1>打开热点雷达</h1>
+      <form id="login">
+        <label for="username">账号</label>
+        <input id="username" name="username" autocomplete="username" required pattern="[a-z0-9][a-z0-9_.\-]{1,39}">
+        <label for="password">密码</label>
+        <input id="password" name="password" type="password" autocomplete="current-password" required maxlength="256">
+        <button type="submit" class="primary">进入工作台</button>
+      </form>
+      <form id="activate" hidden>
+        <label for="activation-code">一次性邀请</label>
+        <input id="activation-code" name="code" type="password" required autocomplete="off">
+        <label for="new-password">设置密码（至少 12 个字符）</label>
+        <input id="new-password" name="password" type="password" required minlength="12" maxlength="256" autocomplete="new-password">
+        <button type="submit" class="primary">激活并登录</button>
+      </form>
+      <form id="change-password" hidden>
+        <p>你已用初始密码登录。请设置之后使用的个人密码。</p>
+        <label for="personal-password">新密码（至少 12 个字符）</label>
+        <input id="personal-password" name="new_password" type="password" required minlength="12" maxlength="256" autocomplete="new-password">
+        <label for="password-confirmation">确认新密码</label>
+        <input id="password-confirmation" name="confirmation" type="password" required minlength="12" maxlength="256" autocomplete="new-password">
+        <button type="submit" class="primary">更新密码并进入工作台</button>
+      </form>
+      <button type="button" id="activation-toggle" class="quiet">使用邀请激活</button>
+      <p id="login-status" class="error" role="status"></p>
+    </section>
+
+    <div id="radar-layout" class="radar-layout" hidden>
+      <nav class="radar-sidebar" aria-label="热点雷达栏目">
+        <a href="#hotspot-workspace" id="hotspot-link">热点走势</a>
+        <a href="#creator-desk" id="desk-link" hidden>创作与复盘</a>
+        <a href="#publishing-accounts" id="publishing-link" hidden>账号管理</a>
+        <a href="#member-admin" id="member-admin-link" hidden>成员管理</a>
+        <details id="lingxi-menu">
+          <summary>灵犀报告</summary>
+          <div class="radar-subnav">
+            <a href="#lingxi-report/topics" data-lingxi-page="topics">话题</a>
+            <a href="#lingxi-report/content" data-lingxi-page="content">内容</a>
+            <a href="#lingxi-report/learnings" data-lingxi-page="learnings">经验总结</a>
+            <a href="#lingxi-report/ideas" data-lingxi-page="ideas">试做选题</a>
+          </div>
+        </details>
+      </nav>
+      <section id="workspace" hidden aria-labelledby="title">
+      <div id="hotspot-workspace">
+      <div class="page-head">
+        <div><h1 id="title">热点走势</h1><p id="last-check">等待小时快照</p></div>
+        <button id="refresh" class="quiet">刷新页面数据</button>
+      </div>
+      <p id="password-saved" role="status" hidden>密码已更新。下次请使用新密码登录。</p>
+      <p id="workspace-status" class="error" role="status" hidden></p>
+      <div id="tracks" class="track-switch" role="group" aria-label="选题赛道">
+        <button type="button" data-track="health" aria-pressed="true">健康赛道</button>
+        <button type="button" data-track="ai" aria-pressed="false">AI 赛道</button>
+        <button type="button" data-track="insurance" aria-pressed="false">健康保险职业人</button>
+      </div>
+      <details id="insurance-track-intro" hidden>
+        <summary>保险账号定位与写作边界</summary>
+        <p>把健康险里该提前知道的事，讲给正在办事的家属听。结论以合同和当地规定为准。</p>
+        <p>不推产品，不点名产品或公司，不承诺赔付，不留联系方式或引导获客。理赔案例采用明确标注的虚构示例，或经当事人同意的匿名经历。</p>
+      </details>
+      <div class="controls surface">
+        <div><label for="snapshot">小时快照</label><select id="snapshot"></select></div>
+        <div><label for="query">搜索热点或切入点</label><input id="query" type="search" placeholder="输入热点或切入点关键词"></div>
+      </div>
+      <div id="range" class="segments shared-range" role="group" aria-label="榜单与走势时间窗口">
+        <span>榜单与走势</span>
+        <button data-hours="6" aria-pressed="false">6 小时</button><button data-hours="24" aria-pressed="true">24 小时</button><button data-hours="72" aria-pressed="false">3 天</button><button data-hours="168" aria-pressed="false">7 天</button>
+      </div>
+      <section class="surface platform-switcher" aria-label="平台筛选">
+        <div class="platform-switcher-head">
+          <button id="all-platforms" type="button" class="quiet" aria-pressed="true">全部平台</button>
+          <p id="coverage"></p>
+        </div>
+        <div id="platforms" class="platforms" role="group" aria-label="分平台热榜"></div>
+      </section>
+
+      <div class="main-grid">
+        <section class="surface ranking" aria-labelledby="ranking-title">
+          <div class="section-head"><div><h2 id="ranking-title">跨平台热点</h2><p id="ranking-caption"></p></div><button id="archive-toggle" type="button" class="quiet" hidden>查看归档原榜</button></div>
+          <div id="board-kind" class="segments" role="group" aria-label="热点类型">
+            <button type="button" data-kind="event" aria-pressed="false">事件热点 Top 30</button>
+            <button type="button" data-kind="backup" aria-pressed="false">常青与补充候选</button>
+            <button type="button" data-kind="all" aria-pressed="true">全部类型</button>
+          </div>
+          <div id="angle-filters" class="angle-filters">
+            <label>切入点方向<select id="angle-filter"></select></label>
+            <label>推理批次<select id="inference-run"><option value="">全部批次</option></select></label>
+            <div class="segments"><button id="unmatched-toggle" type="button" aria-pressed="false">未匹配 Grok</button></div>
+          </div>
+          <ol id="ranking"></ol>
+        </section>
+        <section class="surface trajectory" aria-labelledby="topic-title">
+          <div class="section-head"><h2 id="topic-title">选择榜单中的话题</h2></div>
+          <div id="topic-tabs" class="topic-tabs" role="tablist" aria-label="话题详情">
+            <button id="trend-tab" type="button" role="tab" aria-selected="true" aria-controls="trend-panel">话题趋势</button>
+            <button id="options-tab" type="button" role="tab" aria-selected="false" aria-controls="topic-options" tabindex="-1">选题方向</button>
+          </div>
+          <div id="trend-panel" role="tabpanel" aria-labelledby="trend-tab">
+            <div class="chart-wrap"><canvas id="chart" aria-label="各平台小时排名走势"></canvas></div>
+            <div id="legend" class="legend"></div>
+            <div id="topic-sources" class="legend" aria-label="所选快照的原榜链接"></div>
+            <p id="trend-status" class="muted" role="status"></p>
+            <details id="point-detail" hidden><summary>查看逐小时数据</summary><div id="points" class="point-table"></div></details>
+          </div>
+          <div id="topic-options" role="tabpanel" aria-labelledby="options-tab" hidden>
+            <p id="selection-status" role="status" hidden></p>
+            <section id="topic-angles" aria-labelledby="topic-angles-heading">
+              <div class="topic-angle-header"><h3 id="topic-angles-heading">Grok 切入点</h3><span id="topic-angle-count"></span></div>
+              <div id="topic-angle-list"></div>
+            </section>
+            <section id="preset-options" aria-labelledby="options-heading">
+              <h3 id="options-heading">预设方向</h3>
+              <div id="options-list"></div>
+            </section>
+          </div>
+        </section>
+      </div>
+      <dialog id="claim-dialog" aria-labelledby="claim-title">
+        <form id="claim-form" class="desk-stack">
+          <h2 id="claim-title">认领选题</h2>
+          <p id="claim-angle"></p>
+          <label>发布账号<select name="publishing_account_id" required></select></label>
+          <a id="claim-manage-account" href="#publishing-accounts" hidden>去账号管理登记账号</a>
+          <label>内容类型<select name="content_type" required></select></label>
+          <div class="desk-actions">
+            <button type="submit" class="primary" disabled>保存认领</button>
+            <button type="button" id="claim-cancel" class="quiet">取消</button>
+          </div>
+          <p id="claim-status" role="status"></p>
+        </form>
+      </dialog>
+      <section id="creator-desk" class="surface desk-section" aria-labelledby="desk-heading">
+        <div class="section-head"><h2 id="desk-heading">创作与复盘</h2></div>
+        <div id="desk-filters" class="desk-body desk-fields">
+          <label id="owner-field" hidden>选题人<select id="owner-filter"><option value="">全部</option></select></label>
+          <label>发布平台<input id="publication-filter" placeholder="如 小红书"></label>
+          <label>选题方向<select id="direction-filter"><option value="">全部</option></select></label>
+          <label>搜索热点<input type="search" id="desk-query" placeholder="热点标题或切入点"></label>
+        </div>
+        <p id="desk-status" class="desk-body" role="status"></p>
+        <div id="desk-choices" class="desk-body"></div>
+        <button id="desk-more" class="quiet desk-control" hidden>加载更多</button>
+        <details id="matrix-review">
+          <summary>矩阵归属登记</summary>
+          <div id="matrix-review-list" class="desk-body"></div>
+          <button id="matrix-review-more" type="button" class="quiet desk-control" hidden>加载更多登记</button>
+        </details>
+        <details id="note-review">
+          <summary>历史切入点备注</summary>
+          <div id="review-notes" class="desk-body"></div>
+          <button id="review-notes-more" type="button" class="quiet desk-control" hidden>加载更多备注</button>
+        </details>
+        <details><summary>AI 案例库</summary><div id="desk-cases" class="desk-body"></div></details>
+        <details id="metrics-import" hidden>
+          <summary>导入表现数据 CSV</summary>
+          <form id="metrics-import-form" class="desk-body desk-stack">
+            <label>粘贴 CSV，空值留空<textarea name="csv" rows="4" required maxlength="50000" placeholder="publication_id,day,views,likes,comments,saves,shares"></textarea></label>
+            <button type="submit" class="quiet">导入数据</button>
+          </form>
+        </details>
+      </section>
+      <section class="surface storage" aria-labelledby="storage-title">
+        <div class="section-head"><h2 id="storage-title">数据增长与容量</h2></div>
+        <div id="storage-stats" class="storage-stats" role="status"></div>
+        <p id="storage-estimate" class="muted"></p>
+        <details id="storage-detail" hidden><summary>查看最近 24 份小时快照的新增记录</summary><div id="storage-hours" class="point-table"></div></details>
+      </section>
+      </div>
+      <section id="member-admin" hidden aria-labelledby="member-admin-title">
+        <div class="page-head">
+          <div>
+            <a class="publishing-back" href="#hotspot-workspace">← 返回热点走势</a>
+            <h1 id="member-admin-title" tabindex="-1">成员管理</h1>
+          </div>
+        </div>
+        <section class="surface account-data-section" aria-labelledby="member-invite-title">
+          <h2 id="member-invite-title">开通工作台账号</h2>
+          <form id="invite-form" class="desk-fields member-invite">
+            <label>登录账号<input name="username" required autocomplete="off" minlength="2" maxlength="40" pattern="[a-z0-9][a-z0-9_.\-]{1,39}" placeholder="小写字母、数字或短横线"></label>
+            <label>显示名称<input name="display_name" required maxlength="48"></label>
+            <label>角色<select name="role"><option value="agent">代理人</option><option value="editor">运营</option><option value="admin">管理员</option></select></label>
+            <button type="submit" class="primary">生成一次性邀请</button>
+          </form>
+          <p id="member-invite-status" role="status"></p>
+          <div id="invite-result" class="member-invite-result" hidden>
+            <label>邀请链接<input id="member-invite-url" readonly></label>
+            <button type="button" id="member-invite-copy" class="quiet">复制链接</button>
+          </div>
+        </section>
+        <section class="surface account-data-section" aria-labelledby="login-report-title">
+          <div class="account-section-head">
+            <h2 id="login-report-title">登录使用报表</h2>
+            <div class="account-section-controls">
+              <div class="trend-metric-field"><label for="login-report-days">统计周期</label><select id="login-report-days"><option value="7">近 7 天</option><option value="14">近 14 天</option><option value="30">近 30 天</option></select></div>
+              <button type="button" id="login-report-refresh" class="quiet">刷新报表</button>
+            </div>
+          </div>
+          <p id="login-report-status" role="status"></p>
+          <dl id="login-report-summary" class="account-summary" aria-label="成员登录概览"></dl>
+          <div id="login-report-table" class="account-data-table" tabindex="0" aria-label="每位成员的登录频率"></div>
+          <details id="login-activity"><summary>查看最近 100 条登录、激活和退出记录</summary><div id="login-activity-items" class="account-data-table"></div></details>
+        </section>
+      </section>
+      <section id="publishing-accounts" hidden aria-labelledby="publishing-title">
+        <div class="page-head publishing-head">
+          <div>
+            <a class="publishing-back" href="#hotspot-workspace">← 返回热点走势</a>
+            <h1 id="publishing-title" tabindex="-1">账号管理</h1>
+            <p>登记你负责的抖音、小红书和微信视频号，记录各账号的内容定位。</p>
+          </div>
+          <button id="publishing-add" class="primary" type="button">＋ 登记我的账号</button>
+        </div>
+        <form id="publishing-form" class="surface desk-stack" hidden>
+          <h2 id="publishing-form-title">登记我的账号</h2>
+          <div class="publishing-fields">
+            <label>发布平台
+              <select name="platform" required>
+                <option value="">选择发布平台</option>
+                <option value="douyin">抖音</option>
+                <option value="xiaohongshu">小红书</option>
+                <option value="wechat_channels">微信视频号</option>
+              </select>
+            </label>
+            <label>账号名称<input name="name" required maxlength="100" placeholder="平台上显示的昵称"></label>
+            <label>平台账号标识<input name="platform_account" maxlength="120" placeholder="抖音号、小红书号或视频号 ID"></label>
+            <label>主页分享链接<input name="profile_url" inputmode="url" maxlength="2400" placeholder="可直接粘贴 App 复制的分享内容"></label>
+          </div>
+          <p class="publishing-hint">平台账号标识和主页分享链接至少填一项，可同时填写。</p>
+          <label>账号定位<textarea name="positioning" rows="3" required maxlength="800" placeholder="例如：面向职场人，用实拍和清单讲通勤运动与作息管理。"></textarea></label>
+          <fieldset id="publishing-audience" class="publishing-audience">
+            <legend>目标人群 <small>选填，可多选</small></legend>
+            <p id="publishing-audience-count" role="status"></p>
+            <div id="publishing-audience-tree"></div>
+          </fieldset>
+          <label class="publishing-check"><input name="active" type="checkbox" checked> 使用中</label>
+          <div class="desk-actions">
+            <button type="submit" class="primary">保存账号</button>
+            <button type="button" id="publishing-save-without-link" class="quiet" hidden>仅用账号标识保存</button>
+            <button type="button" id="publishing-cancel" class="quiet">取消</button>
+          </div>
+          <p id="publishing-form-status" role="status"></p>
+        </form>
+        <section class="surface publishing-directory" aria-labelledby="publishing-list-title">
+          <div class="publishing-toolbar">
+            <h2 id="publishing-list-title">团队账号</h2>
+            <div id="publishing-scope" class="segments" role="group" aria-label="账号范围">
+              <button type="button" data-scope="team" aria-pressed="true">团队账号</button>
+              <button type="button" data-scope="mine" aria-pressed="false">我的账号</button>
+            </div>
+            <label>筛选平台<select id="publishing-platform">
+              <option value="">全部平台</option>
+              <option value="douyin">抖音</option>
+              <option value="xiaohongshu">小红书</option>
+              <option value="wechat_channels">微信视频号</option>
+            </select></label>
+          </div>
+          <p id="publishing-status" role="status"></p>
+          <div id="publishing-list" class="publishing-list"></div>
+        </section>
+        <details id="matrix-knowledge" class="surface desk-section">
+          <summary>三维矩阵知识库</summary>
+          <div id="matrix-content" class="desk-body"></div>
+        </details>
+      </section>
+      <section id="publishing-detail" hidden aria-labelledby="publishing-detail-title">
+        <div class="page-head">
+          <div>
+            <a class="publishing-back" href="#publishing-accounts">← 返回账号管理</a>
+            <h1 id="publishing-detail-title" tabindex="-1">账号详情</h1>
+            <p id="publishing-detail-meta"></p>
+          </div>
+          <button type="button" id="publishing-detail-refresh" class="quiet">刷新数据</button>
+        </div>
+        <p id="publishing-detail-status" role="status"></p>
+        <div id="publishing-detail-profile" class="surface account-data-section" hidden>
+          <h2>账号定位</h2>
+          <p id="publishing-detail-positioning" class="publishing-positioning"></p>
+          <ul id="publishing-detail-audience" class="publishing-audience-tags" aria-label="目标人群" hidden></ul>
+          <a id="publishing-detail-link" target="_blank" rel="noopener noreferrer" hidden>打开平台主页</a>
+        </div>
+        <div id="xhs-account-data" hidden>
+          <dl id="xhs-account-summary" class="account-summary" aria-label="同步概览"></dl>
+          <section id="xhs-account-trend" class="surface account-data-section" aria-labelledby="xhs-trend-title">
+            <div class="account-section-head">
+              <div><h2 id="xhs-trend-title" tabindex="-1">同步趋势</h2><p id="xhs-trend-subtitle"></p></div>
+              <div class="account-section-controls">
+                <button type="button" id="xhs-trend-reset" class="quiet" hidden>返回账号趋势</button>
+                <div class="trend-metric-field"><label for="xhs-trend-metric">指标</label><select id="xhs-trend-metric"></select></div>
+              </div>
+            </div>
+            <p id="xhs-trend-status" role="status"></p>
+            <div class="account-chart" id="xhs-chart-wrap" hidden>
+              <canvas id="xhs-trend-chart" role="img" aria-label="指标按同步时间变化"></canvas>
+            </div>
+            <details id="xhs-sync-history" hidden>
+              <summary>查看同步明细</summary>
+              <div id="xhs-sync-list" class="account-data-table"></div>
+            </details>
+          </section>
+          <section class="surface account-data-section" aria-labelledby="xhs-notes-title">
+            <div class="account-section-head"><h2 id="xhs-notes-title">笔记明细</h2></div>
+            <p id="xhs-notes-status" role="status"></p>
+            <div id="xhs-notes-list" class="account-data-table" tabindex="0" aria-label="笔记指标表"></div>
+            <button id="xhs-notes-more" class="quiet" type="button" hidden>加载更多笔记</button>
+          </section>
+        </div>
+      </section>
+        <section id="lingxi-report-view" hidden aria-labelledby="lingxi-report-title">
+          <header class="lingxi-header">
+            <p id="lingxi-report-edition" class="lingxi-edition"></p>
+            <h1 id="lingxi-report-title" tabindex="-1"></h1>
+            <p id="lingxi-report-intro"></p>
+          </header>
+          <p id="lingxi-report-status" role="status" hidden></p>
+          <div id="lingxi-report-body"></div>
+        </section>
+      </section>
+    </div>
+  </main>
+  <dialog id="matrix-dialog" class="surface" aria-labelledby="matrix-dialog-title">
+    <div class="desk-stack">
+      <h2 id="matrix-dialog-title">登记矩阵归属</h2>
+      <p id="matrix-dialog-context"></p>
+      <form id="matrix-assignment-form" class="desk-stack">
+        <label id="matrix-assignment-mode" hidden>登记方式<select name="mode"><option value="planning">三维矩阵</option><option value="legacy">原矩阵 · 账号与栏目</option></select></label>
+        <fieldset id="matrix-planning-fields" class="desk-stack" hidden>
+          <label>IP 大类<select name="ip" required></select></label>
+          <label>内容特征<select name="content" required></select></label>
+          <label>经营目的<select name="goal" required></select></label>
+        </fieldset>
+        <fieldset id="matrix-legacy-fields" class="desk-stack" hidden>
+          <label>IP 类型<select name="profile_id" required></select></label>
+          <label>内容方向<select name="pillar_id" required></select></label>
+          <label>内容账号<select name="account_id"></select></label>
+        </fieldset>
+        <p id="matrix-assignment-preview"></p>
+        <div class="desk-actions"><button type="submit" class="primary">登记到矩阵</button><button type="button" id="matrix-dialog-close" class="quiet">关闭</button></div>
+      </form>
+      <p id="matrix-assignment-status" role="status"></p>
+      <div id="matrix-assignment-list" class="desk-note-list"></div>
+      <button id="matrix-dialog-more" type="button" class="quiet" hidden>加载更多登记</button>
+    </div>
+  </dialog>
+</body>
+</html>

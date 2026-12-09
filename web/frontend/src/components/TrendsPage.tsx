@@ -4,6 +4,7 @@ import { fetchTrendSources, fetchTrends, createIdea } from '../lib/api';
 import type { TrendGroup, TrendSource } from '../lib/api';
 import { IconFire, IconRefresh, IconBookmark, IconCheck } from './icons';
 import TrendSourcesDialog from './TrendSourcesDialog';
+import TrendEvents from './TrendEvents';
 
 interface TrendsPageProps {
   onUseTopic: (title: string) => void;   // 一键做成内容 → 跳 chat
@@ -102,7 +103,7 @@ function TrendsPanel({ onUseTopic }: TrendsPageProps) {
         <div>
           <h1 className="page-title"><IconFire size={22} /> 热点雷达</h1>
           <p className="page-subtitle">
-            汇集平台热搜与自定义数据源，挑选题，一键交给 AI 做成你的内容。
+            查看此刻在榜的话题和它在各平台的名次。
             {updated > 0 && <span style={{ color: 'var(--text-tertiary)' }}> · {new Date(updated * 1000).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })} 查询</span>}
           </p>
         </div>
@@ -111,6 +112,8 @@ function TrendsPanel({ onUseTopic }: TrendsPageProps) {
           <IconRefresh size={14} /> {loading ? '刷新中…' : '刷新'}
         </button></div>
       </div>
+
+      <TrendEvents />
 
       <div className="trend-platforms">
         {sources.map((p) => (

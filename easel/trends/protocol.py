@@ -10,6 +10,7 @@ from urllib.parse import urlsplit
 MAX_BYTES = 2 * 1024 * 1024
 MAX_ITEMS = 500
 MAX_URL = 8192
+MAX_SUMMARY = 1000
 MAX_SCRIPT_BYTES = 64 * 1024
 MAX_MANAGEMENT_BYTES = 256 * 1024
 MAX_WORKER_REQUEST_BYTES = 256 * 1024
@@ -115,6 +116,15 @@ def decode_payload(raw: bytes) -> dict:
     return validate_payload(safe_json(raw))
 
 
+def source_summary(value: object) -> str:
+    if not isinstance(value, str):
+        return ""
+    try:
+        return bounded_text(value.strip()[:MAX_SUMMARY], MAX_SUMMARY)
+    except CollectorError:
+        return ""
+
+
 def validate_payload(value: object) -> dict:
     if not isinstance(value, dict) or type(value.get("version")) is not int or value["version"] != 1:
         raise CollectorError("invalid_response")
@@ -150,8 +160,20 @@ def validate_payload(value: object) -> dict:
         if identifier in seen:
             continue
         seen.add(identifier)
-        normalized.append({"id": identifier, "title": title, "url": url,
-                           "published_at": published,
-                           "heat": {"value": number, "text": text, "unit": unit},
-                           "hot": text or (str(number) if number is not None else "")})
+        row = {"id": identifier, "title": title, "url": url, "published_at": published,
+               "heat": {"value": number, "text": text, "unit": unit},
+               "hot": text or (str(number) if number is not None else "")}
+        if "summary" in item:
+            row["summary"] = bounded_text(item["summary"], MAX_SUMMARY).strip()
+        if "aliases" in item:
+            aliases = item["aliases"]
+            if not isinstance(aliases, list) or len(aliases) > 3:
+                raise CollectorError("invalid_response")
+            row["aliases"] = list(dict.fromkeys(bounded_text(alias, 1000, empty=False).strip() for alias in aliases))
+        if "rank" in item:
+            rank = item["rank"]
+            if type(rank) is not int or not 1 <= rank <= MAX_ITEMS:
+                raise CollectorError("invalid_response")
+            row["rank"] = rank
+        normalized.append(row)
     return {"version": 1, "fetched_at": value["fetched_at"], "items": normalized}

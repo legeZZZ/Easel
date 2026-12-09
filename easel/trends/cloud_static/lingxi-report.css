@@ -1,0 +1,72 @@
+.radar-layout { display: grid; grid-template-columns: 168px minmax(0, 1fr); gap: clamp(16px, 3vw, 32px); align-items: start; }
+main:has(.radar-layout:not([hidden])), .masthead-inner { max-width: 1520px; }
+.radar-sidebar { display: grid; gap: 4px; position: sticky; top: 18px; padding: 10px; border: 1px solid var(--line); border-radius: 13px; background: #f9fbfc; }
+.radar-sidebar a, .radar-sidebar summary { display: block; padding: 10px 11px; color: var(--ink); font-size: .91rem; line-height: 1.25; text-decoration: none; border-radius: 8px; font-weight: 650; }
+.radar-sidebar summary { display: list-item; cursor: pointer; }
+.radar-sidebar a:hover, .radar-sidebar summary:hover { background: #edf3f6; }
+.radar-sidebar a[aria-current="page"], .radar-sidebar a[aria-current="location"] { color: #005659; background: #dff1ee; }
+.radar-subnav { display: grid; gap: 3px; margin-top: 3px; padding-left: 8px; }
+.radar-subnav a { font-weight: 530; }
+.lingxi-header { padding: clamp(18px, 3vw, 34px); border-radius: 15px; background: #173a43; color: #fff; margin-bottom: 18px; }
+.lingxi-header p { color: #e2f1ef; max-width: 55rem; line-height: 1.65; }
+.lingxi-header h1 { width: fit-content; margin: 4px 0; }
+.lingxi-edition { font-size: .85rem; font-weight: 650; }
+.lingxi-section, .lingxi-analysis section { margin: 23px 0; }
+.lingxi-section > p, .lingxi-analysis p { line-height: 1.65; }
+.lingxi-analysis h3 { margin: 1em 0 .5em; }
+.lingxi-analysis .tablewrap { overflow-x: auto; padding: 4px 10px; border-radius: 9px; border: 1px solid var(--line); background: white; margin: 12px 0; }
+.lingxi-analysis :is(td, th) { text-align: left; font-size: .86rem; white-space: normal; }
+.lingxi-analysis details { padding: 10px 13px; border: 1px solid var(--line); border-radius: 8px; margin: 12px 0; background: white; }
+.lingxi-analysis summary { cursor: pointer; color: var(--accent); }
+.lingxi-analysis .scope-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 12px 0; }
+.lingxi-analysis .scope-grid div, .lingxi-analysis .bars { padding: 10px 13px; background: white; border: 1px solid var(--line); border-radius: 8px; }
+.lingxi-analysis .scope-grid b { display: block; color: var(--accent); font-size: 1.26rem; }
+.lingxi-analysis .scope-grid span { font-size: .81rem; }
+.lingxi-analysis .bar-line { display: grid; grid-template-columns: minmax(132px, 1.35fr) 3fr 3ch; gap: 8px; align-items: center; margin: 3px 0; font-size: .86rem; }
+.lingxi-analysis .bar-line .track { background: #edf3f5; height: 9px; }
+.lingxi-analysis .bar-line .track div { background: #3c8c89; height: 9px; }
+.lingxi-topic-preview { display: inline-block; width: 35px; vertical-align: middle; margin-right: 6px; }
+.lingxi-topic-preview .lingxi-cover { border-radius: 4px; }
+.lingxi-cover { margin: 0; display: grid; place-items: center; aspect-ratio: 4 / 5; background: #e9f0f3; overflow: hidden; border-radius: 9px; }
+.lingxi-cover img { width: 100%; height: 100%; max-height: 100%; object-fit: contain; }
+.lingxi-no-cover { padding: 8px; text-align: center; font-size: .78rem; color: var(--muted); }
+.lingxi-case { display: grid; grid-template-columns: minmax(140px, 27%) minmax(0, 1fr); gap: 18px; align-items: start; margin: 10px 0; padding: 15px; }
+.lingxi-case h3, .lingxi-note h3, .lingxi-plan h2 { margin: 4px 0; overflow-wrap: anywhere; }
+.lingxi-meta { color: var(--muted); font-size: .78rem; overflow-wrap: anywhere; }
+.lingxi-badge { display: inline-block; border-radius: 6px; padding: 4px 7px; margin: 6px 0; max-width: 100%; font-size: .76rem; font-weight: 720; background: #eef2f5; color: #425668; }
+.lingxi-badge-blue { color: #174c88; background: #dbeaff; }
+.lingxi-badge-public { color: #146256; background: #e1f2e8; }
+.lingxi-badge-review, .lingxi-badge-conditional { color: #765019; background: #fff1d9; }
+.lingxi-metrics { display: flex; flex-wrap: wrap; gap: 6px 13px; margin: 4px 0 0; font-variant-numeric: tabular-nums; }
+.lingxi-metrics dt { color: var(--muted); font-size: .71rem; }
+.lingxi-metrics dd { margin: 1px 0 0; font-size: .88rem; font-weight: 750; }
+.lingxi-reading { line-height: 1.65; margin: 12px 0; font-size: .91rem; }
+.lingxi-reading dt { margin-top: 7px; font-weight: 720; }
+.lingxi-reading dd { margin: 2px 0; }
+.lingxi-references { display: flex; flex-wrap: wrap; gap: 8px 13px; margin-top: 8px; font-size: .86rem; }
+.lingxi-filters { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; padding: 10px; margin: 12px 0; }
+.lingxi-filters label { flex: 1 1 122px; margin: 0; }
+.lingxi-filters label:first-child { flex-basis: 175px; }
+.lingxi-filters :is(input, select) { display: block; margin: 3px 0 0; }
+.lingxi-note-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 283px), 1fr)); gap: 9px; margin: 10px 0; }
+.lingxi-note { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 9px; padding: 9px; align-items: start; }
+.lingxi-note h3 { font-size: .9rem; }
+.lingxi-plans { display: grid; gap: 12px; }
+.lingxi-plan { display: grid; grid-template-columns: minmax(143px, 24%) minmax(0, 1fr); align-items: start; gap: 18px; padding: 15px; }
+.lingxi-plan-covers { display: grid; grid-template-columns: repeat(auto-fit, minmax(65px, 1fr)); gap: 7px; }
+.lingxi-plan-covers > a { font-size: .76rem; overflow-wrap: anywhere; }
+.lingxi-plan-copy { grid-column: -2; line-height: 1.65; overflow-wrap: anywhere; }
+.lingxi-plan h2 .lingxi-badge { margin-left: 8px; vertical-align: 2px; }
+.lingxi-evidence { font-weight: 650; color: #26545b; }
+@media (max-width: 850px) {
+  .radar-layout { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .radar-sidebar { display: flex; position: static; align-items: start; flex-wrap: wrap; gap: 2px 4px; padding: 5px; }
+  .radar-sidebar :is(a, summary) { padding: 8px; }
+  .radar-sidebar details { width: 100%; }
+  .radar-subnav { display: flex; flex-wrap: wrap; padding-left: 3px; }
+}
+@media (max-width: 515px) {
+  .lingxi-case, .lingxi-plan { grid-template-columns: minmax(0, 1fr); gap: 9px; }
+  .lingxi-case > .lingxi-cover, .lingxi-plan-covers { width: min(100%, 250px); }
+  .lingxi-analysis .scope-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

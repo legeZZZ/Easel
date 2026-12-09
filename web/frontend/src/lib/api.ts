@@ -202,7 +202,7 @@ export function deletePersona(name: string): Promise<{ ok: boolean; deleted: str
 }
 
 // ---- 热点雷达 ----
-import { parseTrends, parseTrendSources, parseTrendManagement } from './trendValidation';
+import { parseTrendEvents, parseTrends, parseTrendSources, parseTrendManagement } from './trendValidation';
 
 async function trendRequest(url: string, options: RequestInit = {}, timeout = 10000): Promise<unknown> {
   try {
@@ -266,6 +266,11 @@ export function fetchTrendSources() {
 export function fetchTrends(platforms?: string, limit = 12) {
   return trendRequest(`/api/trends?limit=${limit}${platforms === undefined ? '' : `&platforms=${encodeURIComponent(platforms)}`}`, {}, 130000).then(parseTrends);
 }
+export function fetchTrendEvents(mode: 'read' | 'auto' | 'refresh' = 'read') {
+  return (mode !== 'read' ? trendRequest(`/api/trends/events/scan${mode === 'refresh' ? '?refresh=true' : ''}`, { method: 'POST' }, 130000)
+    : trendRequest('/api/trends/events')).then(parseTrendEvents);
+}
+export const trendMarkdownUrl = `${BASE}/api/trends/events/markdown`;
 export interface TrendManagedSource {
   id: string; label: string; type: TrendSource['type'] | 'unknown'; enabled: boolean; default: boolean; builtin: boolean;
 }

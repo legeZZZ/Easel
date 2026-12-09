@@ -13,13 +13,14 @@ if __package__ in (None, ""):
 from easel.trends.protocol import MAX_BYTES, utc_now, validate_payload
 from easel.timeouts import TIMEOUT_TREND_UPSTREAM
 
-SOURCES: dict[str, tuple[str, str]] = {
+SOURCES: dict[str, tuple[str, ...]] = {
     "weibo": ("https://v2.xxapi.cn/api/weibohot", "https://60s.viki.moe/v2/weibo"),
     "douyin": ("https://v2.xxapi.cn/api/douyinhot", "https://60s.viki.moe/v2/douyin"),
     "zhihu": ("https://api.zhihu.com/topstory/hot-list?limit=50", "https://60s.viki.moe/v2/zhihu"),
     "bilibili": ("https://v2.xxapi.cn/api/bilibilihot", "https://60s.viki.moe/v2/bili"),
     "baidu": ("https://v2.xxapi.cn/api/baiduhot", "https://60s.viki.moe/v2/baidu/hot"),
     "toutiao": ("https://www.toutiao.com/hot-event/hot-board/?origin=toutiao_pc", "https://60s.viki.moe/v2/toutiao"),
+    "xiaohongshu": ("https://60s.viki.moe/v2/rednote",),
 }
 
 
@@ -87,7 +88,7 @@ def collect_platform(platform: str) -> dict:
 
 def main() -> int:
     if len(sys.argv) != 2 or sys.argv[1] not in SOURCES:
-        print("usage: builtin.py <weibo|douyin|zhihu|bilibili|baidu|toutiao>", file=sys.stderr)
+        print(f"usage: builtin.py <{'|'.join(SOURCES)}>", file=sys.stderr)
         return 2
     try:
         print(json.dumps(collect_platform(sys.argv[1]), ensure_ascii=False))

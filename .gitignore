@@ -1,5 +1,6 @@
 # Dependencies
 node_modules/
+/.npm-cache/
 __pycache__/
 *.pyc
 *.pyo
@@ -10,10 +11,15 @@ build/
 
 # Environment
 .env
-.env.local
-.env.xhs
+.env.*
+!.env.example
+!.env.*.example
 # Local trend collector configuration can contain private endpoints/credentials.
 config/trend-sources.json
+config/trend-monitor.json
+deploy/hotspots/wheels/
+# Internal report editions and covers are supplied separately from the source code.
+/easel/trends/lingxi_data/
 config/trend-scripts.json
 config/trend-collectors/
 config/*.json.lock
@@ -23,6 +29,12 @@ collectors/
 
 # Docker
 docker/data/
+*.sqlite
+*.sqlite3
+*.sqlite-shm
+*.sqlite-wal
+*.sqlite3-shm
+*.sqlite3-wal
 
 # IDE
 .idea/
@@ -33,6 +45,7 @@ docker/data/
 # OS
 .DS_Store
 Thumbs.db
+/启动Easel.command
 
 # OpenClaw runtime
 .openclaw/

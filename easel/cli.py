@@ -322,6 +322,15 @@ def main(argv: list[str] | None = None) -> int:
     p_web.add_argument("--port", type=int, default=7860, help="端口（默认 7860）")
     p_web.set_defaults(func=cmd_web)
 
+    from easel.commands.trends import cmd_trends
+
+    p_trends = sub.add_parser("trends", help="监测跨源热点事件")
+    p_trends.add_argument("action", choices=["scan", "watch", "show"], default="scan", nargs="?",
+                          help="采集到期来源、持续监测或读取已保存的事件")
+    p_trends.add_argument("--limit", type=int, default=30, help="scan / show 输出的事件数（默认 30，最多 150）")
+    p_trends.add_argument("--format", choices=["md", "json"], default="md", help="输出格式（默认 Markdown）")
+    p_trends.set_defaults(func=cmd_trends)
+
     args = parser.parse_args(argv)
     try:
         return args.func(args)

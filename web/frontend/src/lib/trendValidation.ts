@@ -76,6 +76,38 @@ export function parseTrends(value: unknown) {
     warnings: warnings(data.warnings) };
 }
 
+function positiveNumber(value: unknown) {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 && value < 253402300800 ? value : null;
+}
+
+export function parseTrendEvents(value: unknown) {
+  const data = version(value);
+  if (!Array.isArray(data.sources) || !Array.isArray(data.events)) throw new Error('热点事件格式异常。');
+  const sources = rows(data.sources).flatMap((raw) => {
+    const row = obj(raw);
+    if (!row || !id(row.id)) return [];
+    const status = ['fresh', 'stale', 'error'].includes(String(row.status)) ? String(row.status) : 'pending';
+    return [{ id: String(row.id), label: trendLabel(row.label), data_at: positiveNumber(row.data_at), status,
+      time_basis: row.time_basis === 'collected' ? 'collected' : 'snapshot', error: text(obj(row.error)?.message, 240) }];
+  });
+  const events = data.events.slice(0, 30).flatMap((raw) => {
+    const row = obj(raw);
+    const eventId = positiveNumber(row?.id);
+    const title = text(row?.title, 1000);
+    if (!row || !eventId || !title) return [];
+    const signals = rows(row.signals).flatMap((rawSignal) => {
+      const signal = obj(rawSignal);
+      const parsed = item(rawSignal);
+      if (!signal || !parsed) return [];
+      return [{ ...parsed, label: trendLabel(signal.label), rank: positiveNumber(signal.rank), rank_gain: positiveNumber(signal.rank_gain) }];
+    });
+    return [{ id: eventId, title, source_count: positiveNumber(row.source_count) || signals.length, signals }];
+  });
+  return { checked_at: positiveNumber(data.checked_at), event_count: positiveNumber(data.event_count) || 0,
+    fresh_sources: positiveNumber(data.fresh_sources) || 0, freshness_seconds: positiveNumber(data.freshness_seconds) || 900,
+    sources, events };
+}
+
 export function parseTrendManagement(value: unknown) {
   const data = obj(value);
   if (!data || !Array.isArray(data.sources) || !Array.isArray(data.scripts)) throw new Error('数据源管理响应异常。');

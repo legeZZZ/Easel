@@ -32,7 +32,7 @@ from pathlib import Path
 from fastapi import FastAPI, HTTPException, UploadFile, File, Form, Request
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel, Field, StrictBool
 from sse_starlette.sse import EventSourceResponse
 
@@ -5488,12 +5488,15 @@ async def api_delete_session(session_key: str):
 # Source commands/URLs are loaded exclusively from a trusted local configuration file.
 # The browser only selects registered IDs; it cannot supply executable commands.
 from easel.trends.service import TrendService, failure_group as trend_failure_group
+from easel.trends.monitor import STATE_FILE as TREND_EVENT_STATE, TrendMonitor, monitor_snapshot, monitor_sources
+from easel.trends.report import render_markdown as render_trend_markdown
 from easel.trends.sources import ConfigError as TrendConfigError, load_sources as load_trend_sources
 from easel.trends import management as trend_management
 from easel.trends.protocol import CollectorError as TrendCollectorError, safe_json as trend_safe_json
 from easel.trends.protocol import MAX_MANAGEMENT_BYTES
 
 _TREND_SERVICE = TrendService()
+_TREND_EVENT_SCAN_LOCK = threading.Lock()
 
 
 def _trend_registry():
@@ -5567,6 +5570,48 @@ async def api_trends(platforms: str | None = None, limit: int = 12):
     groups = [result if isinstance(result, dict) else trend_failure_group(registry[identifier])
               for identifier, result in zip(selected, results)]
     return {"version": 1, "trends": groups, "updated": int(time.time()), "warnings": warnings}
+
+
+async def _read_trend_events(limit: int) -> dict:
+    try:
+        boards = monitor_sources(PROJECT_ROOT, read_settings(ENV_FILE))
+        return await asyncio.to_thread(monitor_snapshot, OUTPUTS_DIR / TREND_EVENT_STATE, limit, boards=boards)
+    except TrendConfigError as error:
+        raise HTTPException(409, str(error)) from None
+
+
+@app.get("/api/trends/events")
+async def api_trend_events():
+    return await _read_trend_events(30)
+
+
+@app.get("/api/trends/events/markdown")
+async def api_trend_events_markdown(limit: int = 30):
+    snapshot = await _read_trend_events(max(1, min(limit, 150)))
+    return Response(render_trend_markdown(snapshot), media_type="text/markdown",
+                    headers={"Cache-Control": "no-store", "Content-Disposition": 'attachment; filename="hotspots.md"'})
+
+
+def _scan_trend_events(refresh: bool) -> dict:
+    path = OUTPUTS_DIR / TREND_EVENT_STATE
+    environment = read_settings(ENV_FILE)
+    boards = monitor_sources(PROJECT_ROOT, environment)
+    if not _TREND_EVENT_SCAN_LOCK.acquire(blocking=False):
+        return monitor_snapshot(path, 30, boards=boards)
+    try:
+        TrendMonitor(path, boards, environment).scan(refresh=refresh)
+        return monitor_snapshot(path, 30, boards=boards)
+    finally:
+        _TREND_EVENT_SCAN_LOCK.release()
+
+
+@app.post("/api/trends/events/scan")
+async def api_scan_trend_events(request: Request, refresh: bool = False):
+    _trend_manager_guard(request)
+    try:
+        return await asyncio.to_thread(_scan_trend_events, refresh)
+    except TrendConfigError as error:
+        raise HTTPException(409, str(error)) from None
 
 
 SCHEDULE_FILE = OUTPUTS_DIR / "_schedule.json"

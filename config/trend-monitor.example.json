@@ -1,0 +1,73 @@
+{
+  "version": 1,
+  "include_builtin": false,
+  "sources": [
+    {
+      "id": "weibo",
+      "label": "微博热搜",
+      "type": "python",
+      "kind": "board",
+      "script": "../easel/trends/newsnow.py",
+      "args": ["weibo"],
+      "env": {"EASEL_NEWSNOW_URL": "${EASEL_NEWSNOW_URL}"},
+      "timeout_seconds": 10,
+      "refresh_seconds": 120,
+      "max_stale_seconds": 3600
+    },
+    {
+      "id": "baidu",
+      "label": "百度热搜",
+      "type": "python",
+      "kind": "board",
+      "time_basis": "collected",
+      "script": "../easel/trends/social_boards.py",
+      "args": ["baidu"],
+      "timeout_seconds": 10,
+      "refresh_seconds": 120
+    },
+    {
+      "id": "douyin",
+      "label": "抖音热点",
+      "type": "python",
+      "kind": "board",
+      "script": "../easel/trends/social_boards.py",
+      "args": ["douyin"],
+      "timeout_seconds": 10,
+      "refresh_seconds": 120
+    },
+    {
+      "id": "toutiao",
+      "label": "头条热榜",
+      "type": "python",
+      "kind": "board",
+      "time_basis": "collected",
+      "script": "../easel/trends/social_boards.py",
+      "args": ["toutiao"],
+      "timeout_seconds": 10,
+      "refresh_seconds": 120
+    },
+    {
+      "id": "zhihu",
+      "label": "知乎热榜",
+      "type": "python",
+      "kind": "board",
+      "time_basis": "collected",
+      "script": "../easel/trends/social_boards.py",
+      "args": ["zhihu"],
+      "timeout_seconds": 10,
+      "refresh_seconds": 180,
+      "max_stale_seconds": 3600
+    },
+    {
+      "id": "xiaohongshu",
+      "label": "小红书热点",
+      "type": "python",
+      "kind": "board",
+      "script": "../easel/trends/social_boards.py",
+      "args": ["xiaohongshu"],
+      "timeout_seconds": 10,
+      "refresh_seconds": 600,
+      "max_stale_seconds": 1800
+    }
+  ]
+}

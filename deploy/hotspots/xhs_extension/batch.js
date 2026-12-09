@@ -1,0 +1,90 @@
+const fields = {
+  impressions: 'imp_count',
+  views: 'read_count',
+  cover_click_rate: 'coverClickRate',
+  likes: 'like_count',
+  comments: 'comment_count',
+  favorites: 'fav_count',
+  followers_gained: 'increase_fans_count',
+  shares: 'share_count',
+  average_view_seconds: 'view_time_avg',
+  danmaku: 'danmaku_count',
+};
+const isID = value => typeof value === 'string' && /^[a-f0-9]{24}$/.test(value);
+
+function metric(value, key) {
+  if (typeof value !== 'number' && typeof value !== 'string') return null;
+  const raw = String(value).trim();
+  if (!/^\d+(?:\.\d+)?%?$/.test(raw)) return null;
+  if (raw.endsWith('%') && key !== 'cover_click_rate') return null;
+  const number = raw.endsWith('%') ? Number(raw.slice(0, -1)) / 100 : Number(raw);
+  if (!Number.isFinite(number) || number < 0) return null;
+  if (key === 'cover_click_rate') return number <= 1 ? number : null;
+  if (key === 'average_view_seconds') return number;
+  return Number.isSafeInteger(number) && number <= 1e12 ? number : null;
+}
+
+function timestamp(value) {
+  if (typeof value !== 'number' && typeof value !== 'string') return null;
+  if (typeof value === 'number' || /^\d+$/.test(value)) {
+    value = Number(value);
+    value = value < 1e11 ? value * 1000 : value;
+  }
+  const time = new Date(value);
+  return Number.isFinite(time.getTime()) ? time.toISOString() : null;
+}
+
+function coverURL(value) {
+  if (typeof value !== 'string' || value.length > 4096) return null;
+  try {
+    const url = new URL(value);
+    if (['https:', 'http:'].includes(url.protocol) && url.hostname.endsWith('.xhscdn.com') &&
+        !url.username && !url.password) return url.href;
+  } catch { /* Some responses omit a usable cover. */ }
+  return null;
+}
+
+export function pageBatch(snapshot) {
+  const list = snapshot?.list;
+  if (!list?.success || !isID(snapshot.accountId)) throw new Error('页面尚无可上传的报文，请刷新数据分析页');
+  const captured = timestamp(list.captured_at);
+  if (!captured || !Array.isArray(list.rows) || !list.rows.length) throw new Error('当前页没有可上传的笔记');
+  const unique = new Map();
+  for (const row of list.rows) {
+    if (!row || !isID(row.id)) continue;
+    const published = timestamp(row.post_time);
+    if (!published) continue;
+    const metrics = {};
+    const raw = {};
+    for (const [key, field] of Object.entries(fields)) {
+      metrics[key] = metric(row[field], key);
+      raw[key] = ['number', 'string'].includes(typeof row[field]) ? String(row[field]).slice(0, 80) : null;
+    }
+    unique.set(row.id, {
+      note_id: row.id, title: String(row.title ?? '').slice(0, 500), published_at: published,
+      published_text: String(row.post_time).slice(0, 100), captured_at: captured, cover_url: coverURL(row.cover_url),
+      note_type: [1, 2].includes(row.type) ? row.type : null, metrics, raw_metrics: raw,
+      public_url: null, visibility: 'unknown', link_status: 'missing', link_captured_at: null,
+    });
+  }
+  const notes = [...unique.values()];
+  if (!notes.length) throw new Error('当前报文没有带有效 ID 和发布时间的笔记');
+  const page = Number.isSafeInteger(list.meta?.page_num) && list.meta.page_num > 0 ? list.meta.page_num : 1;
+  return {
+    schema_version: '1.0', batch_id: snapshot.batchId, platform: 'xiaohongshu',
+    source: 'creator_existing_page_response', account_id: snapshot.accountId,
+    started_at: captured, finished_at: captured,
+    scope: {
+      type: 'loaded_page', note_type: 'current_filter', published_from: null, published_to: null,
+      platform_notice: '仅记录当前页已返回的笔记数据',
+    },
+    completeness: {
+      rows_complete: false, expected_total: Number.isSafeInteger(list.total) && list.total >= 0 ? list.total : null,
+      collected_total: notes.length, pages: [{page, count: notes.length, captured_at: captured}],
+      links_complete: false, missing_link_ids: notes.map(note => note.note_id), owner_only_ids: [],
+      missing_field_ids: notes.filter(note => !note.cover_url || Object.values(note.metrics).includes(null)).map(note => note.note_id),
+      link_access_verified: false, complete: false,
+    },
+    notes, warnings: [],
+  };
+}
