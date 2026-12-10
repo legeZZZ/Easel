@@ -144,6 +144,8 @@ function unlock(visible) {
   $('radar-layout').hidden = !visible;
   $('workspace').hidden = !visible;
   $('logout').hidden = !visible;
+  $('accounts-overview-link').hidden = !visible;
+  $('hotspot-dispatch-link').hidden = !visible;
   $('desk-link').hidden = !visible;
   $('member-admin-link').hidden = !visible || !state.user.can_manage_members;
   $('publishing-link').hidden = !visible;
@@ -181,6 +183,7 @@ function unlock(visible) {
     publishingDesk.reset();
     matrixDesk.reset();
     lingxiReport.reset();
+    overviewBoards.reset();
   } else {
     publishingDesk.syncView();
   }

@@ -1,5 +1,7 @@
 # 热点走势服务
 
+> **多人 AI 协同开发与上线部署 SOP**：详见同目录 [`AGENTS.md`](./AGENTS.md)（含模块与 SQLite 表全景台账、防冲突分支规范、自动化测试门禁、本机一键预览 `dev_preview.py` 及生产环境热备/增量发布/回滚命令）。
+
 服务启动后采集当前小时，随后每小时采集一次。每份快照保存各平台前 30 名、原榜标题、来源链接、快照时间和采集状态。Grok 可指定事件的起止时间，跨小时、跨天分页读取。停机时段在走势中显示为空缺。
 
 ## 腾讯云部署
@@ -53,6 +55,10 @@ Grok 的榜单及推理接口继续使用原有 Bearer Token。去重时可增�
 插件向 `POST /api/v1/collectors/xiaohongshu/note-batches` 提交 v1.0 采集数据，使用 Chrome 自带的工作台会话和等于 `batch_id` 的 `Idempotency-Key`。服务端限本扩展来源，并校验工作台登录人与小红书账号归属。首次匹配时使用已登记的个人主页长链接或稳定账号 ID。对同一响应再次点击返回原回执。每次上传保留采集时间、指标原文、数值和当前页范围，缺失指标保留空值。
 
 通过「账号管理 → 账号详情」查看笔记明细和同步趋势。小红书账号详情含同步批次、笔记指标和已匹配的热点、切入点、内容类型及投流记录。详情链接可分享给已登录的团队成员，仅自己可见的笔记及其指标只对登记人展示。
+
+左侧栏「账户数据一览」与「热点分配一览」面向团队统一看盘与每日选题排期：
+- **账户数据一览**（`GET /api/v1/desk/accounts-overview?days=7|30`、`GET /api/v1/desk/accounts-overview/{id}/notes?days=7|30`）：同屏展示在用小红书账号的总账号数、发帖、曝光、观看、平均封面点击率、点赞、评论、收藏、分享、涨粉与共享时间轴走势；点击账号行查看该账号笔记明细及近 7/30 日多日观测观看走势（单次快照如实标注，仅自己可见笔记仍只对登记人展示）。
+- **热点分配一览**（`GET /api/v1/desk/dispatch?day=today|yesterday`）：顶部展示当日实时热点池与同题防撞车核对（运营与管理员可通过 `PUT /api/v1/desk/dispatch/topics/{topic_id}/pool` 调整实时/常青分类或淘汰，并通过 `POST /api/v1/desk/dispatch/refresh` 刷新推荐）；下方按账号展示每日 Top 3 推荐选题（实时优先，不足自动从常青池补位），支持一键采纳或通过 `POST /api/v1/desk/dispatch/items/{id}/draft` 直接认领并生成初稿进入「创作与复盘」。
 
 `GET /api/v1/desk/publishing-accounts/{id}` 获取账号档案，`GET /api/v1/desk/publishing-accounts/{id}/notes` 获取每条笔记最近一次采集的指标和归因，`GET /api/v1/desk/publishing-accounts/{id}/sync-trend` 获取最近 60 批可见同步数据（可用 `limit` 调整至 100）。同步趋势按云端接收时间 `received_at` 排列，保留插件采集时间 `captured_at`。同一 `sample_key` 表示同一批范围内的笔记集合相同。相邻同步在笔记集合相同且采集时间未倒序时可比较差值。点击笔记进入单篇趋势，接口 `GET /api/v1/desk/publishing-accounts/{id}/notes/{note_id}/observations?order=sync` 返回最近 100 次同步观察。
 
