@@ -16,9 +16,11 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from .accounts_overview import accounts_overview_router
 from .creations import generate_draft, grok_option, topic_options
 from .desk import DeskError, EditorialDesk, PASSWORD_SETUP_SECONDS, SESSION_SECONDS
 from .editorial import Track
+from .hotspot_dispatch import hotspot_dispatch_router
 from .matrix import AccountMatrix, matrix_router
 from .note_ingest import note_router
 from .publishing_accounts import publishing_accounts_router
@@ -381,4 +383,6 @@ def desk_router(desk: EditorialDesk, read_machine, team_owner_username: str = ""
     router.include_router(matrix_router(matrix, account, editor, read_machine))
     router.include_router(publishing_accounts_router(desk, account))
     router.include_router(note_router(desk, account))
+    router.include_router(accounts_overview_router(desk, account))
+    router.include_router(hotspot_dispatch_router(desk, account, editor))
     return router

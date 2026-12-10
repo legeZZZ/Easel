@@ -23,6 +23,7 @@ const publishingDesk = (() => {
   const selectedAudiences = new Set();
   let editing = null;
   let opened = false;
+  let lastHash = '';
   let listRequest = 0;
   let formVersion = 0;
 
@@ -172,11 +173,18 @@ const publishingDesk = (() => {
     const detail = signedIn && /^#publishing-account\/([1-9]\d{0,18})$/.exec(location.hash);
     const managingMembers = Boolean(signedIn && state.user.can_manage_members && location.hash === '#member-admin');
     const viewingReport = lingxiReport.syncView(signedIn);
+    const viewingOverview = overviewBoards.syncView(signedIn);
+    const wasWorkspaceHidden = $('hotspot-workspace').hidden;
     panel.hidden = !viewing;
-    $('hotspot-workspace').hidden = Boolean(viewing || detail || managingMembers || viewingReport);
+    $('hotspot-workspace').hidden = Boolean(viewing || detail || managingMembers || viewingReport || viewingOverview);
+    const workspaceRevealed = wasWorkspaceHidden && !$('hotspot-workspace').hidden;
+    const hashChanged = lastHash !== location.hash;
+    lastHash = location.hash;
     $('workspace').setAttribute('aria-labelledby', managingMembers ? 'member-admin-title'
       : detail ? 'publishing-detail-title' : viewing ? 'publishing-title'
-      : viewingReport ? 'lingxi-report-title' : 'title');
+      : viewingReport ? 'lingxi-report-title'
+      : viewingOverview === 'accounts' ? 'accounts-overview-title'
+      : viewingOverview === 'dispatch' ? 'hotspot-dispatch-title' : 'title');
     $('publishing-link').setAttribute('aria-current', viewing || detail ? 'page' : 'false');
     $('member-admin-link').setAttribute('aria-current', managingMembers ? 'page' : 'false');
     const viewingDesk = !$('hotspot-workspace').hidden && location.hash === '#creator-desk';
@@ -185,6 +193,10 @@ const publishingDesk = (() => {
     xhsNotes.syncView(detail ? detail[1] : null);
     memberAdmin.syncView(managingMembers);
     if (viewing && location.hash === '#matrix-knowledge') $('matrix-knowledge').open = true;
+    if (!$('hotspot-workspace').hidden && (workspaceRevealed || hashChanged)) {
+      if (location.hash === '#creator-desk') $('creator-desk').scrollIntoView();
+      else if (location.hash === '#hotspot-workspace') window.scrollTo(0, 0);
+    }
     if (viewing === opened) return;
     opened = viewing;
     if (opened) {

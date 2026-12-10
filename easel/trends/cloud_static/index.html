@@ -7,11 +7,13 @@
   <title>热点雷达 · 小时榜单</title>
   <link rel="stylesheet" href="/static/dashboard.css?v=lingxi-report-1">
   <link rel="stylesheet" href="/static/lingxi-report.css?v=1">
-  <script defer src="/static/dashboard.js?v=lingxi-report-1"></script>
+  <link rel="stylesheet" href="/static/overview-boards.css?v=overview-boards-3">
+  <script defer src="/static/dashboard.js?v=overview-boards-3"></script>
   <script defer src="/static/matrix.js?v=publishing-accounts-1"></script>
   <script defer src="/static/xhs-notes.js?v=account-detail-1"></script>
   <script defer src="/static/lingxi-report.js?v=1"></script>
-  <script defer src="/static/publishing-accounts.js?v=lingxi-report-1"></script>
+  <script defer src="/static/overview-boards.js?v=overview-boards-3"></script>
+  <script defer src="/static/publishing-accounts.js?v=overview-boards-3"></script>
   <script defer src="/static/member-admin.js?v=team-usage-1"></script>
   <script defer src="/static/desk.js?v=team-usage-1"></script>
 </head>
@@ -54,6 +56,8 @@
     <div id="radar-layout" class="radar-layout" hidden>
       <nav class="radar-sidebar" aria-label="热点雷达栏目">
         <a href="#hotspot-workspace" id="hotspot-link">热点走势</a>
+        <a href="#accounts-overview" id="accounts-overview-link" hidden>账户数据一览</a>
+        <a href="#hotspot-dispatch" id="hotspot-dispatch-link" hidden>热点分配一览</a>
         <a href="#creator-desk" id="desk-link" hidden>创作与复盘</a>
         <a href="#publishing-accounts" id="publishing-link" hidden>账号管理</a>
         <a href="#member-admin" id="member-admin-link" hidden>成员管理</a>
@@ -341,9 +345,122 @@
           <p id="lingxi-report-status" role="status" hidden></p>
           <div id="lingxi-report-body"></div>
         </section>
+
+        <section id="accounts-overview" class="ob-panel" hidden aria-labelledby="accounts-overview-title">
+          <div class="ob-head">
+            <h1 id="accounts-overview-title" tabindex="-1">账户数据一览表</h1>
+            <div class="ob-head-right">
+              <span id="ob-acct-stale-chip" class="ob-warn-chip" hidden></span>
+              <button type="button" id="ob-acct-refresh" class="ob-btn">刷新数据</button>
+            </div>
+          </div>
+          <div class="ob-controls">
+            <div id="ob-range-seg" class="ob-seg" role="group" aria-label="统计周期">
+              <button type="button" data-days="7" aria-pressed="true">近 7 日</button>
+              <button type="button" data-days="30" aria-pressed="false">近 30 日</button>
+            </div>
+            <div class="ob-ctrl-group">
+              <label class="ob-check"><input type="checkbox" id="ob-shared-scale" checked> 统一纵轴比例</label>
+              <select id="ob-acct-sort" class="ob-select" aria-label="账号排序">
+                <option value="views">按观看降序</option>
+                <option value="impressions">按曝光降序</option>
+                <option value="ctr">按CTR降序</option>
+                <option value="favorites">按收藏降序</option>
+                <option value="followers_gained">按涨粉降序</option>
+                <option value="sync">未同步优先</option>
+              </select>
+            </div>
+          </div>
+          <p id="ob-acct-status" class="ob-status" role="status"></p>
+          <div id="ob-acct-macro" class="ob-macro" aria-label="矩阵核心汇总"></div>
+          <div class="ob-card">
+            <div class="ob-table-scroll">
+              <table class="ob-table">
+                <thead>
+                  <tr>
+                    <th class="ob-acct-col">账号</th>
+                    <th class="num">发帖</th>
+                    <th class="num">曝光</th>
+                    <th class="num">观看</th>
+                    <th class="num">CTR</th>
+                    <th class="sub-num ob-group-start">赞</th>
+                    <th class="sub-num">评</th>
+                    <th class="sub-num">藏</th>
+                    <th class="sub-num">转</th>
+                    <th class="num ob-group-start">涨粉</th>
+                    <th class="ob-tl-th">
+                      <div class="ob-tl-legend">
+                        <span>灰柱 曝光 · 黑线 观看 · 底点 发帖</span>
+                        <span id="ob-tl-range-label">近 7 日</span>
+                      </div>
+                      <div id="ob-tl-axis" class="ob-tl-axis"></div>
+                    </th>
+                  </tr>
+                </thead>
+                <tbody id="ob-acct-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <section id="hotspot-dispatch" class="ob-panel" hidden aria-labelledby="hotspot-dispatch-title">
+          <div class="ob-head">
+            <h1 id="hotspot-dispatch-title" tabindex="-1">热点分配一览表</h1>
+            <div class="ob-head-right">
+              <button type="button" id="ob-ever-btn" class="ob-btn">常青补位池 (<span id="ob-ever-cnt">0</span>)</button>
+              <button type="button" id="ob-ai-refresh-btn" class="ob-btn" hidden>AI 刷新推荐</button>
+              <button type="button" id="ob-disp-refresh" class="ob-btn">刷新</button>
+            </div>
+          </div>
+          <div class="ob-controls">
+            <div class="ob-ctrl-group">
+              <div id="ob-day-seg" class="ob-seg" role="group" aria-label="排期日期">
+                <button type="button" data-day="today" aria-pressed="true">今日</button>
+                <button type="button" data-day="yesterday" aria-pressed="false">昨日</button>
+              </div>
+              <div id="ob-sched-seg" class="ob-seg" role="group" aria-label="排期状态筛选">
+                <button type="button" data-sf="all" aria-pressed="true" id="ob-sched-all-cnt">全部账号</button>
+                <button type="button" data-sf="pending" aria-pressed="false">待确认</button>
+                <button type="button" data-sf="done" aria-pressed="false">已排定</button>
+              </div>
+            </div>
+          </div>
+          <p id="ob-disp-status" class="ob-status" role="status"></p>
+          <div class="ob-pool-box">
+            <div class="ob-pool-head">
+              <div class="ob-pool-title">
+                <span id="ob-pool-heading">今日实时热点池</span>
+                <span class="ob-pool-sub">点热点高亮命中账号 · 点「已配」核对同题防撞车</span>
+              </div>
+              <button type="button" id="ob-clear-hs-btn" class="ob-mini-btn" hidden>取消热点筛选 ×</button>
+            </div>
+            <div id="ob-hs-strip" class="ob-hs-strip"></div>
+          </div>
+          <div class="ob-card">
+            <div class="ob-sched-head">
+              <div>矩阵账号（点账号看推送视图）</div>
+              <div>今日 Top 3 推荐选题（实时优先，不足自动常青补位）</div>
+            </div>
+            <div id="ob-sched-rows"></div>
+          </div>
+        </section>
       </section>
     </div>
   </main>
+  <div id="ob-tooltip" class="ob-tooltip"></div>
+  <div id="ob-backdrop" class="ob-backdrop"></div>
+  <aside id="ob-drawer" class="ob-drawer" aria-labelledby="ob-drawer-title">
+    <div class="ob-drawer-head">
+      <div>
+        <div id="ob-drawer-title" class="ob-drawer-title"></div>
+        <div id="ob-drawer-sub" class="ob-drawer-sub"></div>
+      </div>
+      <button type="button" id="ob-drawer-close" class="ob-close-btn" aria-label="关闭抽屉">×</button>
+    </div>
+    <div id="ob-drawer-bar-slot"></div>
+    <div id="ob-drawer-body" class="ob-drawer-body"></div>
+    <div id="ob-drawer-foot-slot"></div>
+  </aside>
   <dialog id="matrix-dialog" class="surface" aria-labelledby="matrix-dialog-title">
     <div class="desk-stack">
       <h2 id="matrix-dialog-title">登记矩阵归属</h2>

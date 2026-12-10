@@ -1,0 +1,148 @@
+# 热点雷达工作台：双人 AI 协同开发与部署交接规范
+
+本文件供项目协作成员及其 AI 编程助手（Codex、Claude Code、Antigravity、Cursor 等）在每次接手开发、联调或部署前读取，确保多人多 AI 并行迭代时不撞文件、不丢上下文、不破坏生产数据。
+
+---
+
+## 一、双人双 AI 协作流程（防冲突约定）
+
+1. **唯一代码真源**
+   - 远端仓库：`https://github.com/legeZZZ/Easel`
+   - 主干集成分支：`codex/hotspot-workbench`（所有新功能均基于该分支演进，并最终合入该分支发布）。
+
+2. **短分支 + GitHub PR 同步机制**
+   - **开工前同步主干**：
+     ```bash
+     git fetch origin codex/hotspot-workbench
+     git checkout -B feat/<功能简称> origin/codex/hotspot-workbench
+     ```
+   - **模块化隔离原则（减少合并冲突）**：
+     - 新增业务模块优先拆分为独立后端路由文件（`easel/trends/<module>.py`）、独立前端脚本/样式（`easel/trends/cloud_static/<module>.js`、`<module>.css`）及独立测试文件（`tests/test_hotspot_<module>.py`）。
+     - 公共入口（`easel/trends/desk_api.py`、`easel/trends/cloud_static/index.html`、`dashboard.js`、`publishing-accounts.js`）仅做最小化挂载。
+     - 每次修改 `cloud_static/*.js` 或 `*.css` 时，同步递增 `index.html` 中对应静态资源的 `?v=...` 查询参数，防止浏览器缓存旧脚本。
+   - **交付与合入**：跑通下方第三节自动化门禁后推送功能短分支 `git push -u origin feat/<功能简称>`，通过 GitHub PR 审阅变更并 Merge 入 `codex/hotspot-workbench`；同时更新本文件第二节的模块/接口台账，方便对方 AI 下次直接读取接续。
+
+3. **架构与安全硬约束（AI 修改代码时必须遵守）**
+   - **零未登记第三方运行时依赖**：生产镜像仅安装 `deploy/hotspots/requirements.txt`（`fastapi`、`pydantic`、`uvicorn`）。外部 HTTP 调用统一使用 Python 标准库 `urllib.request`，如需新增第三方包必须先同步更新 `requirements.txt` 与离线构建说明。
+   - **SQLite 写锁安全**：严禁在 `with desk.write() as db:`（`BEGIN IMMEDIATE` 事务锁）内部发起任何外部网络请求（如 Grok API 调用）或耗时 I/O，必须先在锁外完成计算/请求再短事务落库。
+   - **会话安全与隐私边界**：
+     - 生产后端强制 `__Host-hotspot-session`（`Secure; HttpOnly; SameSite=Strict`）及非 GET 请求 `https://<host>` Origin 校验，不得在生产代码中关闭。
+     - 小红书 `owner_only=1`（仅自己可见）私密笔记、仅含私密笔记的同步批次时间及带个人访问参数的 `public_url`，严格仅对发布账号持有人（`desk_publishing_accounts.owner_id == actor["id"]`）返回，其他成员（含管理员）概不展示、不计入团队汇总。
+     - 前端禁止将接口文本直接拼入未转义的 `innerHTML`，统一使用 `el()` / `textContent` / `createTextNode`。
+
+---
+
+## 二、当前工程模块、数据表与路由全景台账
+
+### 1. 后端模块（`easel/trends/`）
+
+| 文件 | 职责说明 | 核心 SQLite 表 |
+| --- | --- | --- |
+| `cloud.py` | FastAPI 应用工厂 `create_app`、每小时榜单抓取后台协程、Bearer 读写令牌鉴权、`/healthz` 与静态资源托管 | — |
+| `sources.py` / `monitor.py` / `archive.py` / `editorial.py` | 微博、百度、抖音、头条、知乎、小红书榜单抓取、跨平台话题归并、`health / insurance / ai` 三赛道匹配与 6h 半衰期热度评分 | `hourly_runs`、`hourly_sources`、`hourly_entries`、`inference_runs`、`inference_snapshots`、`selected_angles` |
+| `desk.py` / `desk_api.py` / `desk_admin.py` | 团队个人账号登录/邀请激活、选题认领、草稿生成与编辑、发布登记、表现导入、案例审核及成员登录报表 | `desk_accounts`、`desk_sessions`、`desk_login_attempts`、`desk_activity`、`desk_choices`、`desk_choice_claims`、`desk_drafts`、`desk_publications`、`desk_metrics`、`desk_cases`、`desk_angle_notes` |
+| `publishing_accounts.py` | 团队发布账号档案（抖音、小红书、微信视频号名称、定位、主页链接、目标人群） | `desk_publishing_accounts` |
+| `note_ingest.py` | 小红书创作者后台浏览器扩展批量上报接收（`/api/v1/collectors/xiaohongshu/note-batches`）及单账号同步批次趋势 | `desk_xhs_bindings`、`desk_xhs_batches`、`desk_xhs_notes`、`desk_xhs_observations` |
+| `matrix.py` | 三维矩阵知识库（IP 大类 × 内容特征 × 经营目的 → 创作路径） | `desk_matrix_configs`、`desk_matrix_assignments` |
+| `accounts_overview.py` | **账户数据一览表**：全团队在用小红书账号 7/30 日汇总（总账号数、发帖、曝光、观看、均 CTR、赞、评、藏、转、涨粉）、按 `Asia/Shanghai` 自然日分桶的时间轴序列、超 24h 未同步标记及账号抽屉单篇笔记 7/30 日多日观测走势 | 复用 `desk_publishing_accounts`、`desk_xhs_notes`、`desk_xhs_observations`、`desk_xhs_batches` |
+| `hotspot_dispatch.py` | **热点分配一览表**：今日/昨日实时热点池与常青补位池、按日分类覆盖（转常青/提为实时/淘汰）、同赛道优先的每日账号 Top 3 选题排期、Grok/本地规则双模刷新、防撞车核对、切口调整、软移出腾槽补题及一键认领生成初稿移交创作台 | `desk_topic_overrides`（主键 `(day_key, topic_id)`）、`desk_account_dispatches`（唯一键 `(day_key, publishing_account_id, topic_id)`，`option_id` 绑定 `dispatch:{id}`） |
+
+### 2. 新增一览表核心接口契约（均需个人登录会话 Cookie）
+
+| 方法与路径 | 权限 | 说明 |
+| --- | --- | --- |
+| `GET /api/v1/desk/accounts-overview?days=7\|30` | 已登录成员 | 返回顶部 10 项总览 `macro`、日期轴 `dates`、超 24h 未同步数 `stale_account_count` 及各账号漏斗指标与日序列 `items` |
+| `GET /api/v1/desk/accounts-overview/{account_id}/notes?days=7\|30` | 已登录成员 | 返回指定小红书账号可见笔记明细与单篇 7/30 日累计观看走势（单日快照标记 `single_snapshot: true`） |
+| `GET /api/v1/desk/dispatch?day=today\|yesterday` | 已登录成员 | 返回当日/昨日 `hot_pool`、`evergreen_pool` 及所有在用发布账号的每日 Top 3 推荐排期 `accounts` |
+| `PUT /api/v1/desk/dispatch/topics/{topic_id}/pool` | `editor` / `admin` | 请求体 `{"pool": "hot"\|"evergreen"\|"dismissed", "day": "today"\|"yesterday"}`，按日调整话题池分类并自动重排未锁定 `ai` 槽位 |
+| `POST /api/v1/desk/dispatch/refresh` | `editor` / `admin` | 请求体 `{"day": "today"\|"yesterday", "use_grok": true}`，保留 `confirmed/drafted` 与已移出槽位，刷新未锁定 `ai` 推荐（未配置 `XAI_API_KEY` 自动降级本地规则） |
+| `POST /api/v1/desk/dispatch/items` | 账号持有人或 `editor`/`admin` | 手动从热点/常青池为指定账号补入选题（若锁满 3 条返回 `409`，若有未锁定 `ai` 占第 3 槽自动腾退） |
+| `PUT /api/v1/desk/dispatch/items/{item_id}` | 账号持有人或 `editor`/`admin` | 切换备选切入角 `selected_idx`、补充自定义切口 `custom_angle`（上限 12 个）或更新 `state: "confirmed"`（`drafted` 状态锁定返回 `409`） |
+| `DELETE /api/v1/desk/dispatch/items/{item_id}` | 账号持有人或 `editor`/`admin` | 软移出排期项（置 `state='removed'` 并停用未建稿认领，后续 `GET` 不会自动复活，空出手动补题槽位） |
+| `POST /api/v1/desk/dispatch/items/{item_id}/draft` | 账号持有人或 `editor`/`admin` | 在该发布账号 `owner_id` 名下创建/更新 `desk_choices` + `desk_choice_claims` 并生成初稿 `desk_drafts`，返回 `{choice_id, draft_id, track}` 供前端跳转 `#creator-desk` 展开草稿 |
+
+### 3. 前端视图路由架构（`easel/trends/cloud_static/`）
+
+- 左侧主导航全部挂载在 `<section id="workspace">` 内，由 `publishing-accounts.js` 中的 `publishingDesk.syncView()` 统一协调视图显隐：
+  - `#hotspot-workspace` / 默认空 hash：热点走势与榜单筛选（`dashboard.js`、`matrix.js`）
+  - `#accounts-overview`：账户数据一览表（`overview-boards.js`、`overview-boards.css`）
+  - `#hotspot-dispatch`：热点分配一览表（`overview-boards.js`、`overview-boards.css`）
+  - `#creator-desk`：创作与复盘（位于 `#hotspot-workspace` 下方，`desk.js`）
+  - `#publishing-accounts` / `#publishing-account/{id}`：账号管理与单号同步详情（`publishing-accounts.js`、`xhs-notes.js`）
+  - `#member-admin`：成员管理与登录报表（仅 `HOTSPOT_TEAM_OWNER_USERNAME` 可见，`member-admin.js`）
+  - `#lingxi-report/*`：灵犀报告（`lingxi-report.js`）
+- 会话退出或失效时，`dashboard.js:unlock(false)` 依次调用 `publishingDesk.reset()`、`overviewBoards.reset()`、`lingxiReport.reset()`，确保无跨账号前端内存残留。
+
+---
+
+## 三、开发自检、本地预览与生产部署 SOP
+
+### 1. 提交前自动化验证门禁（必跑）
+
+在仓库根目录执行（需安装 `fastapi`、`pydantic`、`uvicorn`、`pytest`、`httpx` 与 `node`）：
+
+```bash
+PYTHONPATH=. pytest tests/test_hotspot_cloud.py tests/test_hotspot_desk.py tests/test_hotspot_note_ingest.py tests/test_trend_monitor.py tests/test_hotspot_overview_boards.py -q
+node --check easel/trends/cloud_static/dashboard.js
+node --check easel/trends/cloud_static/publishing-accounts.js
+node --check easel/trends/cloud_static/overview-boards.js
+```
+
+### 2. 本机无 HTTPS 快速启动预览
+
+因生产代码强制 HTTPS `Origin` 与 `__Host-` Cookie，本机在未装 Caddy 时直接用仓库自带的本地回环预览脚本启动（仅绑定 `127.0.0.1:8788`，不会进入生产镜像）：
+
+```bash
+PYTHONPATH=. python deploy/hotspots/dev_preview.py
+```
+
+启动后浏览器访问 `http://localhost:8788/#accounts-overview`（默认初始化临时预览管理员 `admin` / `Hotspot2026!#`，可通过环境变量 `HOTSPOT_PREVIEW_DB` 与 `HOTSPOT_PREVIEW_PORT` 自定义路径和端口）。
+
+### 3. 生产服务器增量更新部署 SOP（保留全部既有账号与数据）
+
+生产环境通过 `deploy/hotspots/compose.yaml`（`app` + `caddy` HTTPS）运行，SQLite 持久化在 Docker Volume `sqlite`（容器内 `/data/hotspots.sqlite3`）。所有新增表均在应用启动时通过 `CREATE TABLE IF NOT EXISTS` 自动幂等创建，**无需手工跑迁移脚本，原有团队登录账号、密码、发布账号、小红书采集笔记与历史热点快照 100% 保留**。
+
+在生产服务器仓库目录按顺序执行以下 4 步：
+
+```bash
+# 第 1 步：发布前在线热备份 SQLite（不停机，耗时约 1 秒）
+docker compose --env-file deploy/hotspots/.env -f deploy/hotspots/compose.yaml exec -T app \
+  python -c "import sqlite3; s=sqlite3.connect('/data/hotspots.sqlite3'); d=sqlite3.connect('/data/hotspots-backup-pre-deploy.sqlite3'); s.backup(d); d.close(); s.close(); print('Backup OK')"
+
+# 第 2 步：拉取合入后的 codex/hotspot-workbench 最新代码
+git fetch origin codex/hotspot-workbench
+git checkout codex/hotspot-workbench
+git pull --ff-only origin codex/hotspot-workbench
+
+# （可选）如需开启热点分配页 Grok AI 刷新推荐及创作台 Grok 草稿，确认 deploy/hotspots/.env 中含：
+# XAI_API_KEY=你的密钥
+# HOTSPOT_XAI_MODEL=grok-3-mini
+# （不配置也可正常运行，热点分配会自动使用本地规则匹配）
+
+# 第 3 步：重新构建镜像并平滑重启容器
+docker compose --env-file deploy/hotspots/.env -f deploy/hotspots/compose.yaml up -d --build
+
+# 第 4 步：核验容器健康状态与本机探针
+docker compose --env-file deploy/hotspots/.env -f deploy/hotspots/compose.yaml ps
+curl -fsS http://127.0.0.1:17862/healthz
+```
+
+**上线后 1 分钟人工验收清单**：
+1. 打开线上 HTTPS 域名，用**原有个人账号**登录（无需重新邀请或改密）。
+2. 点击左侧导航「**账户数据一览**」：确认团队已登记的小红书账号及插件已上传笔记指标正常汇总显示，点开账号行抽屉可看笔记明细。
+3. 点击左侧导航「**热点分配一览**」：确认顶部显示当日实时热点池、下方显示在用发布账号的 Top 3 推荐选题；任选一条点 `去建稿 →` 可正常跳入「创作与复盘」并展开初稿。
+
+**一键回滚预案（如需回退）**：
+```bash
+git checkout <部署前的旧commit哈希>
+docker compose --env-file deploy/hotspots/.env -f deploy/hotspots/compose.yaml up -d --build
+```
+（新版本未删改任何旧表列结构，切回旧 commit 重建即可直接回退；极端情况下可用第 1 步生成的 `/data/hotspots-backup-pre-deploy.sqlite3` 反向恢复。）
+
+---
+
+## 四、给任一成员 AI 助手的接手指令模板
+
+无论是谁用 AI 继续迭代或执行部署，直接将下面这段话发给 AI 即可快速对齐：
+
+> 请先完整阅读仓库内的 `deploy/hotspots/AGENTS.md` 与 `deploy/hotspots/README.md`，严格遵循其中的模块化隔离原则、零未登记依赖约束、隐私边界与自动化测试门禁。先拉取最新 `origin/codex/hotspot-workbench` 并跑通全部 `pytest` 基线，再基于新功能短分支推进本次任务。
