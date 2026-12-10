@@ -6,13 +6,7 @@
     }
 }
 
-https://{$HOTSPOT_ADDRESS} {
-    tls {
-        issuer acme {
-            profile shortlived
-            disable_http_challenge
-        }
-    }
+(hotspot_workbench) {
     request_body {
         max_size 256KB
     }
@@ -22,4 +16,23 @@ https://{$HOTSPOT_ADDRESS} {
         Referrer-Policy no-referrer
     }
     reverse_proxy app:8080
+}
+
+https://{$HOTSPOT_ADDRESS} {
+    tls {
+        issuer acme {
+            profile shortlived
+            disable_http_challenge
+        }
+    }
+    import hotspot_workbench
+}
+
+https://radar.lezhiliang.site {
+    tls {
+        issuer acme {
+            disable_http_challenge
+        }
+    }
+    import hotspot_workbench
 }

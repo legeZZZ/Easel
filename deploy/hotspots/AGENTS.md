@@ -10,17 +10,18 @@
    - 远端仓库：`https://github.com/legeZZZ/Easel`
    - 主干集成分支：`codex/hotspot-workbench`（所有新功能均基于该分支演进，并最终合入该分支发布）。
 
-2. **短分支 + GitHub PR 同步机制**
-   - **开工前同步主干**：
+2. **直推主干同步机制（拉最新 → 本地验测 → 直接推送）**
+   - **开工前与推送前先同步远端最新主干**：
      ```bash
      git fetch origin codex/hotspot-workbench
-     git checkout -B feat/<功能简称> origin/codex/hotspot-workbench
+     git checkout codex/hotspot-workbench
+     git pull --rebase origin codex/hotspot-workbench
      ```
    - **模块化隔离原则（减少合并冲突）**：
      - 新增业务模块优先拆分为独立后端路由文件（`easel/trends/<module>.py`）、独立前端脚本/样式（`easel/trends/cloud_static/<module>.js`、`<module>.css`）及独立测试文件（`tests/test_hotspot_<module>.py`）。
-     - 公共入口（`easel/trends/desk_api.py`、`easel/trends/cloud_static/index.html`、`dashboard.js`、`publishing-accounts.js`）仅做最小化挂载。
+     - 公共入口（`easel/trends/desk_api.py`、`easel/trends/cloud_static/index.html`、`dashboard.js`、`publishing-accounts.js`）仅做最小化挂载（注意保留 `index.html` 页脚 ICP 备案号与 `deploy/hotspots/Caddyfile` 生产域名配置）。
      - 每次修改 `cloud_static/*.js` 或 `*.css` 时，同步递增 `index.html` 中对应静态资源的 `?v=...` 查询参数，防止浏览器缓存旧脚本。
-   - **交付与合入**：跑通下方第三节自动化门禁后推送功能短分支 `git push -u origin feat/<功能简称>`，通过 GitHub PR 审阅变更并 Merge 入 `codex/hotspot-workbench`；同时更新本文件第二节的模块/接口台账，方便对方 AI 下次直接读取接续。
+   - **验证后直接推送主干**：跑通下方第三节自动化门禁后，直接推送 `git push origin codex/hotspot-workbench`（无需提 PR），同时更新本文件第二节的模块/接口台账，方便对方 AI 下次拉取后直接接续。
 
 3. **架构与安全硬约束（AI 修改代码时必须遵守）**
    - **零未登记第三方运行时依赖**：生产镜像仅安装 `deploy/hotspots/requirements.txt`（`fastapi`、`pydantic`、`uvicorn`）。外部 HTTP 调用统一使用 Python 标准库 `urllib.request`，如需新增第三方包必须先同步更新 `requirements.txt` 与离线构建说明。
@@ -98,33 +99,31 @@ PYTHONPATH=. python deploy/hotspots/dev_preview.py
 
 启动后浏览器访问 `http://localhost:8788/#accounts-overview`（默认初始化临时预览管理员 `admin` / `Hotspot2026!#`，可通过环境变量 `HOTSPOT_PREVIEW_DB` 与 `HOTSPOT_PREVIEW_PORT` 自定义路径和端口）。
 
-### 3. 生产服务器增量更新部署 SOP（保留全部既有账号与数据）
+### 3. 生产服务器增量更新部署 SOP（保留全部既有账号、数据与静态报告）
 
-生产环境通过 `deploy/hotspots/compose.yaml`（`app` + `caddy` HTTPS）运行，SQLite 持久化在 Docker Volume `sqlite`（容器内 `/data/hotspots.sqlite3`）。所有新增表均在应用启动时通过 `CREATE TABLE IF NOT EXISTS` 自动幂等创建，**无需手工跑迁移脚本，原有团队登录账号、密码、发布账号、小红书采集笔记与历史热点快照 100% 保留**。
+生产环境位于上海轻量应用服务器（目录 `/home/ubuntu/easel-hotspots`，域名 `https://radar.lezhiliang.site`，通过 `deploy/hotspots/compose.yaml` 运行 `app` + `caddy` HTTPS），SQLite 持久化在 Docker Volume `sqlite`（容器内 `/data/hotspots.sqlite3`），服务器上另有未纳入 Git 的静态报告数据目录 `easel/trends/lingxi_data/` 与密钥文件 `deploy/hotspots/.env` 须始终保留。
 
-在生产服务器仓库目录按顺序执行以下 4 步：
+所有新增 SQLite 表均在应用启动时通过 `CREATE TABLE IF NOT EXISTS` 自动幂等创建，**无需手工跑迁移脚本，原有团队登录账号、密码、发布账号、小红书采集笔记与历史热点快照 100% 保留**。
+
+从已配置 SSH 免密的开发机（别名 `easel-hotspots`）一键同步并发版：
 
 ```bash
 # 第 1 步：发布前在线热备份 SQLite（不停机，耗时约 1 秒）
-docker compose --env-file deploy/hotspots/.env -f deploy/hotspots/compose.yaml exec -T app \
-  python -c "import sqlite3; s=sqlite3.connect('/data/hotspots.sqlite3'); d=sqlite3.connect('/data/hotspots-backup-pre-deploy.sqlite3'); s.backup(d); d.close(); s.close(); print('Backup OK')"
+ssh easel-hotspots "cd /home/ubuntu/easel-hotspots && sudo docker compose --env-file deploy/hotspots/.env -f deploy/hotspots/compose.yaml exec -T app python -c \"import sqlite3; s=sqlite3.connect('/data/hotspots.sqlite3'); d=sqlite3.connect('/data/hotspots-backup-pre-deploy.sqlite3'); s.backup(d); d.close(); s.close(); print('Backup OK')\""
 
-# 第 2 步：拉取合入后的 codex/hotspot-workbench 最新代码
-git fetch origin codex/hotspot-workbench
-git checkout codex/hotspot-workbench
-git pull --ff-only origin codex/hotspot-workbench
-
-# （可选）如需开启热点分配页 Grok AI 刷新推荐及创作台 Grok 草稿，确认 deploy/hotspots/.env 中含：
-# XAI_API_KEY=你的密钥
-# HOTSPOT_XAI_MODEL=grok-3-mini
-# （不配置也可正常运行，热点分配会自动使用本地规则匹配）
+# 第 2 步：将最新 codex/hotspot-workbench 构建所需文件增量同步至服务器（严格保留服务器 .env 与 lingxi_data/）
+rsync -az --exclude '__pycache__' --exclude '*.pyc' --exclude '.env' --exclude 'lingxi_data' --exclude '._*' \
+  config/ deploy/ easel/ easel-hotspots:/home/ubuntu/easel-hotspots_sync_tmp/ # 或按目录精确同步：
+rsync -az --exclude '__pycache__' --exclude '*.pyc' --exclude '._*' config/ easel-hotspots:/home/ubuntu/easel-hotspots/config/
+rsync -az --exclude '__pycache__' --exclude '*.pyc' --exclude '.env' --exclude '._*' deploy/hotspots/ easel-hotspots:/home/ubuntu/easel-hotspots/deploy/hotspots/
+rsync -az --exclude '__pycache__' --exclude '*.pyc' --exclude 'lingxi_data' --exclude '._*' easel/__init__.py easel/timeouts.py easel-hotspots:/home/ubuntu/easel-hotspots/easel/
+rsync -az --exclude '__pycache__' --exclude '*.pyc' --exclude 'lingxi_data' --exclude '._*' easel/trends/ easel-hotspots:/home/ubuntu/easel-hotspots/easel/trends/
 
 # 第 3 步：重新构建镜像并平滑重启容器
-docker compose --env-file deploy/hotspots/.env -f deploy/hotspots/compose.yaml up -d --build
+ssh easel-hotspots "cd /home/ubuntu/easel-hotspots && sudo docker compose --env-file deploy/hotspots/.env -f deploy/hotspots/compose.yaml up -d --build"
 
 # 第 4 步：核验容器健康状态与本机探针
-docker compose --env-file deploy/hotspots/.env -f deploy/hotspots/compose.yaml ps
-curl -fsS http://127.0.0.1:17862/healthz
+ssh easel-hotspots "cd /home/ubuntu/easel-hotspots && sudo docker compose --env-file deploy/hotspots/.env -f deploy/hotspots/compose.yaml ps && curl -fsS http://127.0.0.1:17862/healthz"
 ```
 
 **上线后 1 分钟人工验收清单**：
@@ -145,4 +144,4 @@ docker compose --env-file deploy/hotspots/.env -f deploy/hotspots/compose.yaml u
 
 无论是谁用 AI 继续迭代或执行部署，直接将下面这段话发给 AI 即可快速对齐：
 
-> 请先完整阅读仓库内的 `deploy/hotspots/AGENTS.md` 与 `deploy/hotspots/README.md`，严格遵循其中的模块化隔离原则、零未登记依赖约束、隐私边界与自动化测试门禁。先拉取最新 `origin/codex/hotspot-workbench` 并跑通全部 `pytest` 基线，再基于新功能短分支推进本次任务。
+> 请先完整阅读仓库内的 `deploy/hotspots/AGENTS.md` 与 `deploy/hotspots/README.md`，严格遵循其中的模块化隔离原则、零未登记依赖约束、隐私边界与自动化测试门禁。先 `git pull --rebase origin codex/hotspot-workbench` 并跑通全部 `pytest` 基线，完成后直接推送 `codex/hotspot-workbench` 并按 SOP 增量同步部署。
