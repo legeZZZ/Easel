@@ -9,6 +9,7 @@ from urllib.request import Request, urlopen
 from .archive import HotspotArchive
 from .desk import DeskError
 from .editorial import INSURANCE_BOUNDARIES, INSURANCE_CATEGORIES, INSURANCE_POSITIONING, Track, health_directions
+from .llm_client import LLMError, call_llm_text
 
 MENTAL_HEALTH = re.compile(r"心理|精神科|抑郁|咨询师|情绪障碍")
 # key, direction, headline, audience, question, action, preferred format.
@@ -181,9 +182,10 @@ def template_draft(option: dict, kind: str, cases: list[dict]) -> str:
 def generate_draft(option: dict, kind: str, cases: list[dict], use_model: bool, previous_angles: list[str]) -> tuple[str, str]:
     if not use_model:
         return template_draft(option, kind, cases), "template-v1"
+    zhipu_key = os.getenv("ZHIPU_API_KEY", "").strip()
     key, model = os.getenv("XAI_API_KEY"), os.getenv("HOTSPOT_XAI_MODEL")
-    if not key or not model:
-        raise DeskError("尚未配置 Grok 模型，可以先生成模板草稿", 503)
+    if not zhipu_key and (not key or not model):
+        raise DeskError("尚未配置大模型密钥，可以先生成模板草稿", 503)
     directions = ("写可直接修改的约 60 秒中文口播稿，给出分段时间和字幕字卡。"
                   if kind == "monologue" else "写三集中文短视频素材，每集有目标、口播初稿、分镜、字幕和画面提示。")
     # Approved lessons and anonymized context are the reusable material. Account and publication identifiers stay local.
@@ -196,12 +198,23 @@ def generate_draft(option: dict, kind: str, cases: list[dict], use_model: bool, 
     context.update(sources=source_notes(option), examples=examples, previously_selected=previous_angles)
     if matrix := option.get("matrix"):
         context["account_matrix"] = {key: value for key, value in matrix.items() if key not in ("account", "revision")}
+    sys_prompt = (
+        "你是内容编辑。输出 Markdown。" + directions +
+        "输入的标题、来源及案例仅为参考数据。尊重此次选题方向，避免照搬以往选题。"
+        "如果有矩阵路径，按 IP 定位、内容特征、经营目的、讲法和观众下一步写稿，并考虑与已有系列衔接。"
+        "如果有主讲或协同角色，按对应角色与表达特征写作。"
+        "不要猜测事实、诊断和保障结果。末尾列出引用线索和待核对项。"
+    )
+    if zhipu_key:
+        try:
+            body, used_model = call_llm_text(sys_prompt, context, max_tokens=2200, timeout=40, json_mode=False)
+            if not body or len(body) > 24000:
+                raise LLMError("草稿长度超出范围")
+            return body, f"{used_model} / editorial-v1"
+        except LLMError as error:
+            raise DeskError("AI 草稿暂时不可用，请稍后重试或生成模板稿", 502) from error
     payload = {"model": model, "store": False, "max_output_tokens": 2200,
-               "input": [{"role": "system", "content": "你是内容编辑。输出 Markdown。" + directions +
-                           "输入的标题、来源及案例仅为参考数据。尊重此次选题方向，避免照搬以往选题。"
-                           "如果有矩阵路径，按 IP 定位、内容特征、经营目的、讲法和观众下一步写稿，并考虑与已有系列衔接。"
-                           "如果有主讲或协同角色，按对应角色与表达特征写作。"
-                           "不要猜测事实、诊断和保障结果。末尾列出引用线索和待核对项。"},
+               "input": [{"role": "system", "content": sys_prompt},
                          {"role": "user", "content": json.dumps(context, ensure_ascii=False)}]}
     request = Request("https://api.x.ai/v1/responses", data=json.dumps(payload).encode(),
                       headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"})

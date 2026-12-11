@@ -22,6 +22,8 @@ from .archive import ArchiveConflict, ArchiveWindow, HOUR, HotspotArchive, hour_
 from .desk import DeskError, EditorialDesk
 from .desk_api import SESSION_COOKIE, desk_router
 from .editorial import INSURANCE_CATEGORIES, Track, inference_track
+from .hotspot_dispatch import get_dispatch_engine
+from .llm_client import llm_config
 from .monitor import TrendMonitor, monitor_sources
 from .note_ingest import collector_router
 from .report import render_archived_markdown
@@ -130,6 +132,7 @@ def create_app(settings: CloudSettings | None = None, *, schedule: bool = True) 
     boards = monitor_sources(ROOT, environment)
     archive = HotspotArchive(settings.database)
     desk = EditorialDesk(archive)
+    dispatch_engine = get_dispatch_engine(desk)
     monitor = TrendMonitor(settings.database, boards, environment)
 
     async def hourly(stop: asyncio.Event) -> None:
@@ -139,6 +142,13 @@ def create_app(settings: CloudSettings | None = None, *, schedule: bool = True) 
                     LOGGER.info("Archived an hourly board snapshot")
             except Exception:
                 LOGGER.exception("Hourly snapshot failed")
+            if not stop.is_set() and llm_config():
+                try:
+                    res = await asyncio.to_thread(dispatch_engine.run_incremental_pipeline, stop)
+                    if res.get("stage1", {}).get("evaluated") or res.get("stage2", {}).get("evaluated_topics"):
+                        LOGGER.info("Incremental AI dispatch completed: %s", res)
+                except Exception:
+                    LOGGER.exception("Incremental AI dispatch failed")
             now = time.time()
             wait = min(60, max(1, hour_id(now) + HOUR - now))
             try:
@@ -272,6 +282,8 @@ def create_app(settings: CloudSettings | None = None, *, schedule: bool = True) 
             raise HTTPException(409, str(error)) from None
         if not created:
             response.status_code = 200
+        else:
+            dispatch_engine.on_external_inference()
         return result
 
     app.include_router(desk_router(desk, read_machine, settings.team_owner_username))

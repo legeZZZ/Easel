@@ -45,8 +45,9 @@
 | `publishing_accounts.py` | 团队发布账号档案（抖音、小红书、微信视频号名称、定位、主页链接、目标人群） | `desk_publishing_accounts` |
 | `note_ingest.py` | 小红书创作者后台浏览器扩展批量上报接收（`/api/v1/collectors/xiaohongshu/note-batches`）及单账号同步批次趋势 | `desk_xhs_bindings`、`desk_xhs_batches`、`desk_xhs_notes`、`desk_xhs_observations` |
 | `matrix.py` | 三维矩阵知识库（IP 大类 × 内容特征 × 经营目的 → 创作路径） | `desk_matrix_configs`、`desk_matrix_assignments` |
+| `llm_client.py` | 零第三方依赖标准库大模型客户端（优先支持智谱 `glm-4.7` / `glm-4-plus` 自动回退与 `1301` 安全过滤异常识别，兼容 `xAI Grok`） | — |
 | `accounts_overview.py` | **账户数据一览表**：全团队在用小红书账号 7/30 日汇总（总账号数、发帖、曝光、观看、均 CTR、赞、评、藏、转、涨粉）、按 `Asia/Shanghai` 自然日分桶的时间轴序列、超 24h 未同步标记及账号抽屉单篇笔记 7/30 日多日观测走势 | 复用 `desk_publishing_accounts`、`desk_xhs_notes`、`desk_xhs_observations`、`desk_xhs_batches` |
-| `hotspot_dispatch.py` | **热点分配一览表**：今日/昨日实时热点池与常青补位池、按日分类覆盖（转常青/提为实时/淘汰）、同赛道优先的每日账号 Top 3 选题排期、Grok/本地规则双模刷新、防撞车核对、切口调整、软移出腾槽补题及一键认领生成初稿移交创作台 | `desk_topic_overrides`（主键 `(day_key, topic_id)`）、`desk_account_dispatches`（唯一键 `(day_key, publishing_account_id, topic_id)`，`option_id` 绑定 `dispatch:{id}`） |
+| `hotspot_dispatch.py` | **热点分配一览表（模式 A：每小时动态滚动 + 采纳锁定）**：每小时热榜抓取后自动增量执行智谱 GLM 两阶段评估（Stage 1 准入筛选并回写可验证 `inference_runs`，含 `1301` 二分隔离；Stage 2 结合各账号定位与受众生成防撞车小红书大白话标题及选题三问说明）、24h 实时在榜红线（超 24h 自动降级常青、超 7d 零热度淘汰）、7 日跨天已采纳冷却、默认聚焦健康与保险赛道（可选展开课外 AI 赛道） | `desk_topic_overrides`、`desk_account_dispatches`、`desk_ai_evaluated_topics`、`desk_ai_account_angles` |
 
 ### 2. 新增一览表核心接口契约（均需个人登录会话 Cookie）
 
@@ -54,7 +55,7 @@
 | --- | --- | --- |
 | `GET /api/v1/desk/accounts-overview?days=7\|30` | 已登录成员 | 返回顶部 10 项总览 `macro`、日期轴 `dates`、超 24h 未同步数 `stale_account_count` 及各账号漏斗指标与日序列 `items` |
 | `GET /api/v1/desk/accounts-overview/{account_id}/notes?days=7\|30` | 已登录成员 | 返回指定小红书账号可见笔记明细与单篇 7/30 日累计观看走势（单日快照标记 `single_snapshot: true`） |
-| `GET /api/v1/desk/dispatch?day=today\|yesterday` | 已登录成员 | 返回当日/昨日 `hot_pool`、`evergreen_pool` 及所有在用发布账号的每日 Top 3 推荐排期 `accounts` |
+| `GET /api/v1/desk/dispatch?day=today\|yesterday&include_extra=false\|true` | 已登录成员 | 返回当日/昨日 `hot_pool`（24h 实时红线）、`evergreen_pool`、`ai_status` 及在用发布账号的每日推荐排期 `accounts`（默认 `include_extra=false` 聚焦健康与保险赛道，隐藏课外 AI 赛道） |
 | `PUT /api/v1/desk/dispatch/topics/{topic_id}/pool` | `editor` / `admin` | 请求体 `{"pool": "hot"\|"evergreen"\|"dismissed", "day": "today"\|"yesterday"}`，按日调整话题池分类并自动重排未锁定 `ai` 槽位 |
 | `POST /api/v1/desk/dispatch/refresh` | `editor` / `admin` | 请求体 `{"day": "today"\|"yesterday", "use_grok": true}`，保留 `confirmed/drafted` 与已移出槽位，刷新未锁定 `ai` 推荐（未配置 `XAI_API_KEY` 自动降级本地规则） |
 | `POST /api/v1/desk/dispatch/items` | 账号持有人或 `editor`/`admin` | 手动从热点/常青池为指定账号补入选题（若锁满 3 条返回 `409`，若有未锁定 `ai` 占第 3 槽自动腾退） |

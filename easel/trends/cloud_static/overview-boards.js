@@ -23,9 +23,27 @@ const overviewBoards = (() => {
 
   let dispatchDay = 'today';
   let schedFilter = 'all';
+  let showExtraTracks = false;
   let filterHotspotId = null;
   let dispatchRequest = 0;
   let dispatchData = null;
+
+  function renderDescNode(descText) {
+    const raw = (descText || '').trim();
+    if (!raw) return el('div', '', 'ob-muted');
+    const parts = raw.split('｜').map(s => s.trim()).filter(Boolean);
+    if (parts.length <= 1) {
+      const d = el('div', raw, 'ob-muted');
+      d.style.fontSize = '12px';
+      d.style.marginTop = '3px';
+      return d;
+    }
+    const box = el('div', undefined, 'ob-desc-lines');
+    for (const p of parts) {
+      box.append(el('div', p));
+    }
+    return box;
+  }
 
   function svgEl(tag, attrs = {}) {
     const node = document.createElementNS(SVG_NS, tag);
@@ -508,9 +526,12 @@ const overviewBoards = (() => {
     const req = ++dispatchRequest;
     setStatus('ob-disp-status', feedback || '正在读取每日选题排期…');
     try {
-      const data = await api(`/desk/dispatch?day=${dispatchDay}`);
+      const data = await api(`/desk/dispatch?day=${dispatchDay}&include_extra=${showExtraTracks}`);
       if (req !== dispatchRequest) return;
       dispatchData = data;
+      if (filterHotspotId && !(data.hot_pool || []).some(h => h.topic_id === filterHotspotId)) {
+        filterHotspotId = null;
+      }
       setStatus('ob-disp-status', feedback);
       renderDispatchBoard();
     } catch (err) {
@@ -521,13 +542,32 @@ const overviewBoards = (() => {
 
   function renderDispatchBoard() {
     if (!dispatchData) return;
-    const { hot_pool, evergreen_pool, accounts, can_manage_pool } = dispatchData;
+    const { hot_pool, evergreen_pool, accounts, can_manage_pool, ai_status, extra_account_count } = dispatchData;
 
     $('ob-ever-cnt').textContent = String(evergreen_pool.length);
     $('ob-ai-refresh-btn').hidden = !can_manage_pool;
     $('ob-pool-heading').textContent = `${dispatchDay === 'today' ? '今日' : '昨日'}实时热点池 (${hot_pool.length})`;
     $('ob-clear-hs-btn').hidden = !filterHotspotId;
     $('ob-sched-all-cnt').textContent = `全部账号 (${accounts.length})`;
+
+    const extraLabel = $('ob-show-extra-label');
+    if (extraLabel) {
+      extraLabel.textContent = extra_account_count > 0
+        ? `显示课外赛道 (AI · ${extra_account_count}号)`
+        : '显示课外赛道 (AI)';
+    }
+
+    const aiBadge = $('ob-ai-badge');
+    if (aiBadge) {
+      if (ai_status && ai_status.enabled) {
+        const modelTag = (ai_status.model || 'AI').toUpperCase();
+        const timePart = ai_status.last_evaluated_at ? ` · ${fmtShortTime(ai_status.last_evaluated_at)}更新` : '';
+        aiBadge.textContent = `${modelTag} 每小时滚动 · 24h准入 ${ai_status.eligible_24h || 0} 题${timePart}`;
+        aiBadge.hidden = false;
+      } else {
+        aiBadge.hidden = true;
+      }
+    }
 
     // Layer 1: Hotspot strip
     const hsStrip = $('ob-hs-strip');
@@ -616,13 +656,22 @@ const overviewBoards = (() => {
       metaRow.append(pill, el('span', `Top ${acc.picks.length} 预览 →`));
       metaRow.lastChild.style.color = '#8a8880';
 
+      const trackMap = { health: '健康', insurance: '保险', ai: 'AI课外' };
+      const nameRow = el('div', acc.name, 'ob-sched-name');
+      if (acc.track && trackMap[acc.track]) {
+        nameRow.append(el('span', trackMap[acc.track], `ob-track-tag ${acc.track}`));
+      }
+
       acctCell.append(
-        el('div', acc.name, 'ob-sched-name'),
+        nameRow,
         el('p', acc.positioning, 'ob-sched-pos'),
         metaRow,
       );
 
       const picksGrid = el('div', undefined, 'ob-sched-picks');
+      if (!acc.picks.length && !acc.can_write) {
+        picksGrid.append(el('div', '当前时段暂无高契合热点匹配该人设', 'ob-snap-box'));
+      }
       for (const item of acc.picks) {
         const ang = item.angles[item.selected_idx] || item.angles[0] || { title: item.topic_title, desc: '' };
         const dimmed = filterHotspotId && item.topic_id !== filterHotspotId ? 'dimmed' : '';
@@ -794,10 +843,7 @@ const overviewBoards = (() => {
       if (isDrafted) opt.style.cursor = 'default';
       const t = el('div', `${idx === item.selected_idx ? '✓ ' : ''}${ang.title}`, 'ob-strong');
       t.style.fontSize = '13px';
-      const d = el('div', ang.desc || '', 'ob-muted');
-      d.style.fontSize = '12px';
-      d.style.marginTop = '2px';
-      opt.append(t, d);
+      opt.append(t, renderDescNode(ang.desc || ''));
       if (acc.can_write && !isDrafted) {
         opt.addEventListener('click', async () => {
           await updatePick(item.id, { selected_idx: idx }, '已切换切入角度');
@@ -886,9 +932,7 @@ const overviewBoards = (() => {
       card.addEventListener('click', () => openPickDrawer(acc, pick));
       const top = el('div', undefined, 'ob-note-head');
       top.append(el('strong', acc.name), el('span', pick.state === 'drafted' ? '● 已建稿' : pick.state === 'confirmed' ? '✓ 已采纳' : '待审', 'ob-note-meta'));
-      card.append(top, el('div', ang.title, 'ob-strong'), el('div', ang.desc || '', 'ob-muted'));
-      card.lastChild.style.fontSize = '12px';
-      card.lastChild.style.marginTop = '2px';
+      card.append(top, el('div', ang.title, 'ob-strong'), renderDescNode(ang.desc || ''));
       return card;
     }) : [el('div', '暂未分配给任何账号', 'ob-snap-box')];
 
@@ -1050,6 +1094,11 @@ const overviewBoards = (() => {
       renderDispatchBoard();
     });
 
+    $('ob-show-extra')?.addEventListener('change', evt => {
+      showExtraTracks = Boolean(evt.target.checked);
+      filterHotspotId = null;
+      void loadDispatch();
+    });
     $('ob-clear-hs-btn')?.addEventListener('click', () => {
       filterHotspotId = null;
       renderDispatchBoard();
@@ -1098,6 +1147,8 @@ const overviewBoards = (() => {
     dispatchData = null;
     drawerNotesData = null;
     activeView = null;
+    showExtraTracks = false;
+    if ($('ob-show-extra')) $('ob-show-extra').checked = false;
     filterHotspotId = null;
     closeDrawer();
     hideTooltip();

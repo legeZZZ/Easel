@@ -21,6 +21,7 @@ from .creations import generate_draft, grok_option, topic_options
 from .desk import DeskError, EditorialDesk, PASSWORD_SETUP_SECONDS, SESSION_SECONDS
 from .editorial import Track
 from .hotspot_dispatch import hotspot_dispatch_router
+from .llm_client import llm_enabled_for_desk
 from .matrix import AccountMatrix, matrix_router
 from .note_ingest import note_router
 from .publishing_accounts import publishing_accounts_router
@@ -152,7 +153,7 @@ def desk_router(desk: EditorialDesk, read_machine, team_owner_username: str = ""
         return actor
 
     def session_account(actor: dict) -> dict:
-        return {**actor, "model_enabled": bool(os.getenv("XAI_API_KEY") and os.getenv("HOTSPOT_XAI_MODEL")),
+        return {**actor, "model_enabled": llm_enabled_for_desk(),
                 "can_manage_members": can_manage_members(actor)}
 
     def establish(response: Response, actor: dict, token: str) -> dict:

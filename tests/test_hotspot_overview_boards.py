@@ -15,7 +15,8 @@ from fastapi.testclient import TestClient
 from easel.trends.archive import HOUR, HotspotArchive, hour_id
 from easel.trends.cloud import CloudSettings, create_app
 from easel.trends.desk import EditorialDesk
-from easel.trends.hotspot_dispatch import try_grok_account_angles
+from easel.trends.hotspot_dispatch import get_dispatch_engine, infer_account_track, titles_too_similar, try_grok_account_angles
+from easel.trends.llm_client import extract_first_json_object
 from easel.trends.note_ingest import EXTENSION_ORIGIN, METRICS, UPLOAD_PATH
 
 SHANGHAI = timezone(timedelta(hours=8))
@@ -285,7 +286,12 @@ class OverviewBoardsIntegrationTests(unittest.TestCase):
                 self.assertEqual(disp["snapshot_id"], bucket)
                 self.assertFalse(disp["can_manage_pool"])
                 all_pool_ids = {t["topic_id"] for t in disp["hot_pool"] + disp["evergreen_pool"]}
-                self.assertTrue({101, 102, 103, 104}.issubset(all_pool_ids))
+                self.assertTrue({101, 102, 103}.issubset(all_pool_ids))
+                self.assertNotIn(104, all_pool_ids)  # Pure AI topic hidden by default (include_extra=false)
+
+                disp_extra = agent_a.get(f"{base}/dispatch?day=today&include_extra=true").raise_for_status().json()
+                extra_pool_ids = {t["topic_id"] for t in disp_extra["hot_pool"] + disp_extra["evergreen_pool"]}
+                self.assertTrue({101, 102, 103, 104}.issubset(extra_pool_ids))
 
                 acc1_view = next(a for a in disp["accounts"] if a["id"] == acc_a1["id"])
                 acc2_view = next(a for a in disp["accounts"] if a["id"] == acc_a2["id"])
@@ -554,6 +560,294 @@ class OverviewBoardsIntegrationTests(unittest.TestCase):
 
             with patch("easel.trends.hotspot_dispatch.urlopen", side_effect=TimeoutError("network timeout")):
                 self.assertIsNone(try_grok_account_angles(sample_accs, sample_tops))
+
+    def test_mode_a_zhipu_glm_pipeline_safety_bisect_24h_redline_7d_cooldown_and_anti_collision(self):
+        from urllib.error import HTTPError
+
+        # 1. Track inference false-positive protection & helper symmetry/robustness
+        self.assertEqual(infer_account_track("AI内容"), "ai")
+        self.assertEqual(infer_account_track("家庭健康自查工具与数码办公久坐调理"), "health")
+        self.assertEqual(infer_account_track("综合生活指南", ["insurance-newcomers", "claims-support"]), "insurance")
+        self.assertEqual(infer_account_track("创作分享", ["ai-beginners", "ai-work"]), "ai")
+        self.assertEqual(titles_too_similar("医保报销清单三步核对法", "医保"), titles_too_similar("医保", "医保报销清单三步核对法"))
+        self.assertFalse(titles_too_similar("医保报销清单三步核对法", "医保"))
+        self.assertEqual(extract_first_json_object('说明{备注}: {"items": [1]}'), {"items": [1]})
+
+        with tempfile.TemporaryDirectory() as directory:
+            db_path = Path(directory) / "mode_a_glm.sqlite3"
+            archive = HotspotArchive(db_path)
+            desk = EditorialDesk(archive)
+            settings = CloudSettings(db_path, token_hex(), token_hex(), team_owner_username="admin")
+            app = create_app(settings, schedule=False)
+            pw = "Mode A GLM test 42!"
+            base = "/api/v1/desk"
+            write_hdr = {"Authorization": f"Bearer {settings.write_token}"}
+
+            with TestClient(app, base_url="https://testserver") as admin:
+                root_inv = desk.invite("admin", "总编", "admin")
+                admin.post(f"{base}/activate", json={"code": root_inv["code"], "password": pw}).raise_for_status()
+
+                acc_ai = admin.post(f"{base}/publishing-accounts", json={
+                    "name": "乐谈AI",
+                    "platform": "xiaohongshu",
+                    "positioning": "AI内容",
+                    "platform_account": "letan_ai",
+                }).raise_for_status().json()
+                acc_food = admin.post(f"{base}/publishing-accounts", json={
+                    "name": "暖暖健康研究所",
+                    "platform": "xiaohongshu",
+                    "positioning": "科学食养与日常养生，分享食物营养、四季食养、健康饮食",
+                    "platform_account": "nuannuan_food",
+                    "audience_ids": ["nutrition", "seasonal-wellness"],
+                }).raise_for_status().json()
+                acc_myth = admin.post(f"{base}/publishing-accounts", json={
+                    "name": "乔乔敲黑板",
+                    "platform": "xiaohongshu",
+                    "positioning": "反差科普，常见健康误区辟谣与实用自查工具",
+                    "platform_account": "qiaoqiao_myth",
+                }).raise_for_status().json()
+                acc_climb = admin.post(f"{base}/publishing-accounts", json={
+                    "name": "四处逛逛的山水",
+                    "platform": "wechat_channels",
+                    "positioning": "爬山，分享运动健康知识",
+                    "platform_account": "shanshui_climb",
+                    "audience_ids": ["exercise"],
+                }).raise_for_status().json()
+
+                now_ts = time.time()
+                curr_snap = hour_id(now_ts)
+                snap_48h = curr_snap - 48 * HOUR
+                snap_10d = curr_snap - 240 * HOUR
+
+                with archive.connect() as db:
+                    for s_id in (snap_10d, snap_48h, curr_snap):
+                        db.execute("INSERT INTO hourly_runs VALUES (?,?,?)", (s_id, s_id + 1, s_id + 2))
+                        db.execute(
+                            "INSERT INTO hourly_sources VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                            (s_id, "weibo", "微博", "热搜", "https://example.com/", "fresh", "snapshot", s_id, s_id, None, 5),
+                        )
+                    db.execute(
+                        "INSERT INTO hourly_entries VALUES (?,?,?,?,?,?,?,?)",
+                        (snap_10d, "weibo", "old10d", 901, 1, "十天前旧流感通报", "https://example.com/901", "十天前旧闻"),
+                    )
+                    db.execute(
+                        "INSERT INTO hourly_entries VALUES (?,?,?,?,?,?,?,?)",
+                        (snap_48h, "weibo", "old48h", 902, 2, "两天前冬季泡脚养生讨论", "https://example.com/902", "48小时前热议"),
+                    )
+                    db.executemany("INSERT INTO hourly_entries VALUES (?,?,?,?,?,?,?,?)", [
+                        (curr_snap, "weibo", "c1", 301, 1, "敏感突发事件触发内容拦截测试", "https://example.com/301", ""),
+                        (curr_snap, "weibo", "c2", 302, 2, "多地降温医院呼吸道与咽喉干痛患者增多", "https://example.com/302", "换季降温呼吸道防护"),
+                        (curr_snap, "weibo", "c3", 303, 3, "冬季吃红薯控糖与胃反酸注意事项上热搜", "https://example.com/303", "红薯食养控糖"),
+                        (curr_snap, "weibo", "c4", 304, 4, "某娱乐明星红毯造型热议", "https://example.com/304", "纯娱乐八卦"),
+                        (curr_snap, "weibo", "c5", 309, 5, "历史冷却测试话题：熬夜护肝自查", "https://example.com/309", "昨日已拍过的话题"),
+                    ])
+
+                # Seed old external inferences for 901 (10d ago -> must be completely excluded!) and 902 (48h ago -> evergreen!)
+                admin.post("/api/v1/inferences", headers=write_hdr, json={
+                    "run_id": "legacy-stale-run",
+                    "model": "grok",
+                    "snapshot_ids": [snap_10d, snap_48h],
+                    "results": [
+                        {"topic_id": 901, "direction": "healthy_living", "relevance": 0.9, "reason": "旧闻",
+                         "angle": "十天前旧闻切口", "evidence": [{"snapshot_id": snap_10d, "platform": "weibo", "rank": 1}]},
+                        {"topic_id": 902, "direction": "healthy_living", "relevance": 0.88, "reason": "泡脚水温",
+                         "angle": "冬天泡脚不是人人适合！这3类人要当心", "evidence": [{"snapshot_id": snap_48h, "platform": "weibo", "rank": 2}]},
+                    ],
+                }).raise_for_status()
+
+                # Seed 2-day-ago confirmed row on topic 309 for acc_food to test 7-day cross-day cooldown
+                two_days_ago_key = (datetime.fromtimestamp(now_ts, SHANGHAI).date() - timedelta(days=2)).isoformat()
+                with desk.write() as db:
+                    db.execute("""
+                        INSERT INTO desk_account_dispatches(
+                            day_key, publishing_account_id, topic_id, snapshot_id, track, pool,
+                            topic_title, short_title, selected_idx, angles_json, reason, state, origin, updated_at
+                        ) VALUES (?, ?, 309, ?, 'health', 'hot', '历史冷却话题', '历史冷却', 0,
+                                  '[{"title":"前天已采纳标题","desc":"说明","direction":"healthy_living","category":null}]',
+                                  '前天已采纳', 'confirmed', 'glm', ?)
+                    """, (two_days_ago_key, acc_food["id"], snap_48h, now_ts - 172800))
+
+                class FakeGLMResp(io.BytesIO):
+                    def __enter__(self):
+                        return self
+                    def __exit__(self, *args):
+                        self.close()
+
+                def fake_zhipu_urlopen(req, timeout=35):
+                    body = json.loads(req.data.decode("utf-8"))
+                    self.assertEqual(body.get("thinking"), {"type": "disabled"})
+                    user_msg = json.loads(body["messages"][1]["content"])
+
+                    # Stage 1 batch screening
+                    if "topics" in user_msg:
+                        tids_in_req = [t["topic_id"] for t in user_msg["topics"]]
+                        if 301 in tids_in_req:
+                            err_fp = io.BytesIO('{"error":{"code":"1301","message":"系统检测到输入可能包含敏感内容"}}'.encode("utf-8"))
+                            raise HTTPError(req.full_url, 400, "Bad Request", {}, err_fp)
+                        out_items = []
+                        for t in user_msg["topics"]:
+                            tid = t["topic_id"]
+                            if tid == 302:
+                                out_items.append({
+                                    "topic_id": 302, "eligible": True, "tracks": ["health"], "scope": "broad",
+                                    "anchor": "换季降温呼吸道黏膜干燥与误用药物风险", "direction": "healthy_living",
+                                    "category": None, "base_angle": "降温嗓子干痛别硬扛，3步区分普通受凉与感染",
+                                })
+                            elif tid in (303, 309):
+                                out_items.append({
+                                    "topic_id": tid, "eligible": True, "tracks": ["health"], "scope": "vertical",
+                                    "anchor": "薯类升糖指数与胃酸分泌调理", "direction": "healthy_living",
+                                    "category": None, "base_angle": "冬天吃红薯反酸升糖？换个吃法更养胃",
+                                })
+                            else:
+                                out_items.append({
+                                    "topic_id": tid, "eligible": False, "tracks": [], "scope": "vertical",
+                                    "anchor": "", "direction": "healthy_living", "category": None,
+                                    "base_angle": "", "reject_reason": "纯娱乐八卦无健康锚点",
+                                })
+                        resp_json = {"choices": [{"finish_reason": "stop", "message": {"content": json.dumps({"items": out_items}, ensure_ascii=False)}}]}
+                        return FakeGLMResp(json.dumps(resp_json, ensure_ascii=False).encode("utf-8"))
+
+                    # Stage 2 per-topic persona matching & angles
+                    topic_id = user_msg["topic"]["topic_id"]
+                    if topic_id == 302:
+                        matches = [
+                            {
+                                "account_id": acc_food["id"],
+                                "fit_score": 92,
+                                "reason": "食养定位契合换季润燥食谱",
+                                "angles": [{
+                                    "title": "切入点：《降温喉咙干痒别乱喝凉茶！3道润燥汤全家能喝》",
+                                    "hook_who": "换季嗓子干痛怕孩子咳嗽的宝妈",
+                                    "deliverable": "分寒热体质的3款家常润燥汤与忌口清单",
+                                    "comment_cta": "晒出自家润燥做法或体质提问",
+                                }],
+                            },
+                            {
+                                "account_id": acc_myth["id"],
+                                "fit_score": 89,
+                                "reason": "反差辟谣定位契合止咳用药误区",
+                                "angles": [
+                                    {
+                                        # Intentionally colliding duplicate with acc_food to test SequenceMatcher anti-collision!
+                                        "title": "降温喉咙干痒别乱喝凉茶！3道润燥汤全家都能喝",
+                                        "hook_who": "重复测试",
+                                        "deliverable": "重复测试",
+                                        "comment_cta": "重复测试",
+                                    },
+                                    {
+                                        "title": "嗓子一疼就吃消炎药？这3个止咳误区越吃越严重",
+                                        "hook_who": "一感冒咽痛就自己乱吃抗生素的打工人",
+                                        "deliverable": "细菌与病毒咽痛自查对照表及3个停药红线",
+                                        "comment_cta": "你家里药箱常备错哪一种",
+                                    },
+                                ],
+                            },
+                        ]
+                    elif topic_id == 303:
+                        # Vertical nutrition topic ONLY matches acc_food; acc_climb is omitted (<65 fit)
+                        matches = [{
+                            "account_id": acc_food["id"],
+                            "fit_score": 94,
+                            "reason": "精准对口日常食材升糖与脾胃调理",
+                            "angles": [{
+                                "title": "烤红薯比米饭还升糖？记住这3招吃对不反酸",
+                                "hook_who": "爱吃红薯又怕血糖飙升或烧心的中老年与控重党",
+                                "deliverable": "蒸煮烤GI值对比及放凉吃抗性淀粉实操法",
+                                "comment_cta": "你平时喜欢蒸着吃还是烤着吃",
+                            }],
+                        }]
+                    elif topic_id == 309:
+                        matches = [{
+                            "account_id": acc_food["id"],
+                            "fit_score": 95,
+                            "reason": "历史冷却话题高分测试",
+                            "angles": [{
+                                "title": "熬夜后喝护肝茶有用吗？食养师给你的3条补救餐单",
+                                "hook_who": "加班熬夜党",
+                                "deliverable": "次日早餐抗炎搭配",
+                                "comment_cta": "昨晚几点睡的",
+                            }],
+                        }]
+                    else:
+                        matches = []
+                    resp_json = {"choices": [{"finish_reason": "stop", "message": {"content": json.dumps({"matches": matches}, ensure_ascii=False)}}]}
+                    return FakeGLMResp(json.dumps(resp_json, ensure_ascii=False).encode("utf-8"))
+
+                engine = get_dispatch_engine(desk)
+                with patch.dict(os.environ, {"ZHIPU_API_KEY": "test-zhipu-key", "HOTSPOT_GLM_MODEL": "glm-4.7"}):
+                    with patch("easel.trends.llm_client.urlopen", side_effect=fake_zhipu_urlopen):
+                        run_res = engine.run_incremental_pipeline(force_reconcile=True)
+                        self.assertEqual(run_res["status"], "ok")
+                        self.assertEqual(run_res["generator"], "glm-4.7")
+                        self.assertGreaterEqual(run_res["stage1"]["new_eligible"], 2)
+
+                        # Verify 301 poison pill was isolated with safety_filter while 302/303 succeeded!
+                        with archive.connect() as db:
+                            r301 = db.execute("SELECT eligible, reject_reason FROM desk_ai_evaluated_topics WHERE topic_id = 301").fetchone()
+                            self.assertEqual(r301["eligible"], 0)
+                            self.assertEqual(r301["reject_reason"], "safety_filter")
+
+                        # Verify GET /dispatch default hides AI account (乐谈AI), hides >7d stale 901, demotes 48h 902 to evergreen
+                        disp_default = admin.get(f"{base}/dispatch?day=today").raise_for_status().json()
+                        self.assertTrue(disp_default["ai_status"]["enabled"])
+                        self.assertEqual(disp_default["extra_account_count"], 1)
+                        visible_acc_ids = {a["id"] for a in disp_default["accounts"]}
+                        self.assertNotIn(acc_ai["id"], visible_acc_ids)
+                        self.assertIn(acc_myth["id"], visible_acc_ids)  # "实用自查工具" stayed in health!
+
+                        hot_ids = {t["topic_id"] for t in disp_default["hot_pool"]}
+                        ever_ids = {t["topic_id"] for t in disp_default["evergreen_pool"]}
+                        self.assertIn(302, hot_ids)
+                        self.assertIn(303, hot_ids)
+                        self.assertNotIn(304, hot_ids | ever_ids)  # Gossip rejected by Stage 1
+                        self.assertNotIn(901, hot_ids | ever_ids)  # 10d zero-heat topic eliminated
+                        self.assertNotIn(902, hot_ids)             # 48h topic barred from 24h hot_pool
+                        self.assertIn(902, ever_ids)               # 48h topic placed in evergreen_pool
+
+                        # Verify include_extra=true shows 乐谈AI
+                        disp_with_ai = admin.get(f"{base}/dispatch?day=today&include_extra=true").raise_for_status().json()
+                        self.assertIn(acc_ai["id"], {a["id"] for a in disp_with_ai["accounts"]})
+
+                        # Verify prefix stripping, 3-question desc, anti-collision, 7d cooldown (309 excluded!), and vertical non-forcing
+                        food_view = next(a for a in disp_default["accounts"] if a["id"] == acc_food["id"])
+                        myth_view = next(a for a in disp_default["accounts"] if a["id"] == acc_myth["id"])
+                        climb_view = next(a for a in disp_default["accounts"] if a["id"] == acc_climb["id"])
+
+                        food_tids = {p["topic_id"] for p in food_view["picks"]}
+                        self.assertIn(302, food_tids)
+                        self.assertIn(303, food_tids)
+                        self.assertNotIn(309, food_tids)  # 7-day cross-day cooldown blocked 309!
+
+                        food_302 = next(p for p in food_view["picks"] if p["topic_id"] == 302)
+                        myth_302 = next(p for p in myth_view["picks"] if p["topic_id"] == 302)
+                        self.assertEqual(food_302["angles"][0]["title"], "降温喉咙干痒别乱喝凉茶！3道润燥汤全家能喝")
+                        self.assertIn("谁会停：", food_302["angles"][0]["desc"])
+                        self.assertIn("内页交付：", food_302["angles"][0]["desc"])
+                        self.assertEqual(myth_302["angles"][0]["title"], "嗓子一疼就吃消炎药？这3个止咳误区越吃越严重")
+
+                        # Vertical topic 303 was NOT force-assigned to climbing account!
+                        self.assertNotIn(303, {p["topic_id"] for p in climb_view["picks"]})
+
+                        # High-1 regression: Editing an unrelated AI account must NOT wipe out climb_view's Stage-2 rejection barrier on 303!
+                        admin.put(f"{base}/publishing-accounts/{acc_ai['id']}", json={
+                            "name": "乐谈AI",
+                            "platform": "xiaohongshu",
+                            "positioning": "AI内容与大模型实测更新",
+                            "platform_account": "letan_ai",
+                            "revision": acc_ai["revision"],
+                        }).raise_for_status()
+                        disp_after_ai_edit = admin.get(f"{base}/dispatch?day=today").raise_for_status().json()
+                        climb_after_ai_edit = next(a for a in disp_after_ai_edit["accounts"] if a["id"] == acc_climb["id"])
+                        self.assertNotIn(303, {p["topic_id"] for p in climb_after_ai_edit["picks"]})
+
+                        # Lock food_302 as confirmed, then simulate next hour rolling refresh -> food_302 stays locked!
+                        admin.put(f"{base}/dispatch/items/{food_302['id']}", json={"state": "confirmed"}).raise_for_status()
+                        admin.post(f"{base}/dispatch/refresh", json={"day": "today", "use_grok": True}).raise_for_status()
+                        after_roll = admin.get(f"{base}/dispatch?day=today").raise_for_status().json()
+                        food_after = next(a for a in after_roll["accounts"] if a["id"] == acc_food["id"])
+                        kept_302 = next(p for p in food_after["picks"] if p["topic_id"] == 302)
+                        self.assertEqual(kept_302["state"], "confirmed")
 
 
 if __name__ == "__main__":

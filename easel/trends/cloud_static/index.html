@@ -7,12 +7,12 @@
   <title>热点雷达 · 小时榜单</title>
   <link rel="stylesheet" href="/static/dashboard.css?v=domain-1">
   <link rel="stylesheet" href="/static/lingxi-report.css?v=1">
-  <link rel="stylesheet" href="/static/overview-boards.css?v=overview-boards-3">
+  <link rel="stylesheet" href="/static/overview-boards.css?v=overview-boards-4">
   <script defer src="/static/dashboard.js?v=overview-boards-3"></script>
   <script defer src="/static/matrix.js?v=publishing-accounts-1"></script>
   <script defer src="/static/xhs-notes.js?v=account-detail-1"></script>
   <script defer src="/static/lingxi-report.js?v=1"></script>
-  <script defer src="/static/overview-boards.js?v=overview-boards-3"></script>
+  <script defer src="/static/overview-boards.js?v=overview-boards-4"></script>
   <script defer src="/static/publishing-accounts.js?v=overview-boards-3"></script>
   <script defer src="/static/member-admin.js?v=team-usage-1"></script>
   <script defer src="/static/desk.js?v=team-usage-1"></script>
@@ -407,6 +407,7 @@
           <div class="ob-head">
             <h1 id="hotspot-dispatch-title" tabindex="-1">热点分配一览表</h1>
             <div class="ob-head-right">
+              <span id="ob-ai-badge" class="ob-ai-chip" hidden></span>
               <button type="button" id="ob-ever-btn" class="ob-btn">常青补位池 (<span id="ob-ever-cnt">0</span>)</button>
               <button type="button" id="ob-ai-refresh-btn" class="ob-btn" hidden>AI 刷新推荐</button>
               <button type="button" id="ob-disp-refresh" class="ob-btn">刷新</button>
@@ -424,13 +425,16 @@
                 <button type="button" data-sf="done" aria-pressed="false">已排定</button>
               </div>
             </div>
+            <div class="ob-ctrl-group">
+              <label class="ob-check" id="ob-show-extra-wrap"><input type="checkbox" id="ob-show-extra"> <span id="ob-show-extra-label">显示课外赛道 (AI)</span></label>
+            </div>
           </div>
           <p id="ob-disp-status" class="ob-status" role="status"></p>
           <div class="ob-pool-box">
             <div class="ob-pool-head">
               <div class="ob-pool-title">
                 <span id="ob-pool-heading">今日实时热点池</span>
-                <span class="ob-pool-sub">点热点高亮命中账号 · 点「已配」核对同题防撞车</span>
+                <span class="ob-pool-sub">24h在榜准入 · 点热点高亮命中账号 · 点「已配」核对同题异角</span>
               </div>
               <button type="button" id="ob-clear-hs-btn" class="ob-mini-btn" hidden>取消热点筛选 ×</button>
             </div>
@@ -438,8 +442,8 @@
           </div>
           <div class="ob-card">
             <div class="ob-sched-head">
-              <div>矩阵账号（点账号看推送视图）</div>
-              <div>今日 Top 3 推荐选题（实时优先，不足自动常青补位）</div>
+              <div>矩阵账号（默认聚焦健康与保险赛道）</div>
+              <div>今日匹配选题（每小时动态滚动 · 采纳即锁定 · 同题异角）</div>
             </div>
             <div id="ob-sched-rows"></div>
           </div>
