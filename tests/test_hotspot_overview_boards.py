@@ -15,7 +15,13 @@ from fastapi.testclient import TestClient
 from easel.trends.archive import HOUR, HotspotArchive, hour_id
 from easel.trends.cloud import CloudSettings, create_app
 from easel.trends.desk import EditorialDesk
-from easel.trends.hotspot_dispatch import get_dispatch_engine, infer_account_track, titles_too_similar, try_grok_account_angles
+from easel.trends.hotspot_dispatch import (
+    get_dispatch_engine,
+    infer_account_track,
+    sanitize_angle_title,
+    titles_too_similar,
+    try_grok_account_angles,
+)
 from easel.trends.llm_client import extract_first_json_object
 from easel.trends.note_ingest import EXTENSION_ORIGIN, METRICS, UPLOAD_PATH
 
@@ -572,6 +578,14 @@ class OverviewBoardsIntegrationTests(unittest.TestCase):
         self.assertEqual(titles_too_similar("医保报销清单三步核对法", "医保"), titles_too_similar("医保", "医保报销清单三步核对法"))
         self.assertFalse(titles_too_similar("医保报销清单三步核对法", "医保"))
         self.assertEqual(extract_first_json_object('说明{备注}: {"items": [1]}'), {"items": [1]})
+        self.assertEqual(
+            sanitize_angle_title("【AI工具】Excel世界冠军 vs AI\n演示用AI写公式、做透视表"),
+            "Excel世界冠军 vs AI",
+        )
+        self.assertEqual(
+            sanitize_angle_title("睡眠、饮水、步行等可坚持的小习惯；标题：我坚持了一年的5个健康小习惯"),
+            "我坚持了一年的5个健康小习惯",
+        )
 
         with tempfile.TemporaryDirectory() as directory:
             db_path = Path(directory) / "mode_a_glm.sqlite3"

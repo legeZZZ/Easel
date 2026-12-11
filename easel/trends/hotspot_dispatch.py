@@ -314,9 +314,26 @@ def short_topic_name(title: str) -> str:
     return cleaned[:12] + ("…" if len(cleaned) > 12 else "")
 
 
+LEADING_TAG_RE = re.compile(r"^(?:【[^】]{1,14}】|\[[^\]]{1,14}\])\s*")
+INLINE_TITLE_EXTRACT_RE = re.compile(r"(?:^|[；;，,。\n])\s*(?:建议)?标题(?:思路)?[：:\s]*([^\n；;]{8,36})")
+
+
 def sanitize_angle_title(raw_title: str) -> str:
-    cleaned = ANGLE_PREFIX_STRIP_RE.sub("", (raw_title or "").strip())
-    cleaned = cleaned.strip(" \t\r\n\"'“”‘’《》【】[]")
+    raw = (raw_title or "").strip()
+    if not raw:
+        return ""
+    m_inline = INLINE_TITLE_EXTRACT_RE.search(raw)
+    if m_inline:
+        raw = m_inline.group(1).strip()
+    else:
+        lines = [ln.strip() for ln in raw.splitlines() if ln.strip()]
+        raw = lines[0] if lines else raw
+    cleaned = LEADING_TAG_RE.sub("", raw)
+    cleaned = ANGLE_PREFIX_STRIP_RE.sub("", cleaned)
+    cleaned = LEADING_TAG_RE.sub("", cleaned)
+    cleaned = cleaned.strip(" \t\r\n\"'“”‘’《》")
+    if cleaned.startswith("【") and cleaned.endswith("】"):
+        cleaned = cleaned[1:-1].strip()
     cleaned = re.sub(r"[《》]", "", cleaned)
     cleaned = re.sub(r"\s+", " ", cleaned).strip()
     return cleaned[:48]
@@ -824,7 +841,18 @@ def rank_candidates_for_account(
         if tid in s2_done:
             # Stage 2 explicitly evaluated this topic against active personas and rejected this account (<65 fit)
             return False
-        return acc_track in topic.get("tracks", [])
+        if acc_track not in topic.get("tracks", []):
+            return False
+        if (s2_acc or s2_done) and kw_list:
+            # When AI Stage-2 is active, unscreened legacy evergreen topics must match at least 1 persona keyword
+            track_angles = [
+                a.get("angle", "")
+                for a in (topic.get("grok_angles") or [])
+                if not a.get("track") or a.get("track") == acc_track
+            ]
+            blob = topic["title"] + " " + topic.get("anchor", "") + " " + " ".join(track_angles)
+            return any(kw in blob for kw in kw_list)
+        return True
 
     eligible_topics = [t for t in topics if allowed(t)]
     same_hot = sorted(
