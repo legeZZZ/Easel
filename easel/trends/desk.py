@@ -22,7 +22,8 @@ CREATE TABLE IF NOT EXISTS desk_accounts (
     id INTEGER PRIMARY KEY, username TEXT NOT NULL UNIQUE, display_name TEXT NOT NULL,
     role TEXT NOT NULL CHECK(role IN ('agent','editor','admin')), password_hash TEXT,
     invite_hash TEXT UNIQUE, invite_expires REAL, created_at REAL NOT NULL,
-    must_change_password INTEGER NOT NULL DEFAULT 0
+    must_change_password INTEGER NOT NULL DEFAULT 0,
+    org TEXT NOT NULL DEFAULT '总部'
 );
 CREATE TABLE IF NOT EXISTS desk_sessions (
     token_hash TEXT PRIMARY KEY, account_id INTEGER NOT NULL REFERENCES desk_accounts(id), expires_at REAL NOT NULL
@@ -111,6 +112,8 @@ class EditorialDesk:
             columns = {row["name"] for row in db.execute("PRAGMA table_info(desk_accounts)")}
             if "must_change_password" not in columns:
                 db.execute("ALTER TABLE desk_accounts ADD COLUMN must_change_password INTEGER NOT NULL DEFAULT 0")
+            if "org" not in columns:
+                db.execute("ALTER TABLE desk_accounts ADD COLUMN org TEXT NOT NULL DEFAULT '总部'")
             publication_columns = {row["name"] for row in db.execute("PRAGMA table_info(desk_publications)")}
             if "publishing_account_id" not in publication_columns:
                 db.execute("ALTER TABLE desk_publications ADD COLUMN publishing_account_id INTEGER REFERENCES desk_publishing_accounts(id)")
@@ -131,6 +134,8 @@ class EditorialDesk:
                 db.execute("UPDATE desk_choices SET track='insurance',details=? WHERE id=?",
                            (json.dumps(details, ensure_ascii=False), row["id"]))
             self.migrate_insurance_records(db, "desk_angle_notes")
+        from .publishing_accounts import ensure_publishing_accounts_schema
+        ensure_publishing_accounts_schema(archive)
 
     @contextmanager
     def write(self):
@@ -155,8 +160,12 @@ class EditorialDesk:
 
     @staticmethod
     def public_account(row) -> dict:
-        return {**{key: row[key] for key in ("id", "username", "display_name", "role")},
-                "must_change_password": bool(row["must_change_password"])}
+        keys = row.keys() if hasattr(row, "keys") else ()
+        return {
+            **{key: row[key] for key in ("id", "username", "display_name", "role")},
+            "org": (row["org"] if "org" in keys and row["org"] else "总部"),
+            "must_change_password": bool(row["must_change_password"]),
+        }
 
     def create_agents(self, accounts: list[dict]) -> int:
         with self.write() as db:
@@ -175,7 +184,9 @@ class EditorialDesk:
                 """, (username, name, encoded, time.time()))
         return len(accounts)
 
-    def invite(self, username: str, display_name: str, role: str, actor: dict | None = None) -> dict:
+    def invite(self, username: str, display_name: str, role: str, actor: dict | None = None, *, org: str = "总部") -> dict:
+        from .orgs import validate_org
+        target_org = validate_org(org)
         code = secrets.token_urlsafe(32)
         now = time.time()
         with self.write() as db:
@@ -188,16 +199,16 @@ class EditorialDesk:
                 if row["password_hash"] or row["role"] != role:
                     raise DeskError("该账号已存在", 409)
                 account_id = row["id"]
-                db.execute("UPDATE desk_accounts SET display_name=?,invite_hash=?,invite_expires=? WHERE id=?",
-                           (display_name, digest(code), now + INVITE_SECONDS, account_id))
+                db.execute("UPDATE desk_accounts SET display_name=?,org=?,invite_hash=?,invite_expires=? WHERE id=?",
+                           (display_name, target_org, digest(code), now + INVITE_SECONDS, account_id))
             else:
                 account_id = db.execute("""
-                    INSERT INTO desk_accounts(username,display_name,role,invite_hash,invite_expires,created_at)
-                    VALUES (?,?,?,?,?,?)
-                """, (username, display_name, role, digest(code), now + INVITE_SECONDS, now)).lastrowid
+                    INSERT INTO desk_accounts(username,display_name,role,org,invite_hash,invite_expires,created_at)
+                    VALUES (?,?,?,?,?,?,?)
+                """, (username, display_name, role, target_org, digest(code), now + INVITE_SECONDS, now)).lastrowid
             if actor:
                 self.activity(db, actor["id"], "invite", account_id)
-        return {"username": username, "code": code, "expires_at": iso(now + INVITE_SECONDS)}
+        return {"username": username, "org": target_org, "code": code, "expires_at": iso(now + INVITE_SECONDS)}
 
     def new_session(self, db, account_id: int, action: str, *, lifetime: int = SESSION_SECONDS) -> str:
         token = secrets.token_urlsafe(32)
@@ -326,7 +337,7 @@ class EditorialDesk:
                     SELECT account_id,max(occurred_at) AS occurred_at FROM desk_activity
                     WHERE action IN ('login','activate') AND occurred_at<=:end GROUP BY account_id
                 )
-                SELECT a.username,a.display_name,a.role,
+                SELECT a.username,a.display_name,a.role,COALESCE(NULLIF(a.org,''),'总部') AS org,
                        a.password_hash IS NOT NULL AS activated,a.invite_expires,
                        coalesce(r.login_count,0) AS login_count,coalesce(r.active_days,0) AS active_days,
                        l.occurred_at AS last_login_at
@@ -353,11 +364,15 @@ class EditorialDesk:
                 "first_record_day": first_day.isoformat() if first_day else None, "observed_days": observed_days,
                 "high_days": high_days, "medium_days": medium_days, "items": items}
 
-    def team(self) -> list[dict]:
+    def team(self, account: dict | None = None) -> list[dict]:
+        actor_org = (account.get("org") or "总部") if account else "总部"
+        org_filter = None if actor_org == "总部" else actor_org
         with self.archive.connect() as db:
             return [self.public_account(row) for row in db.execute("""
-                SELECT * FROM desk_accounts WHERE password_hash IS NOT NULL ORDER BY display_name,id
-            """)]
+                SELECT * FROM desk_accounts
+                WHERE password_hash IS NOT NULL AND (? IS NULL OR COALESCE(NULLIF(org,''),'总部')=?)
+                ORDER BY display_name,id
+            """, (org_filter, org_filter))]
 
     @staticmethod
     def activate_choice(db, owner: int, option: dict):
@@ -454,16 +469,20 @@ class EditorialDesk:
     def angle_notes(self, account: dict, *, track: str | None = None, run_id: str | None = None,
                     result_index: int | None = None, before: int | None = None, limit: int = 20) -> dict:
         owner = account["id"] if account["role"] == "agent" else None
+        actor_org = account.get("org") or "总部"
+        org_filter = None if actor_org == "总部" else actor_org
         with self.archive.connect() as db:
             rows = db.execute("""
                 SELECT n.id,n.run_id,n.result_index,n.topic_id,n.topic_title,n.track,n.angle,n.body,
                        n.registered_at,a.display_name AS registered_by
                 FROM desk_angle_notes n JOIN desk_accounts a ON a.id=n.author_id
-                WHERE (:owner IS NULL OR n.author_id=:owner) AND (:track IS NULL OR n.track=:track)
+                WHERE (:owner IS NULL OR n.author_id=:owner)
+                AND (:org IS NULL OR COALESCE(NULLIF(a.org,''),'总部')=:org)
+                AND (:track IS NULL OR n.track=:track)
                 AND (:run IS NULL OR n.run_id=:run) AND (:idx IS NULL OR n.result_index=:idx)
                 AND (:before IS NULL OR n.id<:before)
                 ORDER BY n.id DESC LIMIT :limit
-            """, {"owner": owner, "track": track, "run": run_id, "idx": result_index,
+            """, {"owner": owner, "org": org_filter, "track": track, "run": run_id, "idx": result_index,
                   "before": before, "limit": limit + 1}).fetchall()
         items = [{**dict(row), "registered_at": iso(row["registered_at"])} for row in rows[:limit]]
         return {"items": items, "next_before": items[-1]["id"] if len(rows) > limit else None}
@@ -472,9 +491,15 @@ class EditorialDesk:
     def own(row, account: dict) -> None:
         if not row or (account["role"] == "agent" and row["account_id"] != account["id"]):
             raise DeskError("找不到这条工作记录", 404)
+        actor_org = account.get("org") or "总部"
+        if actor_org != "总部" and "owner_org" in row.keys() and (row["owner_org"] or "总部") != actor_org:
+            raise DeskError("找不到这条工作记录", 404)
 
     def choice(self, db, account: dict, choice_id: int):
-        row = db.execute("SELECT * FROM desk_choices WHERE id=?", (choice_id,)).fetchone()
+        row = db.execute("""
+            SELECT c.*, COALESCE(NULLIF(a.org,''),'总部') AS owner_org
+            FROM desk_choices c JOIN desk_accounts a ON a.id=c.account_id WHERE c.id=?
+        """, (choice_id,)).fetchone()
         self.own(row, account)
         return row
 
@@ -492,12 +517,16 @@ class EditorialDesk:
                        before: int | None = None, limit: int = 30, owner: int | None = None,
                        direction: str | None = None, platform: str | None = None, search: str | None = None) -> dict:
         owner = account["id"] if account and account["role"] == "agent" else owner
+        actor_org = (account.get("org") or "总部") if account else "总部"
+        org_filter = None if actor_org == "总部" else actor_org
         with self.archive.connect() as db:
             db.execute("BEGIN")
             rows = db.execute("""
                 SELECT c.*,a.display_name AS selected_by FROM desk_choices c
                 JOIN desk_accounts a ON a.id=c.account_id
-                WHERE (:owner IS NULL OR c.account_id=:owner) AND (:track IS NULL OR c.track=:track)
+                WHERE (:owner IS NULL OR c.account_id=:owner)
+                AND (:org IS NULL OR COALESCE(NULLIF(a.org,''),'总部')=:org)
+                AND (:track IS NULL OR c.track=:track)
                 AND (:before IS NULL OR c.id<:before)
                 AND (:direction IS NULL OR c.direction=:direction OR json_extract(c.details,'$.category')=:direction)
                 AND (:search IS NULL OR instr(lower(c.topic_title || ' ' || c.angle),lower(:search))>0)
@@ -505,7 +534,7 @@ class EditorialDesk:
                     SELECT 1 FROM desk_drafts d JOIN desk_publications p ON p.draft_id=d.id
                     WHERE d.choice_id=c.id AND p.platform=:platform))
                 ORDER BY c.id DESC LIMIT :limit
-            """, {"owner": owner, "track": track, "before": before, "direction": direction,
+            """, {"owner": owner, "org": org_filter, "track": track, "before": before, "direction": direction,
                   "platform": platform, "search": search, "limit": limit + 1}).fetchall()
             items = []
             for row in rows[:limit]:
@@ -556,15 +585,19 @@ class EditorialDesk:
 
     def draft(self, db, account: dict, draft_id: int):
         row = db.execute("""
-            SELECT d.*,c.account_id FROM desk_drafts d JOIN desk_choices c ON c.id=d.choice_id WHERE d.id=?
+            SELECT d.*,c.account_id,COALESCE(NULLIF(a.org,''),'总部') AS owner_org
+            FROM desk_drafts d JOIN desk_choices c ON c.id=d.choice_id
+            JOIN desk_accounts a ON a.id=c.account_id WHERE d.id=?
         """, (draft_id,)).fetchone()
         self.own(row, account)
         return row
 
     def publication(self, db, account: dict, publication_id: int):
         row = db.execute("""
-            SELECT p.*,c.account_id FROM desk_publications p JOIN desk_drafts d ON d.id=p.draft_id
-            JOIN desk_choices c ON c.id=d.choice_id WHERE p.id=?
+            SELECT p.*,c.account_id,COALESCE(NULLIF(a.org,''),'总部') AS owner_org
+            FROM desk_publications p JOIN desk_drafts d ON d.id=p.draft_id
+            JOIN desk_choices c ON c.id=d.choice_id
+            JOIN desk_accounts a ON a.id=c.account_id WHERE p.id=?
         """, (publication_id,)).fetchone()
         self.own(row, account)
         return row

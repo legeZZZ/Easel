@@ -23,8 +23,12 @@ from .editorial import Track
 from .hotspot_dispatch import hotspot_dispatch_router
 from .llm_client import llm_enabled_for_desk
 from .matrix import AccountMatrix, matrix_router
+from .matrix_dashboard import matrix_dashboard_router
 from .note_ingest import note_router
+from .orgs import validate_org
+from .platform_insights import platform_insights_router
 from .publishing_accounts import publishing_accounts_router
+from .spark_studio import spark_studio_router
 
 SESSION_COOKIE = "__Host-hotspot-session"
 Username = Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9_.-]{1,39}$")]
@@ -63,6 +67,7 @@ class Invitation(Input):
     username: Username
     display_name: str = Field(min_length=1, max_length=48)
     role: Role = "agent"
+    org: str = Field(default="总部", max_length=24)
 
 
 class OptionSource(Input):
@@ -206,7 +211,11 @@ def desk_router(desk: EditorialDesk, read_machine, team_owner_username: str = ""
 
     @router.post("/invitations")
     def invite(data: Invitation, actor: dict = Depends(team_owner)):
-        return desk.invite(data.username, data.display_name, data.role, actor)
+        try:
+            target_org = validate_org(data.org)
+        except ValueError as err:
+            raise DeskError(str(err), 422) from err
+        return desk.invite(data.username, data.display_name, data.role, actor, org=target_org)
 
     @router.get("/activity", dependencies=[Depends(team_owner)])
     def activity():
@@ -216,9 +225,9 @@ def desk_router(desk: EditorialDesk, read_machine, team_owner_username: str = ""
     def login_report(days: Literal["7", "14", "30"] = "7"):
         return desk.login_report(int(days))
 
-    @router.get("/team", dependencies=[Depends(editor)])
-    def team():
-        return {"items": desk.team()}
+    @router.get("/team")
+    def team(actor: dict = Depends(editor)):
+        return {"items": desk.team(actor)}
 
     @router.get("/topics/{topic_id}/options")
     def options(topic_id: PositiveId, snapshot_id: PositiveId, track: Track,
@@ -386,4 +395,7 @@ def desk_router(desk: EditorialDesk, read_machine, team_owner_username: str = ""
     router.include_router(note_router(desk, account))
     router.include_router(accounts_overview_router(desk, account))
     router.include_router(hotspot_dispatch_router(desk, account, editor))
+    router.include_router(matrix_dashboard_router(desk, account))
+    router.include_router(spark_studio_router(desk, account))
+    router.include_router(platform_insights_router(desk, account))
     return router

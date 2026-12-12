@@ -190,10 +190,15 @@ class Batch(Contract):
         return self
 
 
-def xhs_account(db, account_id):
+def xhs_account(db, account_id, actor: dict | None = None):
     row = db.execute("SELECT * FROM desk_publishing_accounts WHERE id=? AND platform='xiaohongshu'", (account_id,)).fetchone()
     if row is None:
         raise DeskError("未找到小红书发布账号", 404)
+    if actor is not None:
+        actor_org = actor.get("org") or "总部"
+        row_org = (row["org"] if "org" in row.keys() else None) or "总部"
+        if actor_org != "总部" and row_org != actor_org:
+            raise DeskError("未找到小红书发布账号", 404)
     return row
 
 
@@ -281,7 +286,7 @@ def note_router(desk: EditorialDesk, account) -> APIRouter:
     def notes(account_id: PositiveID, limit: Annotated[int, Query(ge=1, le=100)] = 30,
               offset: Annotated[int, Query(ge=0)] = 0, actor: dict = Depends(account)):
         with desk.archive.connect() as db:
-            row = xhs_account(db, account_id)
+            row = xhs_account(db, account_id, actor)
             owner = row["owner_id"] == actor["id"]
             rows = db.execute("""
                 SELECT n.owner_only,n.note_id,o.title,o.published_at,o.public_url,o.captured_at,o.note_type,b.received_at,
@@ -324,7 +329,7 @@ def note_router(desk: EditorialDesk, account) -> APIRouter:
                                for metric in SYNC_TOTALS)
         with desk.archive.connect() as db:
             db.execute("BEGIN")
-            row = xhs_account(db, account_id)
+            row = xhs_account(db, account_id, actor)
             params = {"account": account_id, "owner": row["owner_id"] == actor["id"], "limit": limit}
             notes = db.execute("""
                 SELECT count(*) FROM desk_xhs_notes WHERE account_id=:account AND (:owner OR owner_only=0)
@@ -363,7 +368,7 @@ def note_router(desk: EditorialDesk, account) -> APIRouter:
     def observations(account_id: PositiveID, note_id: PlatformID, order: Literal["capture", "sync"] = "capture",
                      actor: dict = Depends(account)):
         with desk.archive.connect() as db:
-            row = xhs_account(db, account_id)
+            row = xhs_account(db, account_id, actor)
             note = db.execute("SELECT owner_only FROM desk_xhs_notes WHERE account_id=? AND note_id=?",
                               (account_id, note_id)).fetchone()
             if note is None or (note["owner_only"] and row["owner_id"] != actor["id"]):

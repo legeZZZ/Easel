@@ -30,7 +30,7 @@ from .editorial import (
     insurance_category,
 )
 from .llm_client import ContentSafetyFilterError, LLMError, call_llm_json, llm_config
-from .publishing_accounts import SCHEMA as PUBLISHING_ACCOUNTS_SCHEMA
+from .publishing_accounts import ensure_publishing_accounts_schema
 from .publishing_audiences import GROUPS as AUDIENCE_GROUPS
 
 LOGGER = logging.getLogger(__name__)
@@ -1077,21 +1077,18 @@ class DispatchEngine:
         self.ensure_schema()
 
     def ensure_schema(self) -> None:
+        ensure_publishing_accounts_schema(self.archive)
         with self.desk.write() as db:
-            db.executescript(PUBLISHING_ACCOUNTS_SCHEMA)
-            cols = {row["name"] for row in db.execute("PRAGMA table_info(desk_publishing_accounts)")}
-            if "audience_ids" not in cols:
-                db.execute("ALTER TABLE desk_publishing_accounts ADD COLUMN audience_ids TEXT NOT NULL DEFAULT '[]'")
             db.executescript(SCHEMA)
 
-    def load_active_accounts(self, db) -> list[dict]:
+    def load_active_accounts(self, db, org_filter: str | None = None) -> list[dict]:
         rows = [dict(r) for r in db.execute("""
-            SELECT p.id, p.owner_id, a.display_name AS owner_name, p.platform, p.name, p.positioning, p.audience_ids
+            SELECT p.id, p.owner_id, a.display_name AS owner_name, p.platform, p.name, p.positioning, p.audience_ids, p.org
             FROM desk_publishing_accounts p
             JOIN desk_accounts a ON a.id = p.owner_id
-            WHERE p.active = 1
+            WHERE p.active = 1 AND (? IS NULL OR p.org = ?)
             ORDER BY p.id
-        """).fetchall()]
+        """, (org_filter, org_filter)).fetchall()]
         for acc in rows:
             acc["audience_labels"] = format_audience_labels(acc.get("audience_ids"))
             acc["track"] = infer_account_track(acc["positioning"], acc.get("audience_ids"))
@@ -2005,7 +2002,7 @@ def hotspot_dispatch_router(desk: EditorialDesk, account_dep, editor_dep) -> API
 
     def authorize_account(db, actor: dict, publishing_account_id: int) -> dict:
         row = db.execute("""
-            SELECT id, owner_id, platform, name, positioning, audience_ids, active
+            SELECT id, owner_id, platform, name, positioning, audience_ids, org, active
             FROM desk_publishing_accounts
             WHERE id = ? AND active = 1
         """, (publishing_account_id,)).fetchone()
@@ -2014,6 +2011,9 @@ def hotspot_dispatch_router(desk: EditorialDesk, account_dep, editor_dep) -> API
         if actor["role"] == "agent" and row["owner_id"] != actor["id"]:
             raise DeskError("只能操作自己名下的发布账号", 403)
         acc = dict(row)
+        actor_org = actor.get("org") or "总部"
+        if actor_org != "总部" and (acc.get("org") or "总部") != actor_org:
+            raise DeskError("只能操作本机构名下的发布账号", 403)
         acc["track"] = infer_account_track(acc["positioning"], acc.get("audience_ids"))
         return acc
 
@@ -2030,8 +2030,10 @@ def hotspot_dispatch_router(desk: EditorialDesk, account_dep, editor_dep) -> API
         if snapshot_id is not None:
             engine.reconcile_day_dispatches(day=day, now_ts=now_ts)
 
+        actor_org = actor.get("org") or "总部"
+        org_scope = None if actor_org == "总部" else actor_org
         with desk.archive.connect() as db:
-            all_accounts = engine.load_active_accounts(db)
+            all_accounts = engine.load_active_accounts(db, org_scope)
             overrides = load_effective_overrides(db, day_key)
             ref_snap = snapshot_id or int(now_ts)
             ai_stat_row = db.execute("""

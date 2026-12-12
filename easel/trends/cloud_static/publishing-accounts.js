@@ -2,7 +2,7 @@
 
 const publishingDesk = (() => {
   const endpoint = '/desk/publishing-accounts';
-  const platformNames = {douyin: '抖音', xiaohongshu: '小红书', wechat_channels: '微信视频号'};
+  const platformNames = {douyin: '抖音', xiaohongshu: '小红书', wechat_channels: '微信视频号', kuaishou: '快手'};
   const panel = $('publishing-accounts');
   const form = $('publishing-form');
   const list = $('publishing-list');
@@ -174,9 +174,10 @@ const publishingDesk = (() => {
     const managingMembers = Boolean(signedIn && state.user.can_manage_members && location.hash === '#member-admin');
     const viewingReport = lingxiReport.syncView(signedIn);
     const viewingOverview = overviewBoards.syncView(signedIn);
+    const viewingEnterprise = enterpriseHub.syncView(signedIn);
     const wasWorkspaceHidden = $('hotspot-workspace').hidden;
     panel.hidden = !viewing;
-    $('hotspot-workspace').hidden = Boolean(viewing || detail || managingMembers || viewingReport || viewingOverview);
+    $('hotspot-workspace').hidden = Boolean(viewing || detail || managingMembers || viewingReport || viewingOverview || viewingEnterprise);
     const workspaceRevealed = wasWorkspaceHidden && !$('hotspot-workspace').hidden;
     const hashChanged = lastHash !== location.hash;
     lastHash = location.hash;
@@ -184,7 +185,10 @@ const publishingDesk = (() => {
       : detail ? 'publishing-detail-title' : viewing ? 'publishing-title'
       : viewingReport ? 'lingxi-report-title'
       : viewingOverview === 'accounts' ? 'accounts-overview-title'
-      : viewingOverview === 'dispatch' ? 'hotspot-dispatch-title' : 'title');
+      : viewingOverview === 'dispatch' ? 'hotspot-dispatch-title'
+      : viewingEnterprise === 'matrix' ? 'matrix-dashboard-title'
+      : viewingEnterprise === 'sparks' ? 'spark-studio-title'
+      : viewingEnterprise === 'insights' ? 'platform-insights-title' : 'title');
     $('publishing-link').setAttribute('aria-current', viewing || detail ? 'page' : 'false');
     $('member-admin-link').setAttribute('aria-current', managingMembers ? 'page' : 'false');
     const viewingDesk = !$('hotspot-workspace').hidden && location.hash === '#creator-desk';

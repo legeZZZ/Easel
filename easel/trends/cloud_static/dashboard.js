@@ -144,6 +144,9 @@ function unlock(visible) {
   $('radar-layout').hidden = !visible;
   $('workspace').hidden = !visible;
   $('logout').hidden = !visible;
+  if ($('matrix-dashboard-link')) $('matrix-dashboard-link').hidden = !visible;
+  if ($('spark-studio-link')) $('spark-studio-link').hidden = !visible;
+  if ($('platform-insights-link')) $('platform-insights-link').hidden = !visible;
   $('accounts-overview-link').hidden = !visible;
   $('hotspot-dispatch-link').hidden = !visible;
   $('desk-link').hidden = !visible;
@@ -184,6 +187,7 @@ function unlock(visible) {
     matrixDesk.reset();
     lingxiReport.reset();
     overviewBoards.reset();
+    enterpriseHub.reset();
   } else {
     publishingDesk.syncView();
   }

@@ -59,6 +59,8 @@ def accounts_overview_router(desk: EditorialDesk, account_dep) -> APIRouter:
         day_index = {d: idx for idx, d in enumerate(day_list)}
         date_labels = [d.strftime("%m/%d") for d in day_list]
 
+        actor_org = actor.get("org") or "总部"
+        org_filter = None if actor_org == "总部" else actor_org
         with desk.archive.connect() as db:
             db.execute("BEGIN")
             accounts = db.execute("""
@@ -66,8 +68,9 @@ def accounts_overview_router(desk: EditorialDesk, account_dep) -> APIRouter:
                 FROM desk_publishing_accounts p
                 JOIN desk_accounts a ON a.id = p.owner_id
                 WHERE p.platform = 'xiaohongshu' AND p.active = 1
+                  AND (? IS NULL OR p.org = ?)
                 ORDER BY p.id
-            """).fetchall()
+            """, (org_filter, org_filter)).fetchall()
 
             items = []
             all_window_notes: list[dict] = []
@@ -184,14 +187,15 @@ def accounts_overview_router(desk: EditorialDesk, account_dep) -> APIRouter:
         date_labels = [d.strftime("%m/%d") for d in day_list]
         window_start_ts = datetime(start_day.year, start_day.month, start_day.day, tzinfo=SHANGHAI).timestamp()
 
+        actor_org = actor.get("org") or "总部"
         with desk.archive.connect() as db:
             db.execute("BEGIN")
             acc = db.execute("""
-                SELECT id, owner_id, platform, name, positioning
+                SELECT id, owner_id, platform, name, positioning, org
                 FROM desk_publishing_accounts
                 WHERE id = ? AND platform = 'xiaohongshu'
             """, (account_id,)).fetchone()
-            if not acc:
+            if not acc or (actor_org != "总部" and (acc["org"] or "总部") != actor_org):
                 raise DeskError("未找到该小红书账号", 404)
 
             is_owner = acc["owner_id"] == actor["id"]

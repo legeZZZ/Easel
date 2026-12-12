@@ -48,13 +48,13 @@ const memberAdmin = (() => {
       return tile;
     }));
     renderTable($('login-report-table'),
-      ['成员', '角色', '开通状态', '频率', '登录天数', '成功登录次数', '最近登录（北京时间）'],
+      ['成员', '机构', '角色', '开通状态', '频率', '登录天数', '成功登录次数', '最近登录（北京时间）'],
       data.items.map(item => {
         const name = el('td');
         name.append(el('strong', item.display_name), el('small', item.username));
         const level = el('td');
         level.append(el('span', frequencies[item.frequency], `member-frequency frequency-${item.frequency}`));
-        return [name, el('td', roles[item.role]), el('td', states[item.status]), level,
+        return [name, el('td', item.org || '总部'), el('td', roles[item.role]), el('td', states[item.status]), level,
           el('td', String(item.active_days)), el('td', String(item.login_count)), el('td', at(item.last_login_at))];
       }));
     const coverage = data.observed_days < data.days && data.first_record_day

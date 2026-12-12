@@ -42,7 +42,12 @@
 | `cloud.py` | FastAPI 应用工厂 `create_app`、每小时榜单抓取后台协程、Bearer 读写令牌鉴权、`/healthz` 与静态资源托管 | — |
 | `sources.py` / `monitor.py` / `archive.py` / `editorial.py` | 微博、百度、抖音、头条、知乎、小红书榜单抓取、跨平台话题归并、`health / insurance / ai` 三赛道匹配与 6h 半衰期热度评分 | `hourly_runs`、`hourly_sources`、`hourly_entries`、`inference_runs`、`inference_snapshots`、`selected_angles` |
 | `desk.py` / `desk_api.py` / `desk_admin.py` | 团队个人账号登录/邀请激活、选题认领、草稿生成与编辑、发布登记、表现导入、案例审核及成员登录报表 | `desk_accounts`、`desk_sessions`、`desk_login_attempts`、`desk_activity`、`desk_choices`、`desk_choice_claims`、`desk_drafts`、`desk_publications`、`desk_metrics`、`desk_cases`、`desk_angle_notes` |
-| `publishing_accounts.py` | 团队发布账号档案（抖音、小红书、微信视频号名称、定位、主页链接、目标人群） | `desk_publishing_accounts` |
+| `publishing_accounts.py` | 团队发布账号档案（抖音、小红书、微信视频号、快手四平台名称、所属机构 `org`、当前粉丝数 `followers_count`、定位、主页链接、目标人群，含 SQLite 12 步外键安全迁移） | `desk_publishing_accounts` |
+| `orgs.py` | 总部 + 24 个分省机构标准枚举 `ORGANIZATIONS`、跨平台原生算法口径 `PLATFORM_META`、机构数据隔离鉴权 `effective_org_scope` 与 CSV 防公式注入 `sanitize_csv_cell` | — |
+| `report_importer.py` | 零第三方依赖标准库流式报表解析器（支持抖音/视频号/快手/小红书创作者中心 `.xlsx / .csv / .tsv` 导出表，含防 Zip Bomb、防 XXE、共享字符串 `<rPh>` 剥离、Excel `%` 样式与稀疏坐标 `<c r="AD12">` 解析） | — |
+| `matrix_dashboard.py` | **M1 矩阵数据看板**：`1d/7d/30d/90d/custom` 时段、25 机构权限隔离、四平台 `By 平台 / By 账号 / By 内容` 三维聚合、断更>5天/流量下滑健康预警、单账号深度诊断、流式报表导入与简报/CSV 导出 | `desk_platform_contents`、`desk_account_follower_logs`、`desk_work_attributions` |
+| `spark_studio.py` | **M2 火种工坊**：好作品拆解（SSRF 安全白名单抓取 + 智谱 `GLM-4.7` 智能提炼 + 自有同步作品指标回填）、原创好点子（自定义标签持久化）、投票评论、一键流转创作台建稿与真实作品归因绑定 | `desk_sparks`、`desk_spark_votes`、`desk_spark_comments`、`desk_spark_custom_tags` |
+| `platform_insights.py` | **M3 平台洞察**：100% 真实运行埋点、大模型调用成功率/耗时观测、严格同批单调 5 阶内容归因漏斗（`L1≥L2≥L3≥L4≥L5`）、模块效能明细表、机构 24h 同步鲜活度排行与实时系统巡检告警 | `desk_llm_calls`（并聚合 `desk_activity`、`desk_account_dispatches`、`desk_sparks`、`desk_work_attributions`） |
 | `note_ingest.py` | 小红书创作者后台浏览器扩展批量上报接收（`/api/v1/collectors/xiaohongshu/note-batches`）及单账号同步批次趋势 | `desk_xhs_bindings`、`desk_xhs_batches`、`desk_xhs_notes`、`desk_xhs_observations` |
 | `matrix.py` | 三维矩阵知识库（IP 大类 × 内容特征 × 经营目的 → 创作路径） | `desk_matrix_configs`、`desk_matrix_assignments` |
 | `llm_client.py` | 零第三方依赖标准库大模型客户端（优先支持智谱 `glm-4.7` / `glm-4-plus` 自动回退与 `1301` 安全过滤异常识别，兼容 `xAI Grok`） | — |
@@ -62,18 +67,28 @@
 | `PUT /api/v1/desk/dispatch/items/{item_id}` | 账号持有人或 `editor`/`admin` | 切换备选切入角 `selected_idx`、补充自定义切口 `custom_angle`（上限 12 个）或更新 `state: "confirmed"`（`drafted` 状态锁定返回 `409`） |
 | `DELETE /api/v1/desk/dispatch/items/{item_id}` | 账号持有人或 `editor`/`admin` | 软移出排期项（置 `state='removed'` 并停用未建稿认领，后续 `GET` 不会自动复活，空出手动补题槽位） |
 | `POST /api/v1/desk/dispatch/items/{item_id}/draft` | 账号持有人或 `editor`/`admin` | 在该发布账号 `owner_id` 名下创建/更新 `desk_choices` + `desk_choice_claims` 并生成初稿 `desk_drafts`，返回 `{choice_id, draft_id, track}` 供前端跳转 `#creator-desk` 展开草稿 |
+| `GET /api/v1/desk/matrix-dashboard` | 已登录成员（按 `org` 隔离） | 返回矩阵大盘 `macro`、`by_platform`、`by_account`、`by_content` 及可选 `single_account` 深度诊断 |
+| `PATCH /api/v1/desk/matrix-dashboard/accounts/{id}/meta` | 账号持有人或本机构 `editor`/`admin` | 更新账号所属机构与当前粉丝数并写入 `desk_account_follower_logs` 日快照 |
+| `POST /api/v1/desk/matrix-dashboard/import` | 账号持有人或本机构 `editor`/`admin` | `application/octet-stream` 流式上传 `.xlsx/.csv/.tsv` 创作者后台作品表并幂等去重入库 |
+| `GET /api/v1/desk/matrix-dashboard/export` | 已登录成员（按 `org` 隔离） | 生成多维微信/邮件文字汇报简报与防公式注入的 UTF-8 BOM Excel `.csv` |
+| `GET/POST /api/v1/desk/sparks`、`PUT/DELETE /sparks/{id}` | 已登录成员 / 作者或 `editor`/`admin` | 火种工坊列表查询、新建好作品拆解/好点子、编辑状态与绑定真实已同步作品归因 |
+| `POST /api/v1/desk/sparks/parse`、`/tags`、`/{id}/vote`、`/{id}/comments`、`/{id}/handoff` | 已登录成员 | `GLM-4.7` 智能拆解、团队自定义标签沉淀、投票、评论及一键流转 `#creator-desk` 建稿 |
+| `GET /api/v1/desk/platform-insights?period=1d\|7d\|30d` | 已登录成员（按 `org` 隔离） | 返回中台真实北极星指标、同批单调 5 阶归因漏斗、各功能效能表、机构同步覆盖率与健康巡检 |
 
 ### 3. 前端视图路由架构（`easel/trends/cloud_static/`）
 
 - 左侧主导航全部挂载在 `<section id="workspace">` 内，由 `publishing-accounts.js` 中的 `publishingDesk.syncView()` 统一协调视图显隐：
-  - `#hotspot-workspace` / 默认空 hash：热点走势与榜单筛选（`dashboard.js`、`matrix.js`）
-  - `#accounts-overview`：账户数据一览表（`overview-boards.js`、`overview-boards.css`）
+  - `#matrix-dashboard`：矩阵数据看板与单账号深度诊断（`enterprise-hub.js`、`enterprise-hub.css`）
   - `#hotspot-dispatch`：热点分配一览表（`overview-boards.js`、`overview-boards.css`）
+  - `#spark-studio`：火种工坊（`enterprise-hub.js`、`enterprise-hub.css`）
+  - `#platform-insights`：平台洞察（`enterprise-hub.js`、`enterprise-hub.css`）
+  - `#hotspot-workspace` / 默认空 hash：热点走势与榜单筛选（`dashboard.js`、`matrix.js`）
+  - `#accounts-overview`：小红书紧凑表（`overview-boards.js`、`overview-boards.css`）
   - `#creator-desk`：创作与复盘（位于 `#hotspot-workspace` 下方，`desk.js`）
   - `#publishing-accounts` / `#publishing-account/{id}`：账号管理与单号同步详情（`publishing-accounts.js`、`xhs-notes.js`）
   - `#member-admin`：成员管理与登录报表（仅 `HOTSPOT_TEAM_OWNER_USERNAME` 可见，`member-admin.js`）
   - `#lingxi-report/*`：灵犀报告（`lingxi-report.js`）
-- 会话退出或失效时，`dashboard.js:unlock(false)` 依次调用 `publishingDesk.reset()`、`overviewBoards.reset()`、`lingxiReport.reset()`，确保无跨账号前端内存残留。
+- 会话退出或失效时，`dashboard.js:unlock(false)` 依次调用 `publishingDesk.reset()`、`overviewBoards.reset()`、`enterpriseHub.reset()`、`lingxiReport.reset()`，确保无跨账号前端内存残留。
 
 ---
 
@@ -84,10 +99,11 @@
 在仓库根目录执行（需安装 `fastapi`、`pydantic`、`uvicorn`、`pytest`、`httpx` 与 `node`）：
 
 ```bash
-PYTHONPATH=. pytest tests/test_hotspot_cloud.py tests/test_hotspot_desk.py tests/test_hotspot_note_ingest.py tests/test_trend_monitor.py tests/test_hotspot_overview_boards.py -q
+PYTHONPATH=. pytest tests/test_hotspot_cloud.py tests/test_hotspot_desk.py tests/test_hotspot_note_ingest.py tests/test_trend_monitor.py tests/test_hotspot_overview_boards.py tests/test_hotspot_enterprise_hub.py -q
 node --check easel/trends/cloud_static/dashboard.js
 node --check easel/trends/cloud_static/publishing-accounts.js
 node --check easel/trends/cloud_static/overview-boards.js
+node --check easel/trends/cloud_static/enterprise-hub.js
 ```
 
 ### 2. 本机无 HTTPS 快速启动预览

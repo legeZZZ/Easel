@@ -4,7 +4,7 @@ const editorialDesk = (() => {
   const roles = {agent: '代理人', editor: '运营', admin: '管理员'};
   const formats = {monologue: '口播稿', series: '系列视频素材'};
   const contentTypes = {image_text: '图文', video_monologue: '视频-口播', video_interview: '视频-访谈'};
-  const accountPlatforms = {douyin: '抖音', xiaohongshu: '小红书', wechat_channels: '微信视频号'};
+  const accountPlatforms = {douyin: '抖音', xiaohongshu: '小红书', wechat_channels: '微信视频号', kuaishou: '快手'};
   const claimDialog = $('claim-dialog');
   const claimForm = $('claim-form');
   const claimAccount = claimForm.elements.publishing_account_id;

@@ -4,18 +4,20 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light">
-  <title>热点雷达 · 小时榜单</title>
+  <title>AIMCN 运营工作台 · 热点雷达与矩阵看板</title>
   <link rel="stylesheet" href="/static/dashboard.css?v=domain-1">
   <link rel="stylesheet" href="/static/lingxi-report.css?v=1">
   <link rel="stylesheet" href="/static/overview-boards.css?v=overview-boards-4">
-  <script defer src="/static/dashboard.js?v=overview-boards-3"></script>
+  <link rel="stylesheet" href="/static/enterprise-hub.css?v=enterprise-hub-2">
+  <script defer src="/static/dashboard.js?v=enterprise-hub-2"></script>
   <script defer src="/static/matrix.js?v=publishing-accounts-1"></script>
   <script defer src="/static/xhs-notes.js?v=account-detail-1"></script>
   <script defer src="/static/lingxi-report.js?v=1"></script>
   <script defer src="/static/overview-boards.js?v=overview-boards-4"></script>
-  <script defer src="/static/publishing-accounts.js?v=overview-boards-3"></script>
-  <script defer src="/static/member-admin.js?v=team-usage-1"></script>
-  <script defer src="/static/desk.js?v=team-usage-1"></script>
+  <script defer src="/static/enterprise-hub.js?v=enterprise-hub-2"></script>
+  <script defer src="/static/publishing-accounts.js?v=enterprise-hub-2"></script>
+  <script defer src="/static/member-admin.js?v=enterprise-hub-2"></script>
+  <script defer src="/static/desk.js?v=enterprise-hub-2"></script>
 </head>
 <body>
   <header class="masthead">
@@ -55,9 +57,12 @@
 
     <div id="radar-layout" class="radar-layout" hidden>
       <nav class="radar-sidebar" aria-label="热点雷达栏目">
-        <a href="#hotspot-workspace" id="hotspot-link">热点走势</a>
-        <a href="#accounts-overview" id="accounts-overview-link" hidden>账户数据一览</a>
+        <a href="#matrix-dashboard" id="matrix-dashboard-link" hidden>矩阵看板</a>
         <a href="#hotspot-dispatch" id="hotspot-dispatch-link" hidden>热点分配一览</a>
+        <a href="#spark-studio" id="spark-studio-link" hidden>火种工坊</a>
+        <a href="#platform-insights" id="platform-insights-link" hidden>平台洞察</a>
+        <a href="#hotspot-workspace" id="hotspot-link">热点走势</a>
+        <a href="#accounts-overview" id="accounts-overview-link" hidden>小红书紧凑表</a>
         <a href="#creator-desk" id="desk-link" hidden>创作与复盘</a>
         <a href="#publishing-accounts" id="publishing-link" hidden>账号管理</a>
         <a href="#member-admin" id="member-admin-link" hidden>成员管理</a>
@@ -210,6 +215,15 @@
             <label>登录账号<input name="username" required autocomplete="off" minlength="2" maxlength="40" pattern="[a-z0-9][a-z0-9_.\-]{1,39}" placeholder="小写字母、数字或短横线"></label>
             <label>显示名称<input name="display_name" required maxlength="48"></label>
             <label>角色<select name="role"><option value="agent">代理人</option><option value="editor">运营</option><option value="admin">管理员</option></select></label>
+            <label>所属机构<select name="org">
+              <option value="总部">总部</option>
+              <option value="北京">北京</option><option value="上海">上海</option><option value="天津">天津</option><option value="重庆">重庆</option>
+              <option value="广东">广东</option><option value="浙江">浙江</option><option value="江苏">江苏</option><option value="四川">四川</option>
+              <option value="湖北">湖北</option><option value="陕西">陕西</option><option value="河南">河南</option><option value="湖南">湖南</option>
+              <option value="山东">山东</option><option value="安徽">安徽</option><option value="福建">福建</option><option value="江西">江西</option>
+              <option value="辽宁">辽宁</option><option value="山西">山西</option><option value="内蒙古">内蒙古</option><option value="云南">云南</option>
+              <option value="贵州">贵州</option><option value="广西">广西</option><option value="海南">海南</option><option value="西藏">西藏</option>
+            </select></label>
             <button type="submit" class="primary">生成一次性邀请</button>
           </form>
           <p id="member-invite-status" role="status"></p>
@@ -250,6 +264,7 @@
                 <option value="douyin">抖音</option>
                 <option value="xiaohongshu">小红书</option>
                 <option value="wechat_channels">微信视频号</option>
+                <option value="kuaishou">快手</option>
               </select>
             </label>
             <label>账号名称<input name="name" required maxlength="100" placeholder="平台上显示的昵称"></label>
@@ -283,6 +298,7 @@
               <option value="douyin">抖音</option>
               <option value="xiaohongshu">小红书</option>
               <option value="wechat_channels">微信视频号</option>
+              <option value="kuaishou">快手</option>
             </select></label>
           </div>
           <p id="publishing-status" role="status"></p>
@@ -344,6 +360,44 @@
           </header>
           <p id="lingxi-report-status" role="status" hidden></p>
           <div id="lingxi-report-body"></div>
+        </section>
+
+        <section id="matrix-dashboard" class="eh-panel" hidden aria-labelledby="matrix-dashboard-title">
+          <div class="eh-topbar">
+            <div class="eh-title-group">
+              <h1 id="matrix-dashboard-title" tabindex="-1">矩阵数据看板</h1>
+              <div id="eh-matrix-scope-slot" class="eh-actions"></div>
+            </div>
+            <div class="eh-actions">
+              <button type="button" id="eh-matrix-spec-btn" class="eh-btn">📖 口径说明</button>
+              <button type="button" id="eh-matrix-add-acct-btn" class="eh-btn">➕ 登记矩阵账号</button>
+              <button type="button" id="eh-matrix-import-btn" class="eh-btn primary">📥 导入后台报表</button>
+              <button type="button" id="eh-matrix-export-btn" class="eh-btn indigo">📤 导出简报/报表</button>
+              <button type="button" id="eh-matrix-refresh-btn" class="eh-btn">刷新</button>
+            </div>
+          </div>
+          <p id="eh-matrix-status" class="eh-status" role="status"></p>
+          <div id="eh-matrix-root" class="eh-panel"></div>
+        </section>
+
+        <section id="spark-studio" class="eh-panel" hidden aria-labelledby="spark-studio-title">
+          <div class="eh-topbar">
+            <div class="eh-title-group">
+              <h1 id="spark-studio-title" tabindex="-1">火种工坊</h1>
+              <span class="eh-sub-pill orange">对标拆解 · 灵感池 · 一键建稿</span>
+            </div>
+            <div class="eh-actions">
+              <button type="button" id="eh-spark-refresh-btn" class="eh-btn">刷新火种</button>
+            </div>
+          </div>
+          <p id="eh-spark-status" class="eh-status" role="status"></p>
+          <div id="eh-spark-root" class="eh-panel"></div>
+        </section>
+
+        <section id="platform-insights" class="eh-panel" hidden aria-labelledby="platform-insights-title">
+          <h1 id="platform-insights-title" tabindex="-1" hidden>平台洞察</h1>
+          <p id="eh-insight-status" class="eh-status" role="status"></p>
+          <div id="eh-insight-root" class="eh-panel"></div>
         </section>
 
         <section id="accounts-overview" class="ob-panel" hidden aria-labelledby="accounts-overview-title">
@@ -454,6 +508,32 @@
   <footer class="site-footer">
     <a href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer">沪ICP备2026064807号-1</a>
   </footer>
+  <div id="eh-tooltip" class="eh-tooltip" hidden></div>
+  <div id="eh-backdrop" class="eh-backdrop" hidden></div>
+  <aside id="eh-drawer" class="eh-drawer" hidden aria-labelledby="eh-drawer-title">
+    <div class="eh-drawer-head">
+      <div>
+        <div id="eh-drawer-title" style="font-size:15.5px;font-weight:800;color:#0f172a"></div>
+        <div id="eh-drawer-sub" style="font-size:12px;color:#64748b;margin-top:3px"></div>
+      </div>
+      <button type="button" id="eh-drawer-close" class="eh-close-x" aria-label="关闭抽屉">×</button>
+    </div>
+    <div id="eh-drawer-body" class="eh-drawer-body"></div>
+    <div id="eh-drawer-foot" class="eh-drawer-foot"></div>
+  </aside>
+  <div id="eh-modal-wrap" class="eh-modal-wrap" hidden>
+    <div class="eh-modal" role="dialog" aria-modal="true" aria-labelledby="eh-modal-title">
+      <div class="eh-modal-head">
+        <div>
+          <div id="eh-modal-title" style="font-size:16px;font-weight:800;color:#0f172a"></div>
+          <div id="eh-modal-sub" style="font-size:12px;color:#64748b;margin-top:3px"></div>
+        </div>
+        <button type="button" id="eh-modal-close" class="eh-close-x" aria-label="关闭弹窗">×</button>
+      </div>
+      <div id="eh-modal-body" class="eh-modal-body"></div>
+      <div id="eh-modal-foot" class="eh-modal-foot"></div>
+    </div>
+  </div>
   <div id="ob-tooltip" class="ob-tooltip"></div>
   <div id="ob-backdrop" class="ob-backdrop"></div>
   <aside id="ob-drawer" class="ob-drawer" aria-labelledby="ob-drawer-title">
