@@ -7,7 +7,15 @@
 }
 
 (hotspot_workbench) {
-    request_body {
+    @report_import path /api/v1/desk/matrix-dashboard/import
+    @default_api not path /api/v1/desk/matrix-dashboard/import /api/v1/collectors/xiaohongshu/note-batches
+    request_body @report_import {
+        max_size 8MB
+    }
+    request_body /api/v1/collectors/xiaohongshu/note-batches {
+        max_size 2MB
+    }
+    request_body @default_api {
         max_size 256KB
     }
     encode zstd gzip
