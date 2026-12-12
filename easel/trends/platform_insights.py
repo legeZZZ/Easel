@@ -477,7 +477,7 @@ def platform_insights_router(desk: EditorialDesk, account_dep) -> APIRouter:
             ).fetchone()
             if latest_snap_row:
                 src_rows = db.execute(
-                    "SELECT platform, label, status, error FROM hourly_sources WHERE snapshot_id = ?",
+                    "SELECT platform, label, status, error_code FROM hourly_sources WHERE snapshot_id = ?",
                     (latest_snap_row["id"],),
                 ).fetchall()
                 fresh_srcs = [r["label"] or r["platform"] for r in src_rows if r["status"] == "fresh"]

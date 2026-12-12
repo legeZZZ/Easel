@@ -495,7 +495,14 @@ class EnterpriseHubIntegrationTests(unittest.TestCase):
                 matched_sp = next(s for s in sparks_list["items"] if s["id"] == created_spark["id"])
                 self.assertEqual(matched_sp["linked_work"]["views"], 3200)
 
-                # 8. M3 Platform Insights: Monotonic Funnel & Org Scope
+                # 8. M3 Platform Insights: Monotonic Funnel, Hourly Sources Health & Org Scope
+                with desk.write() as db:
+                    snap_id = int(now_dt.timestamp()) // 3600 * 3600
+                    db.execute("INSERT OR IGNORE INTO hourly_runs(id, started_at, completed_at) VALUES (?, ?, ?)", (snap_id, snap_id, snap_id + 2))
+                    db.execute("""
+                        INSERT OR IGNORE INTO hourly_sources(snapshot_id, platform, label, provider, board_url, status, time_basis, item_count)
+                        VALUES (?, 'weibo', '微博', 'NewsNow', 'https://s.weibo.com', 'fresh', 'realtime', 30)
+                    """, (snap_id,))
                 hq_insights = hq_client.get(f"{base}/platform-insights?period=30d").raise_for_status().json()
                 steps = [s["count"] for s in hq_insights["funnel"]["steps"]]
                 self.assertEqual(len(steps), 5)
