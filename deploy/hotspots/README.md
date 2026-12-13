@@ -113,3 +113,15 @@ Grok 写入保险选题时使用 `results[].direction="health_insurance"`，并�
 Grok 生成新角度前可先读 `/api/v1/selections?track=ai` 或 `/api/v1/selections?track=health`，比较返回项里的 `angle`、`topic_title`、`direction` 和 `selected_at`，识别不同热点下重复出现的切入点。继续翻页时传入 `before=<next_before>`。`result_index` 从 1 开始，始终对应原推理批次中的切入点顺序。
 
 容量页按数据库、WAL 和共享内存的当前合计占用除以已完成快照数，折算每 24 次采集的增长量。初期固定开销占比高，读数会逐步稳定。磁盘剩余低于 5 GiB 或 15% 时标注空间偏低，历史保留在 SQLite 中。
+
+
+### 抖音作品采集（扩展 0.3.0，待真实页面联调）
+
+扩展目录为 `deploy/hotspots/xhs_extension`。在原小红书功能基础上新增抖音作品管理页的被动响应采集。
+配套部署必须同时更新服务端与 Caddy；接口为 `POST /api/v1/collectors/douyin/note-batches`，限 2 MB / 100 条，沿用固定扩展来源、个人会话与批次幂等键。
+账号仅匹配登录人本人名下的在用抖音账号，使用个人主页长链接中的 sec_uid 或数字 UID（不是自定义抖音号）。
+在「矩阵数据看板」筛选抖音查看作品。私密或可见性不明的作品仅持有人可见，原始批次保留空指标与历史观察；小红书专用一览表不纳入抖音。
+插件当前上传主机仍为 `https://124.221.86.114`，仅登录域名不会自动共享 IP 的会话。
+接口依据、限制、安装及真实账号验收步骤见 `xhs_extension/DOUYIN.md`。本次仅完成代码与合成测试，未部署生产、未上传真实作品。
+
+新增测试：`PYTHONPATH=. pytest tests/test_hotspot_douyin_ingest.py -q`；插件使用 Node.js 20+：`node --test deploy/hotspots/xhs_extension/tests/extension.test.mjs`。

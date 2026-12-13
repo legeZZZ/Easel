@@ -405,6 +405,15 @@ def spark_studio_router(desk: EditorialDesk, account_dep) -> APIRouter:
                 raise DeskError("找不到指定的小红书已同步笔记", 404)
             if int(nrow["owner_only"]) == 1:
                 raise DeskError("私密笔记不可关联至团队共享火种卡片", 403)
+        elif linked_work_uid.startswith("dy:"):
+            nrow = db.execute(
+                "SELECT owner_only FROM desk_douyin_notes WHERE account_id=? AND note_id=?",
+                (linked_account_id, linked_work_uid[3:]),
+            ).fetchone()
+            if not nrow:
+                raise DeskError("找不到指定的抖音已同步作品", 404)
+            if nrow["owner_only"]:
+                raise DeskError("私密作品不可关联至团队共享火种卡片", 403)
         elif linked_work_uid.startswith("imp:"):
             ckey = linked_work_uid[4:]
             irow = db.execute(

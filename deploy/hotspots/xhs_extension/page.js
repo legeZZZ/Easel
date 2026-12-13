@@ -1,5 +1,6 @@
 (() => {
-  const origin = 'https://creator.xiaohongshu.com';
+  const origin = location.origin;
+  const platform = origin === 'https://creator.douyin.com' ? 'douyin' : 'xiaohongshu';
   let snapshot = null;
   let accountSeen = false;
   let listSeen = false;
@@ -35,13 +36,13 @@
 
   window.addEventListener('message', event => {
     if (event.source !== window || event.origin !== origin || event.data?.type !== 'MCN_NOTE_OBSERVATION_V2') return;
-    const {accountId, latestList} = event.data;
-    accountSeen = /^[a-f0-9]{24}$/.test(accountId || '');
+    const {accountId, accountProfileId, latestList} = event.data;
+    accountSeen = (platform === 'douyin' ? /^[1-9]\d{0,29}$/ : /^[a-f0-9]{24}$/).test(accountId || '');
     listSeen = Boolean(latestList);
     if (!accountSeen || !latestList) {
       snapshot = null;
-    } else if (snapshot?.accountId !== accountId || snapshot.sequence !== latestList.sequence) {
-      snapshot = {accountId, sequence: latestList.sequence, batchId: crypto.randomUUID(), list: latestList};
+    } else if (snapshot?.accountId !== accountId || snapshot.sequence !== latestList.sequence || snapshot.accountProfileId !== accountProfileId) {
+      snapshot = {platform, accountId, accountProfileId, sequence: latestList.sequence, batchId: crypto.randomUUID(), list: latestList};
     }
     completeRead();
   });
