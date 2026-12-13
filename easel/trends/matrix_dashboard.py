@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import csv
 import io
+import json
 import time
 from datetime import date, datetime, timedelta, timezone
 from typing import Annotated, Literal
@@ -14,6 +15,7 @@ from starlette.concurrency import run_in_threadpool
 from .archive import iso
 from .desk import DeskError, EditorialDesk
 from .note_ingest import sync_time
+from .douyin_ingest import matrix_rows as douyin_matrix_rows
 from .orgs import (
     ORGANIZATIONS,
     PLATFORM_BY_LABEL,
@@ -321,17 +323,27 @@ def load_visible_matrix_data(
                 }
                 acc_works.append(work_obj)
 
-        imp_sync = db.execute(
-            "SELECT MAX(updated_at) AS last_imp FROM desk_platform_contents WHERE publishing_account_id = ?",
-            (aid,),
-        ).fetchone()
-        if imp_sync and imp_sync["last_imp"] is not None:
-            sync_candidates.append(float(imp_sync["last_imp"]))
-
-        imp_rows = db.execute("""
-            SELECT * FROM desk_platform_contents
-            WHERE publishing_account_id = ?
-        """, (aid,)).fetchall()
+        imp_rows = [dict(row) for row in db.execute("""
+            SELECT * FROM desk_platform_contents WHERE publishing_account_id = ?
+        """, (aid,)).fetchall()]
+        if acc["platform"] == "douyin":
+            plugin_rows, plugin_ids = douyin_matrix_rows(db, aid, is_owner)
+            # Never expose a private plugin work through a previously imported report row.
+            private_pairs = {
+                (shanghai_minute_key(json.loads(row["payload"])["published_at"]),
+                 normalize_title_for_key(json.loads(row["payload"])["title"]))
+                for row in db.execute("""
+                    SELECT o.payload FROM desk_douyin_notes n JOIN desk_douyin_observations o
+                    ON o.batch_id=n.latest_batch_id AND o.note_id=n.note_id
+                    WHERE n.account_id=? AND n.owner_only=1
+                """, (aid,))
+            }
+            plugin_pairs = {(shanghai_minute_key(row["published_at"]), normalize_title_for_key(row["title"]))
+                            for row in plugin_rows} | private_pairs
+            imp_rows = [row for row in imp_rows if row["content_key"] not in plugin_ids and
+                        (shanghai_minute_key(row["published_at"]), normalize_title_for_key(row["title"])) not in plugin_pairs]
+            imp_rows.extend(plugin_rows)
+        sync_candidates.extend(float(row["updated_at"]) for row in imp_rows)
 
         for ir in imp_rows:
             ckey = ir["content_key"]
@@ -352,7 +364,7 @@ def load_visible_matrix_data(
             collects = int(ir["collects"] or 0)
             shares = int(ir["shares"] or 0)
             recommends = int(ir["recommends"]) if (acc["platform"] == "wechat_channels" and ir["recommends"] is not None) else None
-            work_uid = f"imp:{ckey}"
+            work_uid = f"dy:{ckey}" if ir["source"] == "douyin_plugin" else f"imp:{ckey}"
             attr = attributions.get((aid, work_uid), {})
             work_obj = {
                 "work_uid": work_uid,
@@ -368,7 +380,7 @@ def load_visible_matrix_data(
                 "pub_day": pub_day,
                 "date_str": pub_day.isoformat(),
                 "public_url": safe_url,
-                "owner_only": False,
+                "owner_only": bool(ir.get("owner_only", False)),
                 "impressions": ir["impressions"],
                 "views": int(ir["views"] or 0),
                 "likes": likes,

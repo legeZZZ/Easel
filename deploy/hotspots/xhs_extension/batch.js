@@ -34,24 +34,27 @@ function timestamp(value) {
   return Number.isFinite(time.getTime()) ? time.toISOString() : null;
 }
 
-function coverURL(value) {
+function coverURL(value, platform) {
   if (typeof value !== 'string' || value.length > 4096) return null;
   try {
     const url = new URL(value);
-    if (['https:', 'http:'].includes(url.protocol) && url.hostname.endsWith('.xhscdn.com') &&
+    if (['https:', 'http:'].includes(url.protocol) && (platform === 'douyin' ? ['.douyinpic.com', '.douyincdn.com', '.byteimg.com', '.ibytedtos.com', '.bytedance.com'].some(suffix => url.hostname.endsWith(suffix)) : url.hostname.endsWith('.xhscdn.com')) &&
         !url.username && !url.password) return url.href;
   } catch { /* Some responses omit a usable cover. */ }
   return null;
 }
 
 export function pageBatch(snapshot) {
+  const platform = snapshot?.platform || 'xiaohongshu';
+  if (!['xiaohongshu', 'douyin'].includes(platform)) throw new Error('不支持的采集平台');
+  const validId = platform === 'douyin' ? value => typeof value === 'string' && /^[1-9]\d{0,29}$/.test(value) : isID;
   const list = snapshot?.list;
-  if (!list?.success || !isID(snapshot.accountId)) throw new Error('页面尚无可上传的报文，请刷新数据分析页');
+  if (!list?.success || !validId(snapshot.accountId)) throw new Error('页面尚无可上传的报文，请刷新当前采集页面');
   const captured = timestamp(list.captured_at);
-  if (!captured || !Array.isArray(list.rows) || !list.rows.length) throw new Error('当前页没有可上传的笔记');
+  if (!captured || !Array.isArray(list.rows) || !list.rows.length) throw new Error('当前页没有可上传的作品');
   const unique = new Map();
   for (const row of list.rows) {
-    if (!row || !isID(row.id)) continue;
+    if (!row || !validId(row.id)) continue;
     const published = timestamp(row.post_time);
     if (!published) continue;
     const metrics = {};
@@ -62,17 +65,18 @@ export function pageBatch(snapshot) {
     }
     unique.set(row.id, {
       note_id: row.id, title: String(row.title ?? '').slice(0, 500), published_at: published,
-      published_text: String(row.post_time).slice(0, 100), captured_at: captured, cover_url: coverURL(row.cover_url),
+      published_text: String(row.post_time).slice(0, 100), captured_at: captured, cover_url: coverURL(row.cover_url, platform),
       note_type: [1, 2].includes(row.type) ? row.type : null, metrics, raw_metrics: raw,
-      public_url: null, visibility: 'unknown', link_status: 'missing', link_captured_at: null,
+      public_url: null, visibility: platform === 'douyin' && row.visibility === 'owner_only' ? 'owner_only' : 'unknown', link_status: 'missing', link_captured_at: null,
     });
   }
   const notes = [...unique.values()];
-  if (!notes.length) throw new Error('当前报文没有带有效 ID 和发布时间的笔记');
+  if (!notes.length) throw new Error('当前报文没有带有效 ID 和发布时间的作品');
   const page = Number.isSafeInteger(list.meta?.page_num) && list.meta.page_num > 0 ? list.meta.page_num : 1;
   return {
-    schema_version: '1.0', batch_id: snapshot.batchId, platform: 'xiaohongshu',
+    schema_version: '1.0', batch_id: snapshot.batchId, platform,
     source: 'creator_existing_page_response', account_id: snapshot.accountId,
+    ...(platform === 'douyin' ? {account_profile_id: snapshot.accountProfileId || null} : {}),
     started_at: captured, finished_at: captured,
     scope: {
       type: 'loaded_page', note_type: 'current_filter', published_from: null, published_to: null,
@@ -81,7 +85,7 @@ export function pageBatch(snapshot) {
     completeness: {
       rows_complete: false, expected_total: Number.isSafeInteger(list.total) && list.total >= 0 ? list.total : null,
       collected_total: notes.length, pages: [{page, count: notes.length, captured_at: captured}],
-      links_complete: false, missing_link_ids: notes.map(note => note.note_id), owner_only_ids: [],
+      links_complete: false, missing_link_ids: notes.map(note => note.note_id), owner_only_ids: notes.filter(note => note.visibility === 'owner_only').map(note => note.note_id),
       missing_field_ids: notes.filter(note => !note.cover_url || Object.values(note.metrics).includes(null)).map(note => note.note_id),
       link_access_verified: false, complete: false,
     },

@@ -26,6 +26,7 @@ from .hotspot_dispatch import get_dispatch_engine
 from .llm_client import llm_config
 from .monitor import TrendMonitor, monitor_sources
 from .note_ingest import collector_router
+from .douyin_ingest import collector_router as douyin_collector_router
 from .report import render_archived_markdown
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -288,5 +289,6 @@ def create_app(settings: CloudSettings | None = None, *, schedule: bool = True) 
 
     app.include_router(desk_router(desk, read_machine, settings.team_owner_username))
     app.include_router(collector_router(desk, SESSION_COOKIE))
+    app.include_router(douyin_collector_router(desk, SESSION_COOKIE))
     app.mount("/static", StaticFiles(directory=STATIC), name="static")
     return app
