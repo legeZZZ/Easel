@@ -140,18 +140,28 @@ async function api(path, method = 'GET', data) {
 }
 
 function unlock(visible) {
+  const isAgent = Boolean(visible && state.user?.role === 'agent');
+  const showFullNav = Boolean(visible && !isAgent);
   $('access').hidden = visible;
   $('radar-layout').hidden = !visible;
   $('workspace').hidden = !visible;
   $('logout').hidden = !visible;
-  if ($('matrix-dashboard-link')) $('matrix-dashboard-link').hidden = !visible;
-  if ($('spark-studio-link')) $('spark-studio-link').hidden = !visible;
-  if ($('platform-insights-link')) $('platform-insights-link').hidden = !visible;
-  $('accounts-overview-link').hidden = !visible;
-  $('hotspot-dispatch-link').hidden = !visible;
-  $('desk-link').hidden = !visible;
+  if ($('agent-studio-link')) $('agent-studio-link').hidden = !visible;
+  if ($('matrix-dashboard-link')) $('matrix-dashboard-link').hidden = !showFullNav;
+  if ($('spark-studio-link')) $('spark-studio-link').hidden = !showFullNav;
+  if ($('platform-insights-link')) $('platform-insights-link').hidden = !showFullNav;
+  $('accounts-overview-link').hidden = !showFullNav;
+  $('hotspot-dispatch-link').hidden = !showFullNav;
+  $('desk-link').hidden = !showFullNav;
+  $('hotspot-link').hidden = !showFullNav;
+  if ($('lingxi-menu')) $('lingxi-menu').hidden = !showFullNav;
+  if ($('agent-more-tools')) {
+    $('agent-more-tools').hidden = !isAgent;
+    if (!isAgent) $('agent-more-tools').open = false;
+  }
   $('member-admin-link').hidden = !visible || !state.user.can_manage_members;
   $('publishing-link').hidden = !visible;
+  $('publishing-link').textContent = isAgent ? '我的账号' : '账号管理';
   $('account-name').textContent = visible ? state.user.display_name : '';
   if (!visible) {
     state.revision++;
@@ -183,6 +193,7 @@ function unlock(visible) {
     $('desk-cases').replaceChildren();
     $('review-notes').replaceChildren();
     $('review-notes-more').hidden = true;
+    if (typeof agentStudio !== 'undefined') agentStudio.reset();
     publishingDesk.reset();
     matrixDesk.reset();
     lingxiReport.reset();

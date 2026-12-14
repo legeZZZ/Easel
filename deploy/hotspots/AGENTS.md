@@ -54,6 +54,7 @@
 | `llm_client.py` | 零第三方依赖标准库大模型客户端（优先支持智谱 `glm-4.7` / `glm-4-plus` 自动回退与 `1301` 安全过滤异常识别，兼容 `xAI Grok`） | — |
 | `accounts_overview.py` | **账户数据一览表**：全团队在用小红书账号 7/30 日汇总（总账号数、发帖、曝光、观看、均 CTR、赞、评、藏、转、涨粉）、按 `Asia/Shanghai` 自然日分桶的时间轴序列、超 24h 未同步标记及账号抽屉单篇笔记 7/30 日多日观测走势 | 复用 `desk_publishing_accounts`、`desk_xhs_notes`、`desk_xhs_observations`、`desk_xhs_batches` |
 | `hotspot_dispatch.py` | **热点分配一览表（模式 A：每小时动态滚动 + 采纳锁定）**：每小时热榜抓取后自动增量执行智谱 GLM 两阶段评估（Stage 1 准入筛选并回写可验证 `inference_runs`，含 `1301` 二分隔离；Stage 2 结合各账号定位与受众生成防撞车小红书大白话标题及选题三问说明）、24h 实时在榜红线（超 24h 自动降级常青、超 7d 零热度淘汰）、7 日跨天已采纳冷却、默认聚焦健康与保险赛道（可选展开课外 AI 赛道） | `desk_topic_overrides`、`desk_account_dispatches`、`desk_ai_evaluated_topics`、`desk_ai_account_angles` |
+| `agent_studio.py` | **代理人极简创作台（IP 人设 + 图文套稿 + 即梦 2K 生图）**：3 步点选搭好个人 IP 人设名片（可选同步本人发布账号定位）、3 种模式（客户常问/今日健康保险热点/借结构原创）一键出 4 页小红书图文套稿、防医疗未收录与保险合规护栏、三段式每日配额原子预占与代际栅栏、线上生产即梦 2K（`1776x2368`）非阻塞提交轮询及四重防 SSRF 同源图片预览/下载代理 | `desk_agent_personas`、`desk_agent_posts`、`desk_dreamina_tasks` |
 
 ### 2. 新增一览表核心接口契约（均需个人登录会话 Cookie）
 
@@ -75,10 +76,15 @@
 | `GET/POST /api/v1/desk/sparks`、`PUT/DELETE /sparks/{id}` | 已登录成员 / 作者或 `editor`/`admin` | 火种工坊列表查询、新建好作品拆解/好点子、编辑状态与绑定真实已同步作品归因 |
 | `POST /api/v1/desk/sparks/parse`、`/tags`、`/{id}/vote`、`/{id}/comments`、`/{id}/handoff` | 已登录成员 | `GLM-4.7` 智能拆解、团队自定义标签沉淀、投票、评论及一键流转 `#creator-desk` 建稿 |
 | `GET /api/v1/desk/platform-insights?period=1d\|7d\|30d` | 已登录成员（按 `org` 隔离） | 返回中台真实北极星指标、同批单调 5 阶归因漏斗、各功能效能表、机构同步覆盖率与健康巡检 |
+| `GET /api/v1/desk/agent-studio/bootstrap`、`/hotspots` | 已登录成员（`agent` 锁定本人；`editor`/`admin` 支持 `scope=org` 机构只读审阅） | 返回代理人已建 IP 人设、本人发布账号、今日 2K 配图剩余额度、点选预设库、历史图文稿件及免建号直选健康/保险热点池 |
+| `POST /api/v1/desk/agent-studio/personas/generate`、`POST/PUT /personas` | 已登录成员（仅本人可写，绑定本人账号校验 `403`） | `GLM-4.7` 生成并保存可视化 IP 人设名片（主页简介、核心定位、3 大常驻图文栏目），可选同步更新本人发布账号定位并递增 `revision` |
+| `POST/GET/PUT/DELETE /api/v1/desk/agent-studio/posts`、`POST /posts/{id}/refine` | 作者本人读写（本机构 `editor`/`admin` 只读） | 生成/编辑/AI 微调 4 页小红书图文套稿（备选标题、精炼图上大字、摄影构图、正文、标签、首评）及双层合规防限流提醒 |
+| `POST /api/v1/desk/agent-studio/posts/{id}/cards/{page_no}/image`、`GET /tasks/{task_id}`、`GET /posts/{id}/cards/{page_no}/file` | 作者本人触发（文件预览下载支持同机构督导只读） | 三段式每日配额原子预占提交生产即梦 2K（`1776x2368`）生图、非阻塞任务轮询及四重防 SSRF 同源图片预览/下载代理 |
 
 ### 3. 前端视图路由架构（`easel/trends/cloud_static/`）
 
 - 左侧主导航全部挂载在 `<section id="workspace">` 内，由 `publishing-accounts.js` 中的 `publishingDesk.syncView()` 统一协调视图显隐：
+  - `#agent-studio`：代理人极简创作台（`role === 'agent'` 空 hash 默认落地页，收起复杂大盘菜单；`editor`/`admin` 侧栏同步可见，`agent-studio.js`、`agent-studio.css`）
   - `#matrix-dashboard`：矩阵数据看板与单账号深度诊断（`enterprise-hub.js`、`enterprise-hub.css`）
   - `#hotspot-dispatch`：热点分配一览表（`overview-boards.js`、`overview-boards.css`）
   - `#spark-studio`：火种工坊（`enterprise-hub.js`、`enterprise-hub.css`）
@@ -89,7 +95,7 @@
   - `#publishing-accounts` / `#publishing-account/{id}`：账号管理与单号同步详情（`publishing-accounts.js`、`xhs-notes.js`）
   - `#member-admin`：成员管理与登录报表（仅 `HOTSPOT_TEAM_OWNER_USERNAME` 可见，`member-admin.js`）
   - `#lingxi-report/*`：灵犀报告（`lingxi-report.js`）
-- 会话退出或失效时，`dashboard.js:unlock(false)` 依次调用 `publishingDesk.reset()`、`overviewBoards.reset()`、`enterpriseHub.reset()`、`lingxiReport.reset()`，确保无跨账号前端内存残留。
+- 会话退出或失效时，`dashboard.js:unlock(false)` 依次调用 `agentStudio.reset()`、`publishingDesk.reset()`、`overviewBoards.reset()`、`enterpriseHub.reset()`、`lingxiReport.reset()`，确保无跨账号前端内存残留。
 
 ---
 
@@ -100,11 +106,12 @@
 在仓库根目录执行（需安装 `fastapi`、`pydantic`、`uvicorn`、`pytest`、`httpx` 与 `node`）：
 
 ```bash
-PYTHONPATH=. pytest tests/test_hotspot_cloud.py tests/test_hotspot_desk.py tests/test_hotspot_note_ingest.py tests/test_hotspot_douyin_ingest.py tests/test_trend_monitor.py tests/test_hotspot_overview_boards.py tests/test_hotspot_enterprise_hub.py -q
+PYTHONPATH=. pytest tests/test_hotspot_cloud.py tests/test_hotspot_desk.py tests/test_hotspot_note_ingest.py tests/test_hotspot_douyin_ingest.py tests/test_trend_monitor.py tests/test_hotspot_overview_boards.py tests/test_hotspot_enterprise_hub.py tests/test_hotspot_agent_studio.py -q
 node --check easel/trends/cloud_static/dashboard.js
 node --check easel/trends/cloud_static/publishing-accounts.js
 node --check easel/trends/cloud_static/overview-boards.js
 node --check easel/trends/cloud_static/enterprise-hub.js
+node --check easel/trends/cloud_static/agent-studio.js
 ```
 
 ### 2. 本机无 HTTPS 快速启动预览

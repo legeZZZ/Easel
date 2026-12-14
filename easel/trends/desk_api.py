@@ -17,6 +17,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from .accounts_overview import accounts_overview_router
+from .agent_studio import agent_studio_router
 from .creations import generate_draft, grok_option, topic_options
 from .desk import DeskError, EditorialDesk, PASSWORD_SETUP_SECONDS, SESSION_SECONDS
 from .editorial import Track
@@ -398,4 +399,5 @@ def desk_router(desk: EditorialDesk, read_machine, team_owner_username: str = ""
     router.include_router(matrix_dashboard_router(desk, account))
     router.include_router(spark_studio_router(desk, account))
     router.include_router(platform_insights_router(desk, account))
+    router.include_router(agent_studio_router(desk, account))
     return router

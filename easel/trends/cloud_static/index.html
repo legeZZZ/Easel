@@ -9,13 +9,15 @@
   <link rel="stylesheet" href="/static/lingxi-report.css?v=1">
   <link rel="stylesheet" href="/static/overview-boards.css?v=overview-boards-4">
   <link rel="stylesheet" href="/static/enterprise-hub.css?v=enterprise-hub-2">
-  <script defer src="/static/dashboard.js?v=enterprise-hub-2"></script>
+  <link rel="stylesheet" href="/static/agent-studio.css?v=agent-studio-1">
+  <script defer src="/static/dashboard.js?v=agent-studio-1"></script>
   <script defer src="/static/matrix.js?v=publishing-accounts-1"></script>
   <script defer src="/static/xhs-notes.js?v=account-detail-2"></script>
   <script defer src="/static/lingxi-report.js?v=1"></script>
   <script defer src="/static/overview-boards.js?v=overview-boards-4"></script>
   <script defer src="/static/enterprise-hub.js?v=enterprise-hub-2"></script>
-  <script defer src="/static/publishing-accounts.js?v=enterprise-hub-2"></script>
+  <script defer src="/static/agent-studio.js?v=agent-studio-1"></script>
+  <script defer src="/static/publishing-accounts.js?v=agent-studio-1"></script>
   <script defer src="/static/member-admin.js?v=enterprise-hub-2"></script>
   <script defer src="/static/desk.js?v=enterprise-hub-2"></script>
 </head>
@@ -57,6 +59,7 @@
 
     <div id="radar-layout" class="radar-layout" hidden>
       <nav class="radar-sidebar" aria-label="热点雷达栏目">
+        <a href="#agent-studio" id="agent-studio-link" hidden>IP与图文创作</a>
         <a href="#matrix-dashboard" id="matrix-dashboard-link" hidden>矩阵看板</a>
         <a href="#hotspot-dispatch" id="hotspot-dispatch-link" hidden>热点分配一览</a>
         <a href="#spark-studio" id="spark-studio-link" hidden>火种工坊</a>
@@ -66,6 +69,13 @@
         <a href="#creator-desk" id="desk-link" hidden>创作与复盘</a>
         <a href="#publishing-accounts" id="publishing-link" hidden>账号管理</a>
         <a href="#member-admin" id="member-admin-link" hidden>成员管理</a>
+        <details id="agent-more-tools" hidden>
+          <summary>更多灵感工具</summary>
+          <div class="radar-subnav">
+            <a href="#spark-studio">火种工坊</a>
+            <a href="#hotspot-workspace">热点走势</a>
+          </div>
+        </details>
         <details id="lingxi-menu">
           <summary>灵犀报告</summary>
           <div class="radar-subnav">
@@ -249,7 +259,7 @@
       <section id="publishing-accounts" hidden aria-labelledby="publishing-title">
         <div class="page-head publishing-head">
           <div>
-            <a class="publishing-back" href="#hotspot-workspace">← 返回热点走势</a>
+            <a class="publishing-back" id="publishing-back-link" href="#hotspot-workspace">← 返回热点走势</a>
             <h1 id="publishing-title" tabindex="-1">账号管理</h1>
             <p>登记你负责的抖音、小红书和微信视频号，记录各账号的内容定位。</p>
           </div>
@@ -507,6 +517,18 @@
             </div>
             <div id="ob-sched-rows"></div>
           </div>
+        </section>
+
+        <section id="agent-studio" class="as-panel" hidden aria-labelledby="agent-studio-title">
+          <div class="as-header">
+            <div class="as-header-main">
+              <h1 id="agent-studio-title" tabindex="-1">IP 人设与图文创作</h1>
+              <p class="as-header-sub">专为机构代理人打造 · 3步搭好个人 IP 名片 · 一键生成 4 页图文套稿与 2K 商业摄影配图</p>
+            </div>
+            <div id="as-header-meta" class="as-header-meta"></div>
+          </div>
+          <p id="as-status" class="as-status" role="status" hidden></p>
+          <div id="as-root" class="as-panel"></div>
         </section>
       </section>
     </div>
