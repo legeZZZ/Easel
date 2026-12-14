@@ -53,7 +53,7 @@ class DouyinIngestTest(unittest.TestCase):
             self.addCleanup(client.close)
         invite = self.desk.invite("admin", "测试运营", "admin")
         actor = self.owner.post("/api/v1/desk/activate", json={"code": invite["code"], "password": "Douyin test password 42!"}).json()
-        invite = self.desk.invite("member", "测试成员", "agent", actor)
+        invite = self.desk.invite("member", "测试成员", "admin", actor)
         self.member.post("/api/v1/desk/activate", json={"code": invite["code"], "password": "Douyin test password 42!"}).raise_for_status()
         self.account = self.owner.post("/api/v1/desk/publishing-accounts", json={
             "name": "测试抖音", "positioning": "内容测试", "platform": "douyin", "profile_url": f"https://www.douyin.com/user/{SEC}",

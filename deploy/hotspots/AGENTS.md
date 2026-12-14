@@ -41,7 +41,7 @@
 | --- | --- | --- |
 | `cloud.py` | FastAPI 应用工厂 `create_app`、每小时榜单抓取后台协程、Bearer 读写令牌鉴权、`/healthz` 与静态资源托管 | — |
 | `sources.py` / `monitor.py` / `archive.py` / `editorial.py` | 微博、百度、抖音、头条、知乎、小红书榜单抓取、跨平台话题归并、`health / insurance / ai` 三赛道匹配与 6h 半衰期热度评分 | `hourly_runs`、`hourly_sources`、`hourly_entries`、`inference_runs`、`inference_snapshots`、`selected_angles` |
-| `desk.py` / `desk_api.py` / `desk_admin.py` | 团队个人账号登录/邀请激活、选题认领、草稿生成与编辑、发布登记、表现导入、案例审核及成员登录报表 | `desk_accounts`、`desk_sessions`、`desk_login_attempts`、`desk_activity`、`desk_choices`、`desk_choice_claims`、`desk_drafts`、`desk_publications`、`desk_metrics`、`desk_cases`、`desk_angle_notes` |
+| `desk.py` / `desk_api.py` / `desk_admin.py` | **三层角色权限隔离（普通账号 `agent` / 管理员 `admin` / 超级管理员 `is_super_admin`）**、初始化账号直接开号与批量开号、密码重置、角色/机构调整（含本人发布账号与创作台草稿 `org` 级联迁移）、停用/启用会话即时吊销、一次性邀请激活、选题认领、草稿生成与编辑、发布登记、表现导入、案例审核及成员登录报表 | `desk_accounts`、`desk_sessions`、`desk_login_attempts`、`desk_activity`、`desk_choices`、`desk_choice_claims`、`desk_drafts`、`desk_publications`、`desk_metrics`、`desk_cases`、`desk_angle_notes` |
 | `publishing_accounts.py` | 团队发布账号档案（抖音、小红书、微信视频号、快手四平台名称、所属机构 `org`、当前粉丝数 `followers_count`、定位、主页链接、目标人群，含 SQLite 12 步外键安全迁移） | `desk_publishing_accounts` |
 | `orgs.py` | 总部 + 24 个分省机构标准枚举 `ORGANIZATIONS`、跨平台原生算法口径 `PLATFORM_META`、机构数据隔离鉴权 `effective_org_scope` 与 CSV 防公式注入 `sanitize_csv_cell` | — |
 | `report_importer.py` | 零第三方依赖标准库流式报表解析器（支持抖音/视频号/快手/小红书创作者中心 `.xlsx / .csv / .tsv` 导出表，含防 Zip Bomb、防 XXE、共享字符串 `<rPh>` 剥离、Excel `%` 样式与稀疏坐标 `<c r="AD12">` 解析） | — |
@@ -60,11 +60,13 @@
 
 | 方法与路径 | 权限 | 说明 |
 | --- | --- | --- |
-| `GET /api/v1/desk/accounts-overview?days=7\|30` | 已登录成员 | 返回顶部 10 项总览 `macro`、日期轴 `dates`、超 24h 未同步数 `stale_account_count` 及各账号漏斗指标与日序列 `items` |
-| `GET /api/v1/desk/accounts-overview/{account_id}/notes?days=7\|30` | 已登录成员 | 返回指定小红书账号可见笔记明细与单篇 7/30 日累计观看走势（单日快照标记 `single_snapshot: true`） |
-| `GET /api/v1/desk/dispatch?day=today\|yesterday&include_extra=false\|true` | 已登录成员 | 返回当日/昨日 `hot_pool`（24h 实时红线）、`evergreen_pool`、`ai_status` 及在用发布账号的每日推荐排期 `accounts`（默认 `include_extra=false` 聚焦健康与保险赛道，隐藏课外 AI 赛道） |
-| `PUT /api/v1/desk/dispatch/topics/{topic_id}/pool` | `editor` / `admin` | 请求体 `{"pool": "hot"\|"evergreen"\|"dismissed", "day": "today"\|"yesterday"}`，按日调整话题池分类并自动重排未锁定 `ai` 槽位 |
-| `POST /api/v1/desk/dispatch/refresh` | `editor` / `admin` | 请求体 `{"day": "today"\|"yesterday", "use_grok": true}`，保留 `confirmed/drafted` 与已移出槽位，刷新未锁定 `ai` 推荐（未配置 `XAI_API_KEY` 自动降级本地规则） |
+| `POST /api/v1/desk/members`、`POST /api/v1/desk/members/batch` | 超级管理员 | 为普通账号（`agent`）或管理员账号（`admin`）单条或原子批量（≤50）创建初始化账号与初始密码（锁外 `scrypt`、`must_change_password=1`、最低密码长度 8 位） |
+| `PATCH /api/v1/desk/members/{id}`、`POST /api/v1/desk/members/{id}/reset-password` | 超级管理员 | 修改成员角色/超管标识/所属机构（同步级联迁移本人发布账号与图文草稿 `org`）/停用启用状态，或重置初始密码（清理 `user:` 登录限流并即时吊销活跃会话；内置防自锁与保留至少 1 名活跃超管保护） |
+| `GET /api/v1/desk/accounts-overview?days=7\|30` | `admin`（按 `org` 隔离） | 返回顶部 10 项总览 `macro`、日期轴 `dates`、超 24h 未同步数 `stale_account_count` 及各账号漏斗指标与日序列 `items` |
+| `GET /api/v1/desk/accounts-overview/{account_id}/notes?days=7\|30` | `admin`（按 `org` 隔离） | 返回指定小红书账号可见笔记明细与单篇 7/30 日累计观看走势（单日快照标记 `single_snapshot: true`） |
+| `GET /api/v1/desk/dispatch?day=today\|yesterday&include_extra=false\|true` | `admin`（按 `org` 隔离） | 返回当日/昨日 `hot_pool`（24h 实时红线）、`evergreen_pool`、`ai_status` 及在用发布账号的每日推荐排期 `accounts`（默认 `include_extra=false` 聚焦健康与保险赛道，隐藏课外 AI 赛道） |
+| `PUT /api/v1/desk/dispatch/topics/{topic_id}/pool` | 总部 `admin` / 超级管理员 | 请求体 `{"pool": "hot"\|"evergreen"\|"dismissed", "day": "today"\|"yesterday"}`，按日调整全局话题池分类并自动重排未锁定 `ai` 槽位 |
+| `POST /api/v1/desk/dispatch/refresh` | 总部 `admin` / 超级管理员 | 请求体 `{"day": "today"\|"yesterday", "use_grok": true}`，保留 `confirmed/drafted` 与已移出槽位，刷新未锁定 `ai` 推荐（未配置 `XAI_API_KEY` 自动降级本地规则） |
 | `POST /api/v1/desk/dispatch/items` | 账号持有人或 `editor`/`admin` | 手动从热点/常青池为指定账号补入选题（若锁满 3 条返回 `409`，若有未锁定 `ai` 占第 3 槽自动腾退） |
 | `PUT /api/v1/desk/dispatch/items/{item_id}` | 账号持有人或 `editor`/`admin` | 切换备选切入角 `selected_idx`、补充自定义切口 `custom_angle`（上限 12 个）或更新 `state: "confirmed"`（`drafted` 状态锁定返回 `409`） |
 | `DELETE /api/v1/desk/dispatch/items/{item_id}` | 账号持有人或 `editor`/`admin` | 软移出排期项（置 `state='removed'` 并停用未建稿认领，后续 `GET` 不会自动复活，空出手动补题槽位） |
@@ -106,9 +108,10 @@
 在仓库根目录执行（需安装 `fastapi`、`pydantic`、`uvicorn`、`pytest`、`httpx` 与 `node`）：
 
 ```bash
-PYTHONPATH=. pytest tests/test_hotspot_cloud.py tests/test_hotspot_desk.py tests/test_hotspot_note_ingest.py tests/test_hotspot_douyin_ingest.py tests/test_trend_monitor.py tests/test_hotspot_overview_boards.py tests/test_hotspot_enterprise_hub.py tests/test_hotspot_agent_studio.py -q
+PYTHONPATH=. pytest tests/test_hotspot_cloud.py tests/test_hotspot_desk.py tests/test_hotspot_note_ingest.py tests/test_hotspot_douyin_ingest.py tests/test_trend_monitor.py tests/test_hotspot_overview_boards.py tests/test_hotspot_enterprise_hub.py tests/test_hotspot_agent_studio.py tests/test_hotspot_rbac_and_members.py -q
 node --check easel/trends/cloud_static/dashboard.js
 node --check easel/trends/cloud_static/publishing-accounts.js
+node --check easel/trends/cloud_static/member-admin.js
 node --check easel/trends/cloud_static/overview-boards.js
 node --check easel/trends/cloud_static/enterprise-hub.js
 node --check easel/trends/cloud_static/agent-studio.js

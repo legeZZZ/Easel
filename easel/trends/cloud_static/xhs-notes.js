@@ -10,7 +10,7 @@ const xhsNotes = (() => {
     likes: '点赞', comments: '评论', favorites: '收藏', followers_gained: '涨粉',
     shares: '分享', average_view_seconds: '人均观看时长', danmaku: '弹幕'};
   const accountMetrics = Object.keys(metrics).filter(key => !['cover_click_rate', 'average_view_seconds'].includes(key));
-  const platforms = {douyin: '抖音', xiaohongshu: '小红书', wechat_channels: '微信视频号'};
+  const platforms = {douyin: '抖音', xiaohongshu: '小红书', wechat_channels: '微信视频号', kuaishou: '快手'};
   const types = {image_text: '图文', video_monologue: '视频-口播', video_interview: '视频-访谈'};
   const promotion = {organic: '自然流量', paid: '有投流', unknown: '投流未记录'};
   const stamp = new Intl.DateTimeFormat('zh-CN', {timeZone: 'Asia/Shanghai', year: 'numeric',

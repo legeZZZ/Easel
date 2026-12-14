@@ -61,7 +61,7 @@ class XhsNotesTest(unittest.TestCase):
                   TestClient(app, base_url="https://testserver") as extension):
                 invite = desk.invite("admin", "测试运营", "admin")
                 actor = owner.post(f"{base}/activate", json={"code": invite["code"], "password": password}).json()
-                invite = desk.invite("member", "测试成员", "agent", actor)
+                invite = desk.invite("member", "测试成员", "admin", actor)
                 member.post(f"{base}/activate", json={"code": invite["code"], "password": password}).raise_for_status()
                 account = owner.post(f"{base}/publishing-accounts", json={
                     "name": "测试账号", "positioning": "内容测试", "platform": "xiaohongshu",

@@ -1,7 +1,7 @@
 'use strict';
 
 const editorialDesk = (() => {
-  const roles = {agent: '代理人', editor: '运营', admin: '管理员'};
+  const roles = {agent: '普通账号', editor: '管理员', admin: '管理员'};
   const formats = {monologue: '口播稿', series: '系列视频素材'};
   const contentTypes = {image_text: '图文', video_monologue: '视频-口播', video_interview: '视频-访谈'};
   const accountPlatforms = {douyin: '抖音', xiaohongshu: '小红书', wechat_channels: '微信视频号', kuaishou: '快手'};
@@ -598,6 +598,19 @@ const editorialDesk = (() => {
     }
     $('change-password').hidden = true;
     $('activation-toggle').hidden = false;
+    const isAgent = typeof isRestrictedAgent === 'function'
+      ? isRestrictedAgent(actor)
+      : (actor.role === 'agent' && !actor.can_manage_members);
+    if (isAgent) {
+      const h = location.hash;
+      const ok = !h || h === '#' || h === '#agent-studio' || h === '#publishing-accounts' ||
+        /^#publishing-account\/[1-9]\d{0,18}$/.test(h);
+      if (!ok) {
+        history.replaceState(null, '', `${location.pathname}${location.search}#agent-studio`);
+      }
+      unlock(true);
+      return;
+    }
     unlock(true);
     await Promise.all([loadDashboard(), load(), matrixDesk.refresh()]);
   }

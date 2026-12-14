@@ -5,21 +5,21 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light">
   <title>AIMCN 运营工作台 · 热点雷达与矩阵看板</title>
-  <link rel="stylesheet" href="/static/dashboard.css?v=domain-1">
+  <link rel="stylesheet" href="/static/dashboard.css?v=rbac-1">
   <link rel="stylesheet" href="/static/lingxi-report.css?v=1">
   <link rel="stylesheet" href="/static/overview-boards.css?v=overview-boards-4">
   <link rel="stylesheet" href="/static/enterprise-hub.css?v=enterprise-hub-2">
   <link rel="stylesheet" href="/static/agent-studio.css?v=agent-studio-4">
-  <script defer src="/static/dashboard.js?v=agent-studio-3"></script>
-  <script defer src="/static/matrix.js?v=publishing-accounts-1"></script>
-  <script defer src="/static/xhs-notes.js?v=account-detail-2"></script>
+  <script defer src="/static/dashboard.js?v=rbac-1"></script>
+  <script defer src="/static/matrix.js?v=rbac-1"></script>
+  <script defer src="/static/xhs-notes.js?v=rbac-1"></script>
   <script defer src="/static/lingxi-report.js?v=1"></script>
   <script defer src="/static/overview-boards.js?v=overview-boards-4"></script>
   <script defer src="/static/enterprise-hub.js?v=enterprise-hub-2"></script>
   <script defer src="/static/agent-studio.js?v=agent-studio-4"></script>
-  <script defer src="/static/publishing-accounts.js?v=agent-studio-3"></script>
-  <script defer src="/static/member-admin.js?v=enterprise-hub-2"></script>
-  <script defer src="/static/desk.js?v=enterprise-hub-2"></script>
+  <script defer src="/static/publishing-accounts.js?v=rbac-1"></script>
+  <script defer src="/static/member-admin.js?v=rbac-2"></script>
+  <script defer src="/static/desk.js?v=rbac-1"></script>
 </head>
 <body>
   <header class="masthead">
@@ -41,16 +41,16 @@
       <form id="activate" hidden>
         <label for="activation-code">一次性邀请</label>
         <input id="activation-code" name="code" type="password" required autocomplete="off">
-        <label for="new-password">设置密码（至少 12 个字符）</label>
-        <input id="new-password" name="password" type="password" required minlength="12" maxlength="256" autocomplete="new-password">
+        <label for="new-password">设置密码（至少 8 个字符）</label>
+        <input id="new-password" name="password" type="password" required minlength="8" maxlength="256" autocomplete="new-password">
         <button type="submit" class="primary">激活并登录</button>
       </form>
       <form id="change-password" hidden>
         <p>你已用初始密码登录。请设置之后使用的个人密码。</p>
-        <label for="personal-password">新密码（至少 12 个字符）</label>
-        <input id="personal-password" name="new_password" type="password" required minlength="12" maxlength="256" autocomplete="new-password">
+        <label for="personal-password">新密码（至少 8 个字符）</label>
+        <input id="personal-password" name="new_password" type="password" required minlength="8" maxlength="256" autocomplete="new-password">
         <label for="password-confirmation">确认新密码</label>
-        <input id="password-confirmation" name="confirmation" type="password" required minlength="12" maxlength="256" autocomplete="new-password">
+        <input id="password-confirmation" name="confirmation" type="password" required minlength="8" maxlength="256" autocomplete="new-password">
         <button type="submit" class="primary">更新密码并进入工作台</button>
       </form>
       <button type="button" id="activation-toggle" class="quiet">使用邀请激活</button>
@@ -69,13 +69,6 @@
         <a href="#creator-desk" id="desk-link" hidden>创作与复盘</a>
         <a href="#publishing-accounts" id="publishing-link" hidden>账号管理</a>
         <a href="#member-admin" id="member-admin-link" hidden>成员管理</a>
-        <details id="agent-more-tools" hidden>
-          <summary>更多灵感工具</summary>
-          <div class="radar-subnav">
-            <a href="#spark-studio">火种工坊</a>
-            <a href="#hotspot-workspace">热点走势</a>
-          </div>
-        </details>
         <details id="lingxi-menu">
           <summary>灵犀报告</summary>
           <div class="radar-subnav">
@@ -220,11 +213,32 @@
           </div>
         </div>
         <section class="surface account-data-section" aria-labelledby="member-invite-title">
-          <h2 id="member-invite-title">开通工作台账号</h2>
-          <form id="invite-form" class="desk-fields member-invite">
-            <label>登录账号<input name="username" required autocomplete="off" minlength="2" maxlength="40" pattern="[a-z0-9][a-z0-9_.\-]{1,39}" placeholder="小写字母、数字或短横线"></label>
-            <label>显示名称<input name="display_name" required maxlength="48"></label>
-            <label>角色<select name="role"><option value="agent">代理人</option><option value="editor">运营</option><option value="admin">管理员</option></select></label>
+          <div class="account-section-head">
+            <div>
+              <h2 id="member-invite-title">开通工作台账号</h2>
+              <p class="publishing-hint">普通账号仅开放「我的账号」与「图文创作」（只看本人账号）；管理员账号拥有全部业务模块（分省机构管理员自动按本省隔离）。</p>
+            </div>
+            <div id="member-create-modes" class="segments" role="group" aria-label="账号开通方式">
+              <button type="button" data-mode="direct" aria-pressed="true">直接创建初始化账号</button>
+              <button type="button" data-mode="batch" aria-pressed="false">批量创建初始化账号</button>
+              <button type="button" data-mode="invite" aria-pressed="false">生成一次性邀请链接</button>
+            </div>
+          </div>
+
+          <form id="member-direct-form" class="desk-fields member-invite">
+            <label>显示名称<input name="display_name" required maxlength="48" placeholder="如：王丽 / 广东代理人01"></label>
+            <label>登录账号
+              <span class="member-inline-input">
+                <input name="username" autocomplete="off" maxlength="40" pattern="[a-z0-9][a-z0-9_.\-]{1,39}" placeholder="留空自动生成，或填小写字母/数字">
+                <button type="button" id="member-gen-username" class="quiet">随机生成</button>
+              </span>
+            </label>
+            <label>账号角色
+              <select name="role">
+                <option value="agent">普通账号（仅我的账号 + 图文创作）</option>
+                <option value="admin">管理员账号（拥有全部业务模块）</option>
+              </select>
+            </label>
             <label>所属机构<select name="org">
               <option value="总部">总部</option>
               <option value="北京">北京</option><option value="上海">上海</option><option value="天津">天津</option><option value="重庆">重庆</option>
@@ -234,14 +248,99 @@
               <option value="辽宁">辽宁</option><option value="山西">山西</option><option value="内蒙古">内蒙古</option><option value="云南">云南</option>
               <option value="贵州">贵州</option><option value="广西">广西</option><option value="海南">海南</option><option value="西藏">西藏</option>
             </select></label>
-            <button type="submit" class="primary">生成一次性邀请</button>
+            <label>初始密码（首次登录强制改新密码）
+              <span class="member-inline-input">
+                <input name="initial_password" autocomplete="off" minlength="8" maxlength="256" placeholder="至少 8 位，留空自动生成">
+                <button type="button" id="member-gen-password" class="quiet">换个密码</button>
+              </span>
+            </label>
+            <button type="submit" class="primary">立即创建初始化账号</button>
           </form>
+
+          <form id="member-batch-form" class="desk-stack member-invite" hidden>
+            <div class="desk-fields">
+              <label>批量开通角色
+                <select name="role">
+                  <option value="agent">普通账号（仅我的账号 + 图文创作）</option>
+                  <option value="admin">管理员账号（拥有全部业务模块）</option>
+                </select>
+              </label>
+              <label>所属机构<select name="org">
+                <option value="总部">总部</option>
+                <option value="北京">北京</option><option value="上海">上海</option><option value="天津">天津</option><option value="重庆">重庆</option>
+                <option value="广东">广东</option><option value="浙江">浙江</option><option value="江苏">江苏</option><option value="四川">四川</option>
+                <option value="湖北">湖北</option><option value="陕西">陕西</option><option value="河南">河南</option><option value="湖南">湖南</option>
+                <option value="山东">山东</option><option value="安徽">安徽</option><option value="福建">福建</option><option value="江西">江西</option>
+                <option value="辽宁">辽宁</option><option value="山西">山西</option><option value="内蒙古">内蒙古</option><option value="云南">云南</option>
+                <option value="贵州">贵州</option><option value="广西">广西</option><option value="海南">海南</option><option value="西藏">西藏</option>
+              </select></label>
+            </div>
+            <label>成员名单（每行 1 人，最多 50 人；填「姓名」或「姓名,登录账号」，不填登录账号自动生成唯一账号与初始密码）
+              <textarea name="lines" rows="5" required maxlength="6000" placeholder="张三&#10;李四,lisi01&#10;王五,wangwu02"></textarea>
+            </label>
+            <div class="desk-actions">
+              <button type="submit" class="primary">批量创建并生成初始密码</button>
+            </div>
+          </form>
+
+          <form id="invite-form" class="desk-fields member-invite" hidden>
+            <label>登录账号<input name="username" required autocomplete="off" minlength="2" maxlength="40" pattern="[a-z0-9][a-z0-9_.\-]{1,39}" placeholder="小写字母、数字或短横线"></label>
+            <label>显示名称<input name="display_name" required maxlength="48"></label>
+            <label>账号角色<select name="role"><option value="agent">普通账号</option><option value="admin">管理员账号</option></select></label>
+            <label>所属机构<select name="org">
+              <option value="总部">总部</option>
+              <option value="北京">北京</option><option value="上海">上海</option><option value="天津">天津</option><option value="重庆">重庆</option>
+              <option value="广东">广东</option><option value="浙江">浙江</option><option value="江苏">江苏</option><option value="四川">四川</option>
+              <option value="湖北">湖北</option><option value="陕西">陕西</option><option value="河南">河南</option><option value="湖南">湖南</option>
+              <option value="山东">山东</option><option value="安徽">安徽</option><option value="福建">福建</option><option value="江西">江西</option>
+              <option value="辽宁">辽宁</option><option value="山西">山西</option><option value="内蒙古">内蒙古</option><option value="云南">云南</option>
+              <option value="贵州">贵州</option><option value="广西">广西</option><option value="海南">海南</option><option value="西藏">西藏</option>
+            </select></label>
+            <button type="submit" class="primary">生成一次性邀请链接</button>
+          </form>
+
           <p id="member-invite-status" role="status"></p>
+          <div id="member-provision-result" class="member-provision-box" hidden>
+            <label for="member-provision-card">已生成账号与初始密码（请复制私发对应成员，关闭页面后不再展示明文初始密码）</label>
+            <textarea id="member-provision-card" rows="6" readonly></textarea>
+            <div class="desk-actions">
+              <button type="button" id="member-provision-copy" class="primary">复制开通信息（发微信）</button>
+              <button type="button" id="member-provision-csv" class="quiet" hidden>下载开通清单 (.csv)</button>
+            </div>
+          </div>
           <div id="invite-result" class="member-invite-result" hidden>
             <label>邀请链接<input id="member-invite-url" readonly></label>
             <button type="button" id="member-invite-copy" class="quiet">复制链接</button>
           </div>
         </section>
+        <dialog id="member-edit-dialog" class="surface" aria-labelledby="member-edit-title">
+          <form id="member-edit-form" class="desk-stack">
+            <h2 id="member-edit-title">修改成员权限与所属机构</h2>
+            <p id="member-edit-subtitle" class="publishing-hint"></p>
+            <label>显示名称<input name="display_name" required maxlength="48"></label>
+            <label>账号角色
+              <select name="role">
+                <option value="agent">普通账号（仅我的账号 + 图文创作）</option>
+                <option value="admin">管理员账号（拥有全部业务模块）</option>
+              </select>
+            </label>
+            <label>所属机构<select name="org">
+              <option value="总部">总部</option>
+              <option value="北京">北京</option><option value="上海">上海</option><option value="天津">天津</option><option value="重庆">重庆</option>
+              <option value="广东">广东</option><option value="浙江">浙江</option><option value="江苏">江苏</option><option value="四川">四川</option>
+              <option value="湖北">湖北</option><option value="陕西">陕西</option><option value="河南">河南</option><option value="湖南">湖南</option>
+              <option value="山东">山东</option><option value="安徽">安徽</option><option value="福建">福建</option><option value="江西">江西</option>
+              <option value="辽宁">辽宁</option><option value="山西">山西</option><option value="内蒙古">内蒙古</option><option value="云南">云南</option>
+              <option value="贵州">贵州</option><option value="广西">广西</option><option value="海南">海南</option><option value="西藏">西藏</option>
+            </select></label>
+            <label class="publishing-check"><input type="checkbox" name="is_super_admin"> 设为超级管理员（可开号、重置密码与调整成员角色）</label>
+            <p id="member-edit-status" role="status"></p>
+            <div class="desk-actions">
+              <button type="submit" class="primary">保存修改</button>
+              <button type="button" id="member-edit-cancel" class="quiet">取消</button>
+            </div>
+          </form>
+        </dialog>
         <section class="surface account-data-section" aria-labelledby="login-report-title">
           <div class="account-section-head">
             <h2 id="login-report-title">登录使用报表</h2>
@@ -335,7 +434,7 @@
       <section id="publishing-detail" hidden aria-labelledby="publishing-detail-title">
         <div class="page-head">
           <div>
-            <a class="publishing-back" href="#publishing-accounts">← 返回账号管理</a>
+            <a class="publishing-back" id="publishing-detail-back-link" href="#publishing-accounts">← 返回账号管理</a>
             <h1 id="publishing-detail-title" tabindex="-1">账号详情</h1>
             <p id="publishing-detail-meta"></p>
           </div>

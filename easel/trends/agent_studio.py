@@ -2090,6 +2090,8 @@ def agent_studio_router(desk: EditorialDesk, current_account) -> APIRouter:
         org: str | None = None,
         actor: dict = Depends(current_account),
     ):
+        if scope == "org" and actor["role"] not in ("editor", "admin"):
+            raise DeskError("普通账号仅可查看本人创作空间", 403)
         with desk.archive.connect() as db:
             if scope == "org" and actor["role"] in ("editor", "admin"):
                 target_org = effective_org_scope(actor, org)

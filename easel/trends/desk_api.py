@@ -26,7 +26,7 @@ from .llm_client import llm_enabled_for_desk
 from .matrix import AccountMatrix, matrix_router
 from .matrix_dashboard import matrix_dashboard_router
 from .note_ingest import note_router
-from .orgs import validate_org
+from .orgs import is_hq_actor, validate_org
 from .platform_insights import platform_insights_router
 from .publishing_accounts import publishing_accounts_router
 from .spark_studio import spark_studio_router
@@ -54,14 +54,14 @@ class Login(BaseModel):
 class Activation(BaseModel):
     model_config = ConfigDict(extra="forbid")
     code: str = Field(min_length=40, max_length=80)
-    password: str = Field(min_length=12, max_length=256)
+    password: str = Field(min_length=8, max_length=256)
 
 
 class PasswordChange(BaseModel):
     model_config = ConfigDict(extra="forbid")
     old_password: str | None = Field(default=None, min_length=1, max_length=256)
-    new_password: str = Field(min_length=12, max_length=256)
-    confirmation: str | None = Field(default=None, min_length=12, max_length=256)
+    new_password: str = Field(min_length=8, max_length=256)
+    confirmation: str | None = Field(default=None, min_length=8, max_length=256)
 
 
 class Invitation(Input):
@@ -69,6 +69,34 @@ class Invitation(Input):
     display_name: str = Field(min_length=1, max_length=48)
     role: Role = "agent"
     org: str = Field(default="总部", max_length=24)
+
+
+class MemberProvisionItem(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    username: str = Field(default="", max_length=40)
+    display_name: str = Field(min_length=1, max_length=48)
+    role: Role = "agent"
+    org: str = Field(default="总部", max_length=24)
+    initial_password: str | None = Field(default=None, min_length=8, max_length=256)
+
+
+class MemberBatchProvision(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    items: list[MemberProvisionItem] = Field(min_length=1, max_length=50)
+
+
+class MemberUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    display_name: str | None = Field(default=None, min_length=1, max_length=48)
+    role: Role | None = None
+    is_super_admin: bool | None = None
+    org: str | None = Field(default=None, max_length=24)
+    disabled: bool | None = None
+
+
+class MemberPasswordReset(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    initial_password: str | None = Field(default=None, min_length=8, max_length=256)
 
 
 class OptionSource(Input):
@@ -134,6 +162,10 @@ def desk_router(desk: EditorialDesk, read_machine, team_owner_username: str = ""
     matrix = AccountMatrix(desk)
     draft_locks = [Lock() for _ in range(16)]
 
+    owner_usernames = frozenset(
+        u.strip().lower() for u in (team_owner_username or "").split(",") if u.strip()
+    )
+
     def signed_in(request: Request) -> dict:
         actor = desk.account(request.cookies.get(SESSION_COOKIE))
         if not actor:
@@ -145,22 +177,37 @@ def desk_router(desk: EditorialDesk, read_machine, team_owner_username: str = ""
             raise HTTPException(403, "请先修改初始密码")
         return actor
 
-    def editor(actor: dict = Depends(account)) -> dict:
-        if actor["role"] not in ("editor", "admin"):
-            raise HTTPException(403, "需要运营权限")
+    def can_manage_members(actor: dict) -> bool:
+        is_super = bool(actor.get("is_super_admin")) or (actor["username"] in owner_usernames)
+        return is_super and not actor["must_change_password"]
+
+    def admin_actor(actor: dict = Depends(account)) -> dict:
+        if actor["role"] not in ("editor", "admin") and not can_manage_members(actor):
+            raise HTTPException(403, "需要管理员权限")
         return actor
 
-    def can_manage_members(actor: dict) -> bool:
-        return actor["username"] == team_owner_username and not actor["must_change_password"]
+    def hq_admin_actor(actor: dict = Depends(admin_actor)) -> dict:
+        if not is_hq_actor(actor) and not can_manage_members(actor):
+            raise HTTPException(403, "仅总部管理员或超级管理员可执行全局配置操作")
+        return actor
+
+    editor = admin_actor
 
     def team_owner(actor: dict = Depends(account)) -> dict:
         if not can_manage_members(actor):
-            raise HTTPException(403, "仅团队负责人可管理成员和查看登录报表")
+            raise HTTPException(403, "仅超级管理员可管理成员和查看登录报表")
         return actor
 
     def session_account(actor: dict) -> dict:
-        return {**actor, "model_enabled": llm_enabled_for_desk(),
-                "can_manage_members": can_manage_members(actor)}
+        is_super = bool(actor.get("is_super_admin")) or (actor["username"] in owner_usernames)
+        eff_role = "admin" if (is_super or actor["role"] in ("admin", "editor")) else "agent"
+        return {
+            **actor,
+            "role": eff_role,
+            "is_super_admin": is_super,
+            "model_enabled": llm_enabled_for_desk(),
+            "can_manage_members": is_super and not actor["must_change_password"],
+        }
 
     def establish(response: Response, actor: dict, token: str) -> dict:
         response.set_cookie(SESSION_COOKIE, token, httponly=True, secure=True, samesite="strict",
@@ -190,14 +237,14 @@ def desk_router(desk: EditorialDesk, read_machine, team_owner_username: str = ""
         return session_account(actor)
 
     @router.get("/lingxi-report/{page}", response_class=FileResponse)
-    def lingxi_report(page: LingxiPage, actor: dict = Depends(account)):
+    def lingxi_report(page: LingxiPage, actor: dict = Depends(admin_actor)):
         source = LINGXI_REPORT / f"{page}.json"
         if not source.is_file():
             raise HTTPException(404, "本期报告尚未归档")
         return FileResponse(source, media_type="application/json")
 
     @router.get("/lingxi-report/covers/{filename}", response_class=FileResponse)
-    def lingxi_cover(filename: LingxiCover, actor: dict = Depends(account)):
+    def lingxi_cover(filename: LingxiCover, actor: dict = Depends(admin_actor)):
         source = LINGXI_REPORT / "covers" / filename
         if not source.is_file():
             raise HTTPException(404, "原封面尚未归档")
@@ -218,6 +265,32 @@ def desk_router(desk: EditorialDesk, read_machine, team_owner_username: str = ""
             raise DeskError(str(err), 422) from err
         return desk.invite(data.username, data.display_name, data.role, actor, org=target_org)
 
+    @router.post("/members", status_code=201)
+    def create_member(data: MemberProvisionItem, actor: dict = Depends(team_owner)):
+        created = desk.provision_members([data.model_dump()], actor)
+        return created[0]
+
+    @router.post("/members/batch", status_code=201)
+    def create_members_batch(data: MemberBatchProvision, actor: dict = Depends(team_owner)):
+        created = desk.provision_members([item.model_dump() for item in data.items], actor)
+        return {"count": len(created), "items": created}
+
+    @router.patch("/members/{member_id}")
+    def patch_member(member_id: PositiveId, data: MemberUpdate, actor: dict = Depends(team_owner)):
+        changes = data.model_dump(exclude_unset=True)
+        if not changes:
+            raise DeskError("请至少提供一项待修改的成员属性", 422)
+        return desk.update_member(member_id, changes, actor)
+
+    @router.post("/members/{member_id}/reset-password")
+    def reset_member_password(
+        member_id: PositiveId,
+        data: MemberPasswordReset | None = None,
+        actor: dict = Depends(team_owner),
+    ):
+        pw = data.initial_password if data is not None else None
+        return desk.reset_member_password(member_id, pw, actor)
+
     @router.get("/activity", dependencies=[Depends(team_owner)])
     def activity():
         return {"items": desk.account_activity()}
@@ -227,12 +300,12 @@ def desk_router(desk: EditorialDesk, read_machine, team_owner_username: str = ""
         return desk.login_report(int(days))
 
     @router.get("/team")
-    def team(actor: dict = Depends(editor)):
+    def team(actor: dict = Depends(admin_actor)):
         return {"items": desk.team(actor)}
 
     @router.get("/topics/{topic_id}/options")
     def options(topic_id: PositiveId, snapshot_id: PositiveId, track: Track,
-                include_grok: bool = True, actor: dict = Depends(account)):
+                include_grok: bool = True, actor: dict = Depends(admin_actor)):
         result = topic_options(desk.archive, topic_id, snapshot_id, track, include_grok=include_grok)
         marks = desk.marks(actor)
         for option in result["options"]:
@@ -240,7 +313,7 @@ def desk_router(desk: EditorialDesk, read_machine, team_owner_username: str = ""
         return result
 
     @router.get("/marks")
-    def marks(actor: dict = Depends(account)):
+    def marks(actor: dict = Depends(admin_actor)):
         return {"marks": desk.marks(actor)}
 
     def resolve_option(data: OptionSource) -> dict:
@@ -257,15 +330,15 @@ def desk_router(desk: EditorialDesk, read_machine, team_owner_username: str = ""
         return option
 
     @router.put("/choices")
-    def choose(data: Choice, actor: dict = Depends(account)):
+    def choose(data: Choice, actor: dict = Depends(admin_actor)):
         return desk.choose(actor, resolve_option(data), data.selected)
 
     @router.get("/claims")
-    def claims(topic_id: PositiveId, track: Track, actor: dict = Depends(account)):
+    def claims(topic_id: PositiveId, track: Track, actor: dict = Depends(admin_actor)):
         return {"items": desk.claims(actor, topic_id, track)}
 
     @router.put("/claims")
-    def claim(data: ChoiceClaim, actor: dict = Depends(account)):
+    def claim(data: ChoiceClaim, actor: dict = Depends(admin_actor)):
         return desk.claim(actor, resolve_option(data), data.publishing_account_id, data.content_type)
 
     @router.get("/choices")
@@ -274,14 +347,14 @@ def desk_router(desk: EditorialDesk, read_machine, team_owner_username: str = ""
                 direction: Annotated[str | None, Query(max_length=40)] = None,
                 platform: Annotated[str | None, Query(max_length=40)] = None,
                 search: Annotated[str | None, Query(max_length=120)] = None,
-                actor: dict = Depends(account)):
+                actor: dict = Depends(admin_actor)):
         return desk.recent_choices(actor, track=track, before=before, limit=limit, owner=owner,
                                    direction=direction, platform=platform, search=search)
 
     @router.post("/notes/{run_id}/{result_index}", status_code=201)
     def add_angle_note(run_id: Annotated[str, Field(min_length=1, max_length=100)],
                        result_index: Annotated[int, Field(ge=1, le=100)], data: AngleNote,
-                       actor: dict = Depends(account)):
+                       actor: dict = Depends(admin_actor)):
         option = grok_option(desk.archive, run_id, result_index)
         return {"id": desk.add_angle_note(actor, option, data.body, str(data.request_id))}
 
@@ -289,7 +362,7 @@ def desk_router(desk: EditorialDesk, read_machine, team_owner_username: str = ""
     def angle_notes(track: Track | None = None, run_id: Annotated[str | None, Query(max_length=100)] = None,
                     result_index: Annotated[int | None, Query(ge=1, le=100)] = None,
                     before: PositiveId | None = None, limit: Annotated[int, Query(ge=1, le=50)] = 20,
-                    actor: dict = Depends(account)):
+                    actor: dict = Depends(admin_actor)):
         if result_index is not None and run_id is None:
             raise DeskError("查询切入点时需提供推理批次")
         return desk.angle_notes(actor, track=track, run_id=run_id, result_index=result_index, before=before, limit=limit)
@@ -301,7 +374,7 @@ def desk_router(desk: EditorialDesk, read_machine, team_owner_username: str = ""
         return desk.recent_choices(None, track=track, before=before, limit=limit)
 
     @router.post("/choices/{choice_id}/drafts")
-    def draft(choice_id: PositiveId, data: Generation, actor: dict = Depends(account)):
+    def draft(choice_id: PositiveId, data: Generation, actor: dict = Depends(admin_actor)):
         lock = draft_locks[choice_id % len(draft_locks)]
         if not lock.acquire(blocking=False):
             raise DeskError("有草稿正在生成，请稍后再试", 409)
@@ -314,7 +387,7 @@ def desk_router(desk: EditorialDesk, read_machine, team_owner_username: str = ""
                     return {"id": existing["id"]}
                 if not choice["active"]:
                     raise DeskError("请先选取该方向", 409)
-                references = desk.cases(db, choice["track"], choice["direction"])
+                references = desk.cases(db, choice["track"], choice["direction"], org=actor.get("org"))
                 previous = [row["angle"] for row in db.execute("""
                     SELECT angle FROM desk_choices WHERE account_id=? AND track=? AND id<>?
                     ORDER BY selected_at DESC LIMIT 8
@@ -330,12 +403,12 @@ def desk_router(desk: EditorialDesk, read_machine, team_owner_username: str = ""
             lock.release()
 
     @router.put("/drafts/{draft_id}")
-    def edit(draft_id: PositiveId, data: DraftEdit, actor: dict = Depends(account)):
+    def edit(draft_id: PositiveId, data: DraftEdit, actor: dict = Depends(admin_actor)):
         desk.update_draft(actor, draft_id, data.body, data.revision)
         return {"id": draft_id}
 
     @router.post("/drafts/{draft_id}/publications")
-    def publish(draft_id: PositiveId, data: Publication, actor: dict = Depends(account)):
+    def publish(draft_id: PositiveId, data: Publication, actor: dict = Depends(admin_actor)):
         if data.published_at.utcoffset() is None:
             raise DeskError("发布时间需要时区")
         try:
@@ -351,12 +424,12 @@ def desk_router(desk: EditorialDesk, read_machine, team_owner_username: str = ""
         return {"id": desk.publish(actor, draft_id, fields)}
 
     @router.put("/publications/{publication_id}/metrics")
-    def metrics(publication_id: PositiveId, data: Metrics, actor: dict = Depends(account)):
+    def metrics(publication_id: PositiveId, data: Metrics, actor: dict = Depends(admin_actor)):
         desk.record_metrics(actor, [(publication_id, data.model_dump())])
         return {"id": publication_id}
 
-    @router.post("/metrics/import", dependencies=[Depends(editor)])
-    def import_metrics(data: MetricsImport, actor: dict = Depends(account)):
+    @router.post("/metrics/import")
+    def import_metrics(data: MetricsImport, actor: dict = Depends(admin_actor)):
         fields = ("publication_id", "day", "views", "likes", "comments", "saves", "shares")
         reader = csv.DictReader(io.StringIO(data.csv.lstrip("\ufeff")))
         if not reader.fieldnames or len(reader.fieldnames) != len(fields) or set(reader.fieldnames) != set(fields):
@@ -383,21 +456,21 @@ def desk_router(desk: EditorialDesk, read_machine, team_owner_username: str = ""
         return {"count": len(rows)}
 
     @router.put("/publications/{publication_id}/case")
-    def review(publication_id: PositiveId, data: CaseReview, actor: dict = Depends(editor)):
+    def review(publication_id: PositiveId, data: CaseReview, actor: dict = Depends(admin_actor)):
         return {"id": desk.approve_case(actor, publication_id, data.lesson)}
 
     @router.get("/cases")
-    def cases(track: Track, actor: dict = Depends(account)):
+    def cases(track: Track, actor: dict = Depends(admin_actor)):
         with desk.archive.connect() as db:
-            return {"items": desk.cases(db, track, "", limit=30)}
+            return {"items": desk.cases(db, track, "", limit=30, org=actor.get("org"))}
 
-    router.include_router(matrix_router(matrix, account, editor, read_machine))
+    router.include_router(matrix_router(matrix, admin_actor, hq_admin_actor, read_machine))
     router.include_router(publishing_accounts_router(desk, account))
     router.include_router(note_router(desk, account))
-    router.include_router(accounts_overview_router(desk, account))
-    router.include_router(hotspot_dispatch_router(desk, account, editor))
-    router.include_router(matrix_dashboard_router(desk, account))
-    router.include_router(spark_studio_router(desk, account))
-    router.include_router(platform_insights_router(desk, account))
+    router.include_router(accounts_overview_router(desk, admin_actor))
+    router.include_router(hotspot_dispatch_router(desk, admin_actor, hq_admin_actor))
+    router.include_router(matrix_dashboard_router(desk, admin_actor))
+    router.include_router(spark_studio_router(desk, admin_actor))
+    router.include_router(platform_insights_router(desk, admin_actor))
     router.include_router(agent_studio_router(desk, account))
     return router

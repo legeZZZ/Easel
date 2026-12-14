@@ -363,7 +363,9 @@ const matrixDesk = (() => {
       evergreen.append(list);
       rows.push(evergreen);
     }
-    if (state.user.role !== 'agent') rows.push(editPlanning(snapshot, track));
+    const canEditGlobalCatalog = state.user.role !== 'agent' &&
+      ((state.user.org || '总部') === '总部' || Boolean(state.user.is_super_admin));
+    if (canEditGlobalCatalog) rows.push(editPlanning(snapshot, track));
     if (data.planning.contents.length) rows.push(planningTable(data.planning));
     else rows.push(el('p', '当前赛道暂无三维创作路径。'));
     const legacy = el('details', undefined, 'matrix-legacy');
@@ -385,13 +387,13 @@ const matrixDesk = (() => {
       group.append(examples);
       legacy.append(group);
     }
-    if (state.user.role !== 'agent') legacy.append(legacyEditor(snapshot, track));
+    if (canEditGlobalCatalog) legacy.append(legacyEditor(snapshot, track));
     rows.push(legacy);
     $('matrix-content').replaceChildren(...rows);
   }
 
   async function loadCatalog() {
-    if (!state.user || !knowledge.open) return;
+    if (!state.user || state.user.role === 'agent' || !knowledge.open) return;
     const user = state.user;
     const track = state.track;
     const pane = $('matrix-content');
@@ -423,7 +425,7 @@ const matrixDesk = (() => {
   async function loadAssignments(reviewing = false, more = false) {
     const active = context;
     const user = state.user;
-    if (!user || (reviewing ? !review.open : !active)) return;
+    if (!user || user.role === 'agent' || (reviewing ? !review.open : !active)) return;
     const track = reviewing ? state.track : active.track;
     const request = reviewing ? ++reviewRequest : 0;
     const params = new URLSearchParams({track});

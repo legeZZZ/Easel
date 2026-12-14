@@ -185,22 +185,49 @@ const publishingDesk = (() => {
 
   function syncView() {
     const signedIn = state.user && !state.user.must_change_password;
-    const isAgent = Boolean(signedIn && state.user.role === 'agent');
+    const isAgent = Boolean(
+      signedIn && (typeof isRestrictedAgent === 'function'
+        ? isRestrictedAgent(state.user)
+        : (state.user.role === 'agent' && !state.user.can_manage_members))
+    );
+    if (isAgent) {
+      const h = location.hash;
+      const allowed = !h || h === '#' || h === '#agent-studio' || h === '#publishing-accounts' ||
+        /^#publishing-account\/([1-9]\d{0,18})$/.test(h);
+      if (!allowed) {
+        history.replaceState(null, '', `${location.pathname}${location.search}#agent-studio`);
+      }
+      scope = 'mine';
+    }
     const backLink = $('publishing-back-link');
     if (backLink) {
       backLink.href = isAgent ? '#agent-studio' : '#hotspot-workspace';
       backLink.textContent = isAgent ? '← 返回图文创作' : '← 返回热点走势';
     }
+    if ($('publishing-title')) {
+      $('publishing-title').textContent = isAgent ? '我的账号' : '账号管理';
+    }
+    if ($('publishing-detail-back-link')) {
+      $('publishing-detail-back-link').textContent = isAgent ? '← 返回我的账号' : '← 返回账号管理';
+    }
+    scopeControls.hidden = isAgent;
+    if ($('matrix-knowledge')) {
+      $('matrix-knowledge').hidden = isAgent;
+      if (isAgent) $('matrix-knowledge').open = false;
+    }
     if (signedIn && !scopeInitializedForRole) {
       scopeInitializedForRole = true;
       if (isAgent) scope = 'mine';
     }
-    const viewing = Boolean(signedIn && ['#publishing-accounts', '#matrix-knowledge'].includes(location.hash));
+    const canViewAdmin = Boolean(signedIn && !isAgent);
+    const viewing = Boolean(
+      signedIn && (location.hash === '#publishing-accounts' || (canViewAdmin && location.hash === '#matrix-knowledge'))
+    );
     const detail = signedIn && /^#publishing-account\/([1-9]\d{0,18})$/.exec(location.hash);
-    const managingMembers = Boolean(signedIn && state.user.can_manage_members && location.hash === '#member-admin');
-    const viewingReport = lingxiReport.syncView(signedIn);
-    const viewingOverview = overviewBoards.syncView(signedIn);
-    const viewingEnterprise = enterpriseHub.syncView(signedIn);
+    const managingMembers = Boolean(canViewAdmin && state.user.can_manage_members && location.hash === '#member-admin');
+    const viewingReport = lingxiReport.syncView(canViewAdmin);
+    const viewingOverview = overviewBoards.syncView(canViewAdmin);
+    const viewingEnterprise = enterpriseHub.syncView(canViewAdmin);
     const viewingAgentStudio = typeof agentStudio !== 'undefined' ? agentStudio.syncView(signedIn) : false;
     const wasWorkspaceHidden = $('hotspot-workspace').hidden;
     panel.hidden = !viewing;
@@ -311,6 +338,7 @@ const publishingDesk = (() => {
     if (!submit.disabled) form.elements.profile_url.value = previous;
   });
   scopeControls.addEventListener('click', event => {
+    if (typeof isRestrictedAgent === 'function' && isRestrictedAgent(state.user)) return;
     const selected = event.target.closest('button')?.dataset.scope;
     if (!selected || selected === scope) return;
     scope = selected;

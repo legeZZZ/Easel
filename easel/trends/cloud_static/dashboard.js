@@ -139,8 +139,12 @@ async function api(path, method = 'GET', data) {
   return response.json();
 }
 
+function isRestrictedAgent(user = state.user) {
+  return Boolean(user && user.role === 'agent' && !user.is_super_admin && !user.can_manage_members);
+}
+
 function unlock(visible) {
-  const isAgent = Boolean(visible && state.user?.role === 'agent');
+  const isAgent = Boolean(visible && isRestrictedAgent(state.user));
   const showFullNav = Boolean(visible && !isAgent);
   $('access').hidden = visible;
   $('radar-layout').hidden = !visible;
@@ -156,8 +160,8 @@ function unlock(visible) {
   $('hotspot-link').hidden = !showFullNav;
   if ($('lingxi-menu')) $('lingxi-menu').hidden = !showFullNav;
   if ($('agent-more-tools')) {
-    $('agent-more-tools').hidden = !isAgent;
-    if (!isAgent) $('agent-more-tools').open = false;
+    $('agent-more-tools').hidden = true;
+    $('agent-more-tools').open = false;
   }
   $('member-admin-link').hidden = !visible || !state.user.can_manage_members;
   $('publishing-link').hidden = !visible;
@@ -211,7 +215,7 @@ function showError(error) {
 }
 
 async function loadDashboard() {
-  if (!state.user || state.user.must_change_password) return;
+  if (!state.user || state.user.must_change_password || isRestrictedAgent(state.user)) return;
   const revision = ++state.revision;
   $('refresh').disabled = true;
   $('workspace-status').hidden = true;

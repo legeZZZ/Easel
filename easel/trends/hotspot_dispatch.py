@@ -2092,11 +2092,14 @@ def hotspot_dispatch_router(desk: EditorialDesk, account_dep, editor_dep) -> API
             }
             picks_by_acc[aid].append(item)
 
-        can_edit_pool = actor["role"] in ("editor", "admin")
+        can_edit_pool = (actor["role"] in ("editor", "admin")) and (
+            (actor.get("org") or "总部") == "总部" or bool(actor.get("is_super_admin"))
+        )
+        is_admin_role = actor["role"] in ("editor", "admin")
         accounts_out = []
         for acc in visible_accounts:
             aid = int(acc["id"])
-            can_write = can_edit_pool or (acc["owner_id"] == actor["id"])
+            can_write = is_admin_role or (acc["owner_id"] == actor["id"])
             acc_picks = sorted(
                 picks_by_acc.get(aid, []),
                 key=lambda p: (
@@ -2481,7 +2484,7 @@ def hotspot_dispatch_router(desk: EditorialDesk, account_dep, editor_dep) -> API
                 """, (choice_id, draft_id, time.time(), item_id))
                 return {"item_id": item_id, "choice_id": choice_id, "draft_id": draft_id, "track": drow["track"]}
             choice_row = db.execute("SELECT * FROM desk_choices WHERE id = ?", (choice_id,)).fetchone()
-            references = desk.cases(db, choice_row["track"], choice_row["direction"])
+            references = desk.cases(db, choice_row["track"], choice_row["direction"], org=actor.get("org"))
 
         option = json.loads(choice_row["details"])
         draft_body = template_draft(option, body.kind, references)

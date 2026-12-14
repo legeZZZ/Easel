@@ -436,9 +436,18 @@ def spark_studio_router(desk: EditorialDesk, account_dep) -> APIRouter:
                     linked_at = excluded.linked_at
             """, (linked_account_id, linked_work_uid, linked_choice_id, spark_id, actor["id"], time.time()))
 
-    def load_tag_options(db) -> dict[str, list[str]]:
+    def load_tag_options(db, org_scope: str | None = None) -> dict[str, list[str]]:
         opts = {k: list(v) for k, v in DEFAULT_TAG_PRESETS.items()}
-        for r in db.execute("SELECT category, tag FROM desk_spark_custom_tags ORDER BY created_at ASC").fetchall():
+        for r in db.execute(
+            """
+            SELECT t.category, t.tag
+            FROM desk_spark_custom_tags t
+            LEFT JOIN desk_accounts a ON a.id = t.created_by
+            WHERE (? IS NULL OR COALESCE(NULLIF(a.org, ''), '总部') = ?)
+            ORDER BY t.created_at ASC
+            """,
+            (org_scope, org_scope),
+        ).fetchall():
             cat = r["category"]
             if cat in opts and r["tag"] not in opts[cat]:
                 opts[cat].append(r["tag"])
@@ -453,6 +462,7 @@ def spark_studio_router(desk: EditorialDesk, account_dep) -> APIRouter:
         actor: dict = Depends(account_dep),
     ):
         query = q.strip().lower()
+        org_scope = effective_org_scope(actor)
         with desk.archive.connect() as db:
             rows = [dict(r) for r in db.execute("""
                 SELECT s.*, a.display_name AS author_name,
@@ -460,10 +470,12 @@ def spark_studio_router(desk: EditorialDesk, account_dep) -> APIRouter:
                        EXISTS(SELECT 1 FROM desk_spark_votes v2 WHERE v2.spark_id = s.id AND v2.account_id = ?) AS voted
                 FROM desk_sparks s
                 JOIN desk_accounts a ON a.id = s.author_id
+                WHERE (? IS NULL OR COALESCE(NULLIF(s.author_org, ''), '总部') = ?)
                 ORDER BY s.created_at DESC, s.id DESC
                 LIMIT 300
-            """, (actor["id"],)).fetchall()]
+            """, (actor["id"], org_scope, org_scope)).fetchall()]
 
+            visible_spark_ids = {int(r["id"]) for r in rows}
             comments_by_spark: dict[int, list[dict]] = {}
             for cr in db.execute("""
                 SELECT c.*, a.display_name AS author_name
@@ -471,7 +483,10 @@ def spark_studio_router(desk: EditorialDesk, account_dep) -> APIRouter:
                 JOIN desk_accounts a ON a.id = c.author_id
                 ORDER BY c.id ASC
             """).fetchall():
-                comments_by_spark.setdefault(int(cr["spark_id"]), []).append({
+                sid = int(cr["spark_id"])
+                if sid not in visible_spark_ids:
+                    continue
+                comments_by_spark.setdefault(sid, []).append({
                     "id": cr["id"],
                     "author": cr["author_name"],
                     "author_org": cr["author_org"] or "总部",
@@ -486,7 +501,7 @@ def spark_studio_router(desk: EditorialDesk, account_dep) -> APIRouter:
                 for w in vis_works
                 if not w.get("owner_only")
             }
-            tag_options = load_tag_options(db)
+            tag_options = load_tag_options(db, org_scope)
 
         counts = {"all": len(rows), "work": 0, "idea": 0}
         for r in rows:
@@ -841,12 +856,21 @@ def spark_studio_router(desk: EditorialDesk, account_dep) -> APIRouter:
             desk.activity(db, actor["id"], "spark_delete", spark_id)
         return {"deleted": spark_id}
 
+    def _require_visible_spark(db, spark_id: int, actor: dict):
+        spark = db.execute("SELECT * FROM desk_sparks WHERE id = ?", (spark_id,)).fetchone()
+        if not spark:
+            raise DeskError("找不到这条火种记录", 404)
+        actor_org = actor.get("org") or "总部"
+        spark_org = (spark["author_org"] if "author_org" in spark.keys() else None) or "总部"
+        if actor_org != "总部" and spark_org != actor_org and int(spark["author_id"]) != int(actor["id"]):
+            raise DeskError("找不到这条火种记录", 404)
+        return spark
+
     @router.post("/{spark_id}/vote")
     def toggle_vote(spark_id: PositiveID, actor: dict = Depends(account_dep)):
         now = time.time()
         with desk.write() as db:
-            if not db.execute("SELECT 1 FROM desk_sparks WHERE id = ?", (spark_id,)).fetchone():
-                raise DeskError("找不到这条火种记录", 404)
+            _require_visible_spark(db, spark_id, actor)
             exists = db.execute(
                 "SELECT 1 FROM desk_spark_votes WHERE spark_id = ? AND account_id = ?",
                 (spark_id, actor["id"]),
@@ -870,8 +894,7 @@ def spark_studio_router(desk: EditorialDesk, account_dep) -> APIRouter:
     def add_comment(spark_id: PositiveID, body: SparkCommentInput, actor: dict = Depends(account_dep)):
         now = time.time()
         with desk.write() as db:
-            if not db.execute("SELECT 1 FROM desk_sparks WHERE id = ?", (spark_id,)).fetchone():
-                raise DeskError("找不到这条火种记录", 404)
+            _require_visible_spark(db, spark_id, actor)
             cur = db.execute("""
                 INSERT INTO desk_spark_comments(spark_id, author_id, author_org, body, created_at)
                 VALUES (?, ?, ?, ?, ?)
@@ -888,12 +911,13 @@ def spark_studio_router(desk: EditorialDesk, account_dep) -> APIRouter:
 
     @router.post("/tags", status_code=201)
     def add_custom_tag(body: SparkCustomTagInput, actor: dict = Depends(account_dep)):
+        org_scope = effective_org_scope(actor)
         with desk.write() as db:
             db.execute("""
                 INSERT OR IGNORE INTO desk_spark_custom_tags(category, tag, created_by, created_at)
                 VALUES (?, ?, ?, ?)
             """, (body.category, body.tag, actor["id"], time.time()))
-            opts = load_tag_options(db)
+            opts = load_tag_options(db, org_scope)
         return {"category": body.category, "tag": body.tag, "tag_options": opts}
 
     @router.post("/{spark_id}/handoff")
@@ -904,9 +928,7 @@ def spark_studio_router(desk: EditorialDesk, account_dep) -> APIRouter:
     ):
         """High-4 safe handoff into desk_choices + desk_choice_claims + desk_drafts with valid evidence."""
         with desk.write() as db:
-            spark = db.execute("SELECT * FROM desk_sparks WHERE id = ?", (spark_id,)).fetchone()
-            if not spark:
-                raise DeskError("找不到这条火种记录", 404)
+            spark = _require_visible_spark(db, spark_id, actor)
             acc_row = db.execute(
                 "SELECT * FROM desk_publishing_accounts WHERE id = ? AND active = 1",
                 (body.publishing_account_id,),
@@ -990,7 +1012,7 @@ def spark_studio_router(desk: EditorialDesk, account_dep) -> APIRouter:
                     updated_at = excluded.updated_at
             """, (choice_id, acc["id"], body.content_type, now, now))
 
-            references = desk.cases(db, acc_track, direction)
+            references = desk.cases(db, acc_track, direction, org=actor.get("org"))
 
         draft_body = template_draft(option, body.kind, references)
 

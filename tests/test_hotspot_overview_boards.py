@@ -120,7 +120,7 @@ class OverviewBoardsIntegrationTests(unittest.TestCase):
 
                 root_inv = desk.invite("admin", "运营主管", "admin")
                 admin_actor = admin.post(f"{base}/activate", json={"code": root_inv["code"], "password": pw}).json()
-                ag_inv = desk.invite("agent1", "创作者甲", "agent", admin_actor)
+                ag_inv = desk.invite("agent1", "创作者甲", "admin", admin_actor)
                 agent.post(f"{base}/activate", json={"code": ag_inv["code"], "password": pw}).raise_for_status()
 
                 acc_synced = agent.post(f"{base}/publishing-accounts", json={
@@ -247,8 +247,8 @@ class OverviewBoardsIntegrationTests(unittest.TestCase):
                   TestClient(app, base_url="https://testserver") as agent_b):
                 root_inv = desk.invite("admin", "总编", "admin")
                 admin_actor = admin.post(f"{base}/activate", json={"code": root_inv["code"], "password": pw}).json()
-                inv_a = desk.invite("agenta", "成员A", "agent", admin_actor)
-                inv_b = desk.invite("agentb", "成员B", "agent", admin_actor)
+                inv_a = desk.invite("agenta", "成员A", "admin", admin_actor, org="上海")
+                inv_b = desk.invite("agentb", "成员B", "admin", admin_actor, org="广东")
                 agent_a.post(f"{base}/activate", json={"code": inv_a["code"], "password": pw}).raise_for_status()
                 agent_b.post(f"{base}/activate", json={"code": inv_b["code"], "password": pw}).raise_for_status()
 
@@ -387,7 +387,7 @@ class OverviewBoardsIntegrationTests(unittest.TestCase):
                   TestClient(app, base_url="https://testserver") as agent):
                 root_inv = desk.invite("admin", "总编", "admin")
                 admin_actor = admin.post(f"{base}/activate", json={"code": root_inv["code"], "password": pw}).json()
-                inv = desk.invite("agent1", "成员1", "agent", admin_actor)
+                inv = desk.invite("agent1", "成员1", "admin", admin_actor)
                 agent.post(f"{base}/activate", json={"code": inv["code"], "password": pw}).raise_for_status()
 
                 # Pure owner_only batch on SOURCE_B must keep has_data=False and last_sync_at=None for non-owners

@@ -268,10 +268,10 @@ class EnterpriseHubIntegrationTests(unittest.TestCase):
                 hq_inv = desk.invite("hq_admin", "总部总控", "admin", org="总部")
                 hq_actor = hq_client.post(f"{base}/activate", json={"code": hq_inv["code"], "password": pw}).raise_for_status().json()
 
-                sh_inv = desk.invite("sh_agent", "上海主理人", "agent", hq_actor, org="上海")
+                sh_inv = desk.invite("sh_agent", "上海主理人", "admin", hq_actor, org="上海")
                 sh_client.post(f"{base}/activate", json={"code": sh_inv["code"], "password": pw}).raise_for_status()
 
-                bj_inv = desk.invite("bj_editor", "北京运营", "editor", hq_actor, org="北京")
+                bj_inv = desk.invite("bj_editor", "北京运营", "admin", hq_actor, org="北京")
                 bj_client.post(f"{base}/activate", json={"code": bj_inv["code"], "password": pw}).raise_for_status()
 
                 # 3. Register 4-platform accounts across orgs (including formula-injection name check)

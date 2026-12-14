@@ -287,15 +287,18 @@ class AccountMatrix:
     def assignments(self, actor: dict, track: Track, run_id: str | None, result_index: int | None,
                     before: int | None, limit: int) -> dict:
         owner = actor["id"] if actor["role"] == "agent" else None
+        actor_org = actor.get("org") or "总部"
+        org_filter = None if actor_org == "总部" else actor_org
         with self.desk.archive.connect() as db:
             rows = db.execute("""
                 SELECT m.id,m.run_id,m.result_index,m.topic_id,m.topic_title,m.angle,m.destination,
                        m.registered_at,a.display_name AS registered_by
                 FROM desk_matrix_assignments m JOIN desk_accounts a ON a.id=m.author_id
                 WHERE m.track=:track AND (:owner IS NULL OR m.author_id=:owner)
+                    AND (:org IS NULL OR COALESCE(NULLIF(a.org,''),'总部')=:org)
                     AND (:run IS NULL OR m.run_id=:run) AND (:idx IS NULL OR m.result_index=:idx)
                     AND (:before IS NULL OR m.id<:before) ORDER BY m.id DESC LIMIT :limit
-            """, {"track": track, "owner": owner, "run": run_id, "idx": result_index,
+            """, {"track": track, "owner": owner, "org": org_filter, "run": run_id, "idx": result_index,
                   "before": before, "limit": limit + 1}).fetchall()
         items = [{**dict(row), "destination": json.loads(row["destination"]),
                   "registered_at": iso(row["registered_at"])} for row in rows[:limit]]

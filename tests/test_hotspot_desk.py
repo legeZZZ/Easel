@@ -86,7 +86,7 @@ class EditorialDeskTests(unittest.TestCase):
                   TestClient(app, base_url="https://testserver") as agent):
                 admin.post(f"{endpoint}/activate", json={"code": root["code"], "password": password}).raise_for_status()
                 invitation = admin.post(f"{endpoint}/invitations", json={
-                    "username": "creator", "display_name": "创作者",
+                    "username": "creator", "display_name": "创作者", "role": "admin",
                 }).raise_for_status().json()
                 agent.post(f"{endpoint}/activate", json={
                     "code": invitation["code"], "password": password,
@@ -163,7 +163,10 @@ class EditorialDeskTests(unittest.TestCase):
                 self.assertEqual(admin.get(endpoint, headers=token_headers).status_code, 401)
                 admin.post(f"{base}/activate", json={"code": invitation["code"], "password": password}).raise_for_status()
                 for client, username, name in ((first, "agent-a", "甲"), (second, "agent-b", "乙")):
-                    invite = admin.post(f"{base}/invitations", json={"username": username, "display_name": name}).json()
+                    invite = admin.post(
+                        f"{base}/invitations",
+                        json={"username": username, "display_name": name, "role": "admin"},
+                    ).json()
                     client.post(f"{base}/activate", json={"code": invite["code"], "password": password}).raise_for_status()
                 entry = {"name": "生活示范", "platform": "xiaohongshu", "positioning": "实拍家庭生活"}
                 self.assertEqual(first.post(endpoint, json=entry).status_code, 422)
@@ -244,7 +247,7 @@ class EditorialDeskTests(unittest.TestCase):
                 login = {"username": "agent-random", "password": initial}
                 self.assertTrue(first.post(f"{endpoint}/login", json=login).json()["must_change_password"])
                 self.assertEqual(first.get("/api/v1/hotspots").status_code, 401)
-                self.assertEqual(first.get(f"{endpoint}/choices").status_code, 403)
+                self.assertEqual(first.get(f"{endpoint}/publishing-accounts").status_code, 403)
                 second_login = second.post(f"{endpoint}/login", json=login)
                 self.assertTrue(second_login.json()["must_change_password"])
                 self.assertIn("Max-Age=900", second_login.headers["set-cookie"])
@@ -256,7 +259,8 @@ class EditorialDeskTests(unittest.TestCase):
                 self.assertIn("初始密码", same.json()["detail"])
                 self.assertEqual(second.post(f"{endpoint}/password", json={**change, "confirmation": initial}).status_code, 400)
                 self.assertFalse(second.post(f"{endpoint}/password", json=change).json()["must_change_password"])
-                self.assertEqual(second.get(f"{endpoint}/choices").status_code, 200)
+                self.assertEqual(second.get(f"{endpoint}/publishing-accounts").status_code, 200)
+                self.assertEqual(second.get(f"{endpoint}/choices").status_code, 403)
                 self.assertEqual(first.post(f"{endpoint}/login", json=login).status_code, 401)
                 self.assertEqual(first.post(f"{endpoint}/login", json={**login, "password": personal}).status_code, 200)
                 self.assertEqual(first.post(f"{endpoint}/password", json={**change, "new_password": initial, "confirmation": initial}).status_code, 400)
@@ -295,7 +299,8 @@ class EditorialDeskTests(unittest.TestCase):
             root = desk.invite("admin", "管理员", "admin")
             with (TestClient(app, base_url="https://testserver") as admin,
                   TestClient(app, base_url="https://testserver") as first,
-                  TestClient(app, base_url="https://testserver") as second):
+                  TestClient(app, base_url="https://testserver") as second,
+                  TestClient(app, base_url="https://testserver") as plain_agent):
                 self.assertEqual(first.get(f"{endpoint}/choices").status_code, 401)
                 activation = admin.post(f"{endpoint}/activate", json={"code": root["code"], "password": password})
                 self.assertEqual(activation.status_code, 200)
@@ -305,9 +310,20 @@ class EditorialDeskTests(unittest.TestCase):
                 self.assertEqual(admin.post(f"{endpoint}/invitations",
                                             headers={"Origin": "https://outside.example"},
                                             json={"username": "blocked", "display_name": "拦截"}).status_code, 403)
-                for client, username, label in ((first, "agent-a", "甲"), (second, "agent-b", "乙")):
-                    row = admin.post(f"{endpoint}/invitations", json={"username": username, "display_name": label}).json()
+                for client, username, label, org_name in (
+                    (first, "agent-a", "甲", "上海"),
+                    (second, "agent-b", "乙", "广东"),
+                ):
+                    row = admin.post(
+                        f"{endpoint}/invitations",
+                        json={"username": username, "display_name": label, "role": "admin", "org": org_name},
+                    ).json()
                     self.assertEqual(client.post(f"{endpoint}/activate", json={"code": row["code"], "password": password}).status_code, 200)
+                plain_inv = admin.post(
+                    f"{endpoint}/invitations",
+                    json={"username": "plain-agent", "display_name": "普通代理人", "role": "agent"},
+                ).json()
+                self.assertEqual(plain_agent.post(f"{endpoint}/activate", json={"code": plain_inv["code"], "password": password}).status_code, 200)
                 self.assertEqual(first.post(f"{endpoint}/invitations",
                                             json={"username": "agent-c", "display_name": "丙"}).status_code, 403)
                 note_path = f"{endpoint}/notes/review-round/1"
@@ -361,10 +377,10 @@ class EditorialDeskTests(unittest.TestCase):
                     f"publication_id,day,views,likes,comments,saves,shares\n{pub_id},3,900,20,,,2"}).status_code, 200)
                 case = f"{endpoint}/publications/{pub_id}/case"
                 lesson = {"lesson": "用独立问题做开头，列出可以自行核对的资料来源。"}
-                self.assertEqual(first.put(case, json=lesson).status_code, 403)
+                self.assertEqual(plain_agent.put(case, json=lesson).status_code, 403)
                 approved = admin.put(case, json=lesson)
                 self.assertEqual(approved.status_code, 200)
-                series = second.post(f"{endpoint}/choices/{chosen[1]}/drafts", json={"kind": "series"})
+                series = admin.post(f"{endpoint}/choices/{chosen[1]}/drafts", json={"kind": "series"})
                 self.assertEqual(series.status_code, 200)
                 results = admin.get(f"{endpoint}/choices?track=health").json()["items"]
                 self.assertEqual(results[0]["drafts"][0]["case_ids"], [approved.json()["id"]])

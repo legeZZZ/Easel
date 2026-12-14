@@ -284,14 +284,18 @@ def publishing_accounts_router(desk: EditorialDesk, account) -> APIRouter:
 
     @router.get("")
     def list_accounts(scope: Literal["mine", "team"] = "mine", actor: dict = Depends(account)):
+        is_agent = actor["role"] == "agent"
+        if is_agent and scope == "team":
+            raise DeskError("普通账号仅可查看自己名下的发布账号", 403)
         actor_org = actor.get("org") or "总部"
         org_filter = None if actor_org == "总部" else actor_org
+        owner_filter = actor["id"] if (is_agent or scope == "mine") else None
         with desk.archive.connect() as db:
             rows = db.execute(FIELDS + """
                 WHERE (? IS NULL OR p.owner_id=?)
                   AND (? IS NULL OR p.org=?)
                 ORDER BY p.active DESC,p.updated_at DESC,p.id DESC
-            """, (None if scope == "team" else actor["id"], actor["id"], org_filter, org_filter)).fetchall()
+            """, (owner_filter, owner_filter, org_filter, org_filter)).fetchall()
         return {"items": [serialize(row) for row in rows], "audience_tree": AUDIENCE_TREE, "organizations": list(ORGANIZATIONS)}
 
     @router.get("/{account_id}")
@@ -299,6 +303,8 @@ def publishing_accounts_router(desk: EditorialDesk, account) -> APIRouter:
         with desk.archive.connect() as db:
             row = db.execute(FIELDS + " WHERE p.id=?", (account_id,)).fetchone()
         if row is None:
+            raise DeskError("找不到这个发布账号", 404)
+        if actor["role"] == "agent" and int(row["owner_id"]) != int(actor["id"]):
             raise DeskError("找不到这个发布账号", 404)
         actor_org = actor.get("org") or "总部"
         if actor_org != "总部" and (row["org"] or "总部") != actor_org:
@@ -319,7 +325,8 @@ def publishing_accounts_router(desk: EditorialDesk, account) -> APIRouter:
     def register(data: PublishingAccountInput, actor: dict = Depends(account)):
         now = time.time()
         actor_org = actor.get("org") or "总部"
-        assigned_org = data.org if actor_org == "总部" else actor_org
+        can_assign_org = actor["role"] in ("admin", "editor") and actor_org == "总部"
+        assigned_org = data.org if can_assign_org else actor_org
         with desk.write() as db:
             row = db.execute("""
                 INSERT INTO desk_publishing_accounts(owner_id,platform,name,platform_account,profile_url,profile_key,
@@ -343,7 +350,8 @@ def publishing_accounts_router(desk: EditorialDesk, account) -> APIRouter:
                 raise DeskError("账号资料已更新，请刷新后再保存", 409)
             audience = json.dumps(data.audience_ids) if "audience_ids" in data.model_fields_set else None
             actor_org = actor.get("org") or "总部"
-            new_org = (data.org if actor_org == "总部" else actor_org) if "org" in data.model_fields_set else None
+            can_assign_org = actor["role"] in ("admin", "editor") and actor_org == "总部"
+            new_org = (data.org if can_assign_org else None) if "org" in data.model_fields_set else None
             has_fol = "followers_count" in data.model_fields_set
             new_fol = data.followers_count if has_fol else current["followers_count"]
             try:

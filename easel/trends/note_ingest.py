@@ -195,6 +195,8 @@ def xhs_account(db, account_id, actor: dict | None = None):
     if row is None:
         raise DeskError("未找到小红书发布账号", 404)
     if actor is not None:
+        if actor["role"] == "agent" and int(row["owner_id"]) != int(actor["id"]):
+            raise DeskError("未找到小红书发布账号", 404)
         actor_org = actor.get("org") or "总部"
         row_org = (row["org"] if "org" in row.keys() else None) or "总部"
         if actor_org != "总部" and row_org != actor_org:

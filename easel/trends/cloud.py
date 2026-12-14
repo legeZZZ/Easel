@@ -132,7 +132,7 @@ def create_app(settings: CloudSettings | None = None, *, schedule: bool = True) 
     environment = dict(os.environ)
     boards = monitor_sources(ROOT, environment)
     archive = HotspotArchive(settings.database)
-    desk = EditorialDesk(archive)
+    desk = EditorialDesk(archive, team_owner_username=settings.team_owner_username)
     dispatch_engine = get_dispatch_engine(desk)
     monitor = TrendMonitor(settings.database, boards, environment)
 
@@ -181,9 +181,14 @@ def create_app(settings: CloudSettings | None = None, *, schedule: bool = True) 
         require_token(credentials, settings.read_token)
 
     def read(request: Request, credentials: HTTPAuthorizationCredentials | None = Depends(read_bearer)) -> None:
+        if credentials is not None:
+            require_token(credentials, settings.read_token)
+            return
         actor = desk.account(request.cookies.get(SESSION_COOKIE))
         if not actor or actor["must_change_password"]:
-            require_token(credentials, settings.read_token)
+            require_token(None, settings.read_token)
+        if actor["role"] != "admin":
+            raise HTTPException(403, "普通账号仅开放我的账号与图文创作功能")
 
     def write(credentials: HTTPAuthorizationCredentials | None = Depends(write_bearer)) -> None:
         require_token(credentials, settings.write_token)
