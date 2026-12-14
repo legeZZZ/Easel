@@ -9,15 +9,15 @@
   <link rel="stylesheet" href="/static/lingxi-report.css?v=1">
   <link rel="stylesheet" href="/static/overview-boards.css?v=overview-boards-4">
   <link rel="stylesheet" href="/static/enterprise-hub.css?v=enterprise-hub-2">
-  <link rel="stylesheet" href="/static/agent-studio.css?v=agent-studio-1">
-  <script defer src="/static/dashboard.js?v=agent-studio-1"></script>
+  <link rel="stylesheet" href="/static/agent-studio.css?v=agent-studio-2">
+  <script defer src="/static/dashboard.js?v=agent-studio-2"></script>
   <script defer src="/static/matrix.js?v=publishing-accounts-1"></script>
   <script defer src="/static/xhs-notes.js?v=account-detail-2"></script>
   <script defer src="/static/lingxi-report.js?v=1"></script>
   <script defer src="/static/overview-boards.js?v=overview-boards-4"></script>
   <script defer src="/static/enterprise-hub.js?v=enterprise-hub-2"></script>
-  <script defer src="/static/agent-studio.js?v=agent-studio-1"></script>
-  <script defer src="/static/publishing-accounts.js?v=agent-studio-1"></script>
+  <script defer src="/static/agent-studio.js?v=agent-studio-2"></script>
+  <script defer src="/static/publishing-accounts.js?v=agent-studio-2"></script>
   <script defer src="/static/member-admin.js?v=enterprise-hub-2"></script>
   <script defer src="/static/desk.js?v=enterprise-hub-2"></script>
 </head>
@@ -59,7 +59,7 @@
 
     <div id="radar-layout" class="radar-layout" hidden>
       <nav class="radar-sidebar" aria-label="热点雷达栏目">
-        <a href="#agent-studio" id="agent-studio-link" hidden>IP与图文创作</a>
+        <a href="#agent-studio" id="agent-studio-link" hidden>图文创作</a>
         <a href="#matrix-dashboard" id="matrix-dashboard-link" hidden>矩阵看板</a>
         <a href="#hotspot-dispatch" id="hotspot-dispatch-link" hidden>热点分配一览</a>
         <a href="#spark-studio" id="spark-studio-link" hidden>火种工坊</a>
@@ -282,7 +282,7 @@
             <label>主页分享链接<input name="profile_url" inputmode="url" maxlength="2400" placeholder="可直接粘贴 App 复制的分享内容"></label>
           </div>
           <p class="publishing-hint">平台账号标识和主页分享链接至少填一项，可同时填写。</p>
-          <label>账号定位<textarea name="positioning" rows="3" required maxlength="800" placeholder="例如：面向职场人，用实拍和清单讲通勤运动与作息管理。"></textarea></label>
+          <label>一句话人设定位<textarea name="positioning" rows="3" required maxlength="800" placeholder="用一句话概括你是谁、平时常给谁分享什么：例如“二胎宝妈，常记录一家四口不折腾的家常食养和带娃看病少跑腿经验”或“独生女，分享给爸妈备养老与日常健康避坑清单”。"></textarea></label>
           <fieldset id="publishing-audience" class="publishing-audience">
             <legend>目标人群 <small>选填，可多选</small></legend>
             <p id="publishing-audience-count" role="status"></p>
@@ -522,8 +522,8 @@
         <section id="agent-studio" class="as-panel" hidden aria-labelledby="agent-studio-title">
           <div class="as-header">
             <div class="as-header-main">
-              <h1 id="agent-studio-title" tabindex="-1">IP 人设与图文创作</h1>
-              <p class="as-header-sub">专为机构代理人打造 · 3步搭好个人 IP 名片 · 一键生成 4 页图文套稿与 2K 商业摄影配图</p>
+              <h1 id="agent-studio-title" tabindex="-1">图文创作</h1>
+              <p class="as-header-sub">选账号一句话人设 · 第一步定「选题三问」切口 · 第二步先核 2K 封面与标题，再出齐内页与首评</p>
             </div>
             <div id="as-header-meta" class="as-header-meta"></div>
           </div>

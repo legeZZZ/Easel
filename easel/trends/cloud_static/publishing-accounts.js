@@ -175,7 +175,7 @@ const publishingDesk = (() => {
     const backLink = $('publishing-back-link');
     if (backLink) {
       backLink.href = isAgent ? '#agent-studio' : '#hotspot-workspace';
-      backLink.textContent = isAgent ? '← 返回 IP 与图文创作' : '← 返回热点走势';
+      backLink.textContent = isAgent ? '← 返回图文创作' : '← 返回热点走势';
     }
     if (signedIn && !scopeInitializedForRole) {
       scopeInitializedForRole = true;

@@ -7,6 +7,7 @@ from secrets import token_hex
 import socket
 import sqlite3
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 
@@ -39,60 +40,99 @@ class AgentStudioTests(unittest.TestCase):
         self.assertEqual(resp.status_code, 200, resp.text)
         return client
 
-    def test_zero_account_cold_start_persona_account_sync_and_ownership_guard(self):
+    def test_v1_to_v2_sqlite_column_migration_preserves_existing_posts_and_fks(self):
+        mig_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(mig_dir.cleanup)
+        legacy_db = Path(mig_dir.name) / "legacy_v1.sqlite3"
+        arch = HotspotArchive(legacy_db)
+        desk = EditorialDesk(arch)
+        inv = desk.invite("legacy_agent", "老用户", "agent", org="上海")
+        with sqlite3.connect(legacy_db) as conn:
+            acc_id = int(conn.execute("SELECT id FROM desk_accounts WHERE username = 'legacy_agent'").fetchone()[0])
+        now = time.time()
+
+        # Simulate V1 production desk_agent_posts table BEFORE V2 columns existed
+        with sqlite3.connect(legacy_db) as conn:
+            conn.executescript(
+                """
+                CREATE TABLE desk_agent_personas (
+                    id INTEGER PRIMARY KEY,
+                    owner_id INTEGER NOT NULL REFERENCES desk_accounts(id),
+                    org TEXT NOT NULL DEFAULT '总部',
+                    publishing_account_id INTEGER,
+                    name TEXT NOT NULL,
+                    identity_tags_json TEXT NOT NULL DEFAULT '[]',
+                    experience_note TEXT NOT NULL DEFAULT '',
+                    target_audiences_json TEXT NOT NULL DEFAULT '[]',
+                    focus_topics_json TEXT NOT NULL DEFAULT '[]',
+                    tone_style TEXT NOT NULL DEFAULT '实在唠嗑',
+                    visual_style TEXT NOT NULL DEFAULT 'warm_desk',
+                    positioning_summary TEXT NOT NULL DEFAULT '',
+                    bio_suggestion TEXT NOT NULL DEFAULT '',
+                    columns_json TEXT NOT NULL DEFAULT '[]',
+                    voice_sample TEXT NOT NULL DEFAULT '',
+                    compliance_tips_json TEXT NOT NULL DEFAULT '[]',
+                    is_default INTEGER NOT NULL DEFAULT 1,
+                    created_at REAL NOT NULL,
+                    updated_at REAL NOT NULL
+                );
+                CREATE TABLE desk_agent_posts (
+                    id INTEGER PRIMARY KEY,
+                    owner_id INTEGER NOT NULL REFERENCES desk_accounts(id),
+                    org TEXT NOT NULL DEFAULT '总部',
+                    persona_id INTEGER REFERENCES desk_agent_personas(id) ON DELETE SET NULL,
+                    source_kind TEXT NOT NULL CHECK(source_kind IN ('hotspot', 'question', 'imitate')),
+                    source_input TEXT NOT NULL,
+                    topic_id INTEGER,
+                    visual_style TEXT NOT NULL DEFAULT 'warm_desk',
+                    selected_title TEXT NOT NULL,
+                    title_options_json TEXT NOT NULL DEFAULT '[]',
+                    cards_json TEXT NOT NULL DEFAULT '[]',
+                    caption_body TEXT NOT NULL DEFAULT '',
+                    hashtags_json TEXT NOT NULL DEFAULT '[]',
+                    first_comment TEXT NOT NULL DEFAULT '',
+                    generator TEXT NOT NULL DEFAULT 'glm-4.7',
+                    revision INTEGER NOT NULL DEFAULT 1,
+                    created_at REAL NOT NULL,
+                    updated_at REAL NOT NULL
+                );
+                """
+            )
+            conn.execute(
+                """
+                INSERT INTO desk_agent_posts(
+                    owner_id, org, persona_id, source_kind, source_input, visual_style,
+                    selected_title, title_options_json, cards_json, caption_body,
+                    hashtags_json, first_comment, generator, revision, created_at, updated_at
+                ) VALUES (?, '上海', NULL, 'question', '存量V1测试题', 'warm_desk', '存量V1标题', '["存量V1标题"]', '[]', '存量正文', '[]', '存量首评', 'glm-4.7', 1, ?, ?)
+                """,
+                (acc_id, now, now),
+            )
+
+        app = create_app(CloudSettings(legacy_db, token_hex(), token_hex(), team_owner_username="hq_admin"), schedule=False)
+        with TestClient(app, base_url="https://testserver") as client:
+            client.post("/api/v1/desk/activate", json={"code": inv["code"], "password": self.pw}).raise_for_status()
+            boot = client.get("/api/v1/desk/agent-studio/bootstrap").raise_for_status().json()
+            self.assertEqual(len(boot["posts"]), 1)
+            self.assertEqual(boot["posts"][0]["selected_title"], "存量V1标题")
+            self.assertIsNone(boot["posts"][0]["publishing_account_id"])
+
+        with sqlite3.connect(legacy_db) as conn:
+            conn.execute("PRAGMA foreign_keys = ON")
+            self.assertEqual(conn.execute("PRAGMA foreign_key_check").fetchall(), [])
+
+    def test_account_one_sentence_positioning_sync_optimistic_lock_and_idor_guard(self):
         with (
             self._activate_member("gd_agent1", "林姐", "agent", org="广东") as agent1,
             self._activate_member("gd_agent2", "小陈", "agent", org="广东") as agent2,
         ):
-            boot = agent1.get("/api/v1/desk/agent-studio/bootstrap").raise_for_status().json()
-            self.assertEqual(boot["actor"]["org"], "广东")
-            self.assertEqual(boot["personas"], [])
-            self.assertGreaterEqual(len(boot["presets"]["identity_tags"]), 4)
-
-            hs = agent1.get("/api/v1/desk/agent-studio/hotspots").raise_for_status().json()
-            self.assertGreaterEqual(len(hs["items"]), 3)
-
-            # Cold start without publishing account succeeds
-            gen = agent1.post(
-                "/api/v1/desk/agent-studio/personas/generate",
-                json={
-                    "name": "林姐聊保障",
-                    "identity_tags": ["资深健康保障顾问", "二胎宝妈"],
-                    "experience_note": "一线服务家庭6年，帮上百家庭理清旧保单",
-                    "target_audiences": ["给孩子配保障的新手爸妈"],
-                    "focus_topics": ["家庭保障避坑与配置思路"],
-                    "tone_style": "实在唠嗑",
-                },
-            ).raise_for_status().json()
-            preview = gen["preview"]
-            saved = agent1.post(
-                "/api/v1/desk/agent-studio/personas",
-                json={
-                    "name": preview["name"],
-                    "identity_tags": preview["identity_tags"],
-                    "experience_note": preview["experience_note"],
-                    "target_audiences": preview["target_audiences"],
-                    "focus_topics": preview["focus_topics"],
-                    "tone_style": preview["tone_style"],
-                    "visual_style": "warm_desk",
-                    "positioning_summary": preview["positioning_summary"],
-                    "bio_suggestion": preview["bio_suggestion"],
-                    "columns": preview["columns"],
-                    "voice_sample": preview["voice_sample"],
-                    "compliance_tips": preview["compliance_tips"],
-                },
-            ).raise_for_status().json()
-            self.assertIsNone(saved["publishing_account_id"])
-            self.assertEqual(saved["org"], "广东")
-
-            # Register own publishing account and bind -> increments revision and syncs positioning
             own_acc = agent1.post(
                 "/api/v1/desk/publishing-accounts",
                 json={
                     "platform": "xiaohongshu",
-                    "name": "林姐的家庭笔记",
+                    "name": "林姐的家常食养",
                     "platform_account": "linjie_xhs_01",
-                    "positioning": "初始定位",
+                    "positioning": "二胎宝妈，常记录一家四口不折腾的家常食养",
                 },
             ).raise_for_status().json()
             self.assertEqual(own_acc["revision"], 1)
@@ -101,39 +141,207 @@ class AgentStudioTests(unittest.TestCase):
                 "/api/v1/desk/publishing-accounts",
                 json={
                     "platform": "xiaohongshu",
-                    "name": "小陈说保障",
+                    "name": "小陈生活记",
                     "platform_account": "xiaochen_xhs_02",
-                    "positioning": "小陈原定位",
+                    "positioning": "独生子，记录给父母备养老与就医办事经验",
                 },
             ).raise_for_status().json()
 
-            # Binding colleague's publishing_account_id must be rejected with 403
-            forbidden = agent1.put(
-                f"/api/v1/desk/agent-studio/personas/{saved['id']}",
+            # IDOR guard: agent1 cannot modify or use agent2's account positioning
+            forbidden_patch = agent1.patch(
+                f"/api/v1/desk/agent-studio/accounts/{other_acc['id']}/positioning",
+                json={"positioning": "越权篡改定位"},
+            )
+            self.assertEqual(forbidden_patch.status_code, 403)
+
+            forbidden_angles = agent1.post(
+                "/api/v1/desk/agent-studio/angles",
                 json={
-                    "name": "林姐聊保障",
                     "publishing_account_id": other_acc["id"],
-                    "positioning_summary": "企图覆盖他人定位",
-                    "bio_suggestion": "简介",
+                    "source_kind": "question",
+                    "source_input": "冬天煲什么汤省心？",
                 },
             )
-            self.assertEqual(forbidden.status_code, 403)
+            self.assertEqual(forbidden_angles.status_code, 403)
 
-            # Binding own account updates positioning and increments revision safely
-            updated = agent1.put(
-                f"/api/v1/desk/agent-studio/personas/{saved['id']}",
+            # Inline positioning update increments revision and enforces optimistic lock
+            patched = agent1.patch(
+                f"/api/v1/desk/agent-studio/accounts/{own_acc['id']}/positioning",
                 json={
-                    "name": "林姐聊保障",
-                    "publishing_account_id": own_acc["id"],
-                    "positioning_summary": "专注二胎家庭保障避坑与就医清单整理",
-                    "bio_suggestion": preview["bio_suggestion"],
-                    "columns": preview["columns"],
+                    "positioning": "二胎宝妈，专注分享15分钟快手热乎带饭和换季家常汤煲",
+                    "revision": 1,
                 },
             ).raise_for_status().json()
-            self.assertEqual(updated["publishing_account_id"], own_acc["id"])
-            refreshed_accs = agent1.get("/api/v1/desk/publishing-accounts?scope=mine").raise_for_status().json()["items"]
-            self.assertEqual(refreshed_accs[0]["positioning"], "专注二胎家庭保障避坑与就医清单整理")
-            self.assertEqual(refreshed_accs[0]["revision"], 2)
+            self.assertEqual(patched["account"]["revision"], 2)
+            self.assertEqual(patched["account"]["positioning"], "二胎宝妈，专注分享15分钟快手热乎带饭和换季家常汤煲")
+
+            # Stale revision=1 is rejected with 409
+            stale = agent1.patch(
+                f"/api/v1/desk/agent-studio/accounts/{own_acc['id']}/positioning",
+                json={"positioning": "旧版本覆盖尝试", "revision": 1},
+            )
+            self.assertEqual(stale.status_code, 409)
+
+            # Inactive account count hint works when user deactivates their account
+            agent1.put(
+                f"/api/v1/desk/publishing-accounts/{own_acc['id']}",
+                json={
+                    "platform": "xiaohongshu",
+                    "name": "林姐的家常食养",
+                    "platform_account": "linjie_xhs_01",
+                    "positioning": patched["account"]["positioning"],
+                    "active": False,
+                    "revision": 2,
+                },
+            ).raise_for_status()
+            boot_after = agent1.get("/api/v1/desk/agent-studio/bootstrap").raise_for_status().json()
+            self.assertEqual(boot_after["my_accounts"], [])
+            self.assertEqual(boot_after["inactive_account_count"], 1)
+
+    def test_two_step_angles_to_post_locks_title_and_cover_and_enforces_methodology(self):
+        with self._activate_member("sh_agent", "阿衡", "agent", org="上海") as client:
+            acc = client.post(
+                "/api/v1/desk/publishing-accounts",
+                json={
+                    "platform": "xiaohongshu",
+                    "name": "阿衡不折腾",
+                    "platform_account": "aheng_xhs_2026",
+                    "positioning": "职场打工人，记录早起10分钟家常熟食带饭与身体小信号日常调理",
+                },
+            ).raise_for_status().json()
+
+            # Step 1: Generate 3 angles on a pure daily health/cooking topic (must NOT force insurance sales or coffee/notebook)
+            ang_res = client.post(
+                "/api/v1/desk/agent-studio/angles",
+                json={
+                    "publishing_account_id": acc["id"],
+                    "source_kind": "question",
+                    "source_input": "冷冻肉直接泡水化冻到底对不对？平时做饭怎么快速解冻又不柴？",
+                },
+            ).raise_for_status().json()
+            self.assertEqual(len(ang_res["angles"]), 3)
+            chosen = ang_res["angles"][0]
+            self.assertTrue(chosen["who_stops"])
+            self.assertTrue(chosen["inner_value"])
+            self.assertTrue(chosen["who_replies"])
+            self.assertNotIn("保单", chosen["draft_title"] + chosen["cover_scene"])
+            self.assertNotIn("笔记本", chosen["cover_scene"])
+
+            # Also verify imitate mode with target_topic works cleanly
+            imit_angles = client.post(
+                "/api/v1/desk/agent-studio/angles",
+                json={
+                    "publishing_account_id": acc["id"],
+                    "source_kind": "imitate",
+                    "source_input": "参考爆款：天冷下班不想切菜？这6锅一锅端砂锅煲连吃一周不重样！",
+                    "target_topic": "早起10分钟5天带饭便当",
+                },
+            ).raise_for_status().json()
+            self.assertEqual(len(imit_angles["angles"]), 3)
+            self.assertIn("早起10分钟", imit_angles["angles"][0]["draft_title"] + imit_angles["angles"][0]["cover_subtext"] + imit_angles["angles"][0]["cover_scene"])
+
+            # Step 2: Create post with mocked LLM trying to override user's tweaked title & cover -> Server MUST enforce [B-2] lock!
+            user_tweaked_title = "晚饭急着下锅，冻肉泡水就毁了？"
+            locked_angle = {
+                "id": "angle_1",
+                "hook_type": "反常识误区",
+                "draft_title": user_tweaked_title,
+                "cover_headline": "泡水化冻又腥又柴！",
+                "cover_subtext": "厨房2招快解冻 · 肉嫩不流血水",
+                "cover_scene": "厨房台面左右对比：左侧水盆泡着发白冻肉，右侧密封袋装肉在细水流下解冻鲜亮紧实",
+                "who_stops": "做饭主理人：“我家天天泡水化冻！”",
+                "inner_value": "首张内页直接给密封袋隔水法，尾页给存肉3步清单",
+                "who_replies": "天天做饭的读者晒自家解冻习惯",
+            }
+            mock_llm_post = {
+                "title_options": ["模型擅自篡改的新标题", "备选标题二", "备选标题三"],
+                "cards": [
+                    {"page_no": 1, "role": "cover", "headline": "模型擅自改封面字", "subtext": "擅自改副句", "scene_desc": "模型擅自改画面"},
+                    {"page_no": 2, "role": "content", "headline": "直接给答案：套袋冲凉水", "subtext": "隔绝生水 · 导热快15分钟软化", "scene_desc": "透明密封袋装冻肉放在细流水龙头下近景实拍"},
+                    {"page_no": 3, "role": "content", "headline": "买回分装压扁冻更快", "subtext": "按顿切分 · 薄片受热面积大", "scene_desc": "厨房案板上按每顿分量压平分装好的鲜肉保鲜袋整齐排列"},
+                    {"page_no": 4, "role": "summary", "headline": "顺手存：存肉解冻3步", "subtext": "① 买回按顿切块压扁冻｜② 提前一晚移冷藏室｜③ 急用套密封袋冲凉水", "scene_desc": "明亮干净厨房台面收尾实景"},
+                ],
+                "caption_body": "每次下班回家急着做晚饭，从冷冻室掏出一整块硬邦邦的肉最让人头疼。很多人顺手丢水盆里泡着，结果外层泡发白了里面还冻着，炒出来又腥又柴。\n\n图里放了最快手的隔水法，再补两个平时省心的小窍门：\n• 周末采购回来的鲜肉先按一顿的量切好、装袋压成薄片再冻，受热面积大，解冻能省一半时间；\n• 解冻完的肉尽量当顿吃完，反复冻融最容易影响口感。\n\n平时常顺手记这类不折腾的厨房家常小经验，用得上可以先存着。",
+                "hashtags": ["厨房小窍门", "家常做饭技巧", "打工人带饭"],
+                "first_comment": "你们平时下班急着用冻肉，是用微波炉解冻档、泡水，还是提前一晚放冷藏？",
+            }
+            with (
+                patch.dict(os.environ, {"ZHIPU_API_KEY": "fake-key"}),
+                patch("easel.trends.agent_studio.call_llm_json", return_value=(mock_llm_post, "glm-4.7")),
+            ):
+                created = client.post(
+                    "/api/v1/desk/agent-studio/posts",
+                    json={
+                        "publishing_account_id": acc["id"],
+                        "source_kind": "question",
+                        "source_input": "冷冻肉直接泡水化冻到底对不对？",
+                        "selected_angle": locked_angle,
+                        "selected_title": user_tweaked_title,
+                        "visual_style": "home_dining",
+                    },
+                ).raise_for_status().json()
+
+            self.assertEqual(created["selected_title"], user_tweaked_title)
+            self.assertEqual(created["title_options"][0], user_tweaked_title)
+            self.assertEqual(created["cards"][0]["headline"], "泡水化冻又腥又柴！")
+            self.assertEqual(created["cards"][0]["subtext"], "厨房2招快解冻 · 肉嫩不流血水")
+            self.assertIn("左右对比", created["cards"][0]["scene_desc"])
+            self.assertEqual(created["publishing_account_id"], acc["id"])
+            self.assertEqual(created["account_name"], "阿衡不折腾")
+            self.assertIn("纵向排列", created["cards"][3]["image_prompt"])
+            self.assertIn("严禁出现任何印刷小字", created["cards"][3]["image_prompt"])
+            self.assertEqual(created["compliance_notices"], [])
+
+            # Verify refine_post preserves render_text=False and guards non-list title_options/hashtags ([M-2])
+            client.put(
+                f"/api/v1/desk/agent-studio/posts/{created['id']}",
+                json={
+                    "selected_title": created["selected_title"],
+                    "title_options": created["title_options"],
+                    "visual_style": "home_dining",
+                    "cards": [
+                        {
+                            "page_no": c["page_no"],
+                            "role": c["role"],
+                            "headline": c["headline"],
+                            "subtext": c["subtext"],
+                            "scene_desc": c["scene_desc"],
+                            "render_text": False if c["page_no"] == 2 else True,
+                        }
+                        for c in created["cards"]
+                    ],
+                    "caption_body": created["caption_body"],
+                    "hashtags": created["hashtags"],
+                    "first_comment": created["first_comment"],
+                },
+            ).raise_for_status()
+
+            malformed_refine = {
+                "title_options": "非数组异常字符串不应被拆成单字",
+                "hashtags": "非数组标签",
+                "cards": mock_llm_post["cards"],
+                "caption_body": "微调后的口语化短正文，不重复图内文字。",
+                "first_comment": "你们平时下班做饭提前解冻吗？",
+            }
+            with (
+                patch.dict(os.environ, {"ZHIPU_API_KEY": "fake-key"}),
+                patch("easel.trends.agent_studio.call_llm_json", return_value=(malformed_refine, "glm-4.7")),
+            ):
+                refined = client.post(
+                    f"/api/v1/desk/agent-studio/posts/{created['id']}/refine",
+                    json={"instruction": "语气更像朋友唠嗑"},
+                ).raise_for_status().json()
+            self.assertEqual(refined["selected_title"], user_tweaked_title)
+            self.assertFalse(refined["cards"][1]["render_text"])
+
+            # Verify stale Stage-A/B orphan processing card without active_task_id auto-downgrades to failed ([M-1])
+            stale_cards = agent_studio._decorate_cards_for_client(
+                created["id"],
+                [{"page_no": 2, "role": "content", "headline": "测试孤儿态", "image_status": "processing", "active_task_id": ""}],
+                post_updated_at=time.time() - 200.0,
+            )
+            self.assertEqual(stale_cards[0]["image_status"], "failed")
+            self.assertIn("超时", stale_cards[0]["fail_reason"])
 
     def test_lateral_and_cross_org_isolation_plus_safety_filter_and_compliance_scan(self):
         with (
@@ -145,6 +353,7 @@ class AgentStudioTests(unittest.TestCase):
             post = gd_a.post(
                 "/api/v1/desk/agent-studio/posts",
                 json={
+                    "custom_positioning": "分享家庭医保办事少跑腿清单",
                     "source_kind": "question",
                     "source_input": "医保个人账户家庭共济怎么绑定给父母用？",
                 },
@@ -169,7 +378,7 @@ class AgentStudioTests(unittest.TestCase):
                 404,
             )
 
-            # Compliance notices highlight medical / promotional risk words after manual edit
+            # Compliance & methodology notices catch medical words, insurance promises, AI cliches, and trailing question in caption
             edited = gd_a.put(
                 f"/api/v1/desk/agent-studio/posts/{post_id}",
                 json={
@@ -180,24 +389,29 @@ class AgentStudioTests(unittest.TestCase):
                         {"page_no": c["page_no"], "role": c["role"], "headline": c["headline"], "subtext": c["subtext"], "scene_desc": c["scene_desc"]}
                         for c in post["cards"]
                     ],
-                    "caption_body": "建议去三甲心内科遵医嘱开医疗处方，这款保障100%赔，不懂私信我。",
+                    "caption_body": "总而言之，建议去三甲心内科遵医嘱开医疗处方，这款保障100%赔，不懂私信我，大家看明白了吗？",
                     "hashtags": ["医保共济"],
                     "first_comment": "欢迎讨论",
                 },
             ).raise_for_status().json()
-            self.assertEqual(len(edited["compliance_notices"]), 2)
+            self.assertGreaterEqual(len(edited["compliance_notices"]), 4)
 
-            # Zhipu 1301 ContentSafetyFilterError returns friendly 422 instead of 500
+            # Zhipu 1301 ContentSafetyFilterError returns friendly 422 on both /angles and /posts
             with (
                 patch.dict(os.environ, {"ZHIPU_API_KEY": "fake-key-for-1301-test"}),
                 patch("easel.trends.agent_studio.call_llm_json", side_effect=ContentSafetyFilterError("1301 blocked")),
             ):
-                blocked = gd_a.post(
+                blocked_ang = gd_a.post(
+                    "/api/v1/desk/agent-studio/angles",
+                    json={"custom_positioning": "生活记录", "source_kind": "question", "source_input": "触发敏感拦截词测试"},
+                )
+                self.assertEqual(blocked_ang.status_code, 422)
+                blocked_post = gd_a.post(
                     "/api/v1/desk/agent-studio/posts",
                     json={"source_kind": "question", "source_input": "触发敏感拦截词测试"},
                 )
-                self.assertEqual(blocked.status_code, 422)
-                self.assertIn("日常白话", blocked.json()["detail"])
+                self.assertEqual(blocked_post.status_code, 422)
+                self.assertIn("日常白话", blocked_post.json()["detail"])
 
     def test_concurrent_quota_reservation_refund_and_delete_preservation(self):
         inv = self.desk.invite("quota_agent", "配额测试员", "agent", org="上海")
@@ -213,12 +427,11 @@ class AgentStudioTests(unittest.TestCase):
             ]
 
         import threading
-        import time as _time
         cnt_lock = threading.Lock()
         call_counter = {"count": 0}
 
         def fake_submit(prompt: str, size: str = "1776x2368") -> str:
-            _time.sleep(0.04)
+            time.sleep(0.04)
             with cnt_lock:
                 call_counter["count"] += 1
                 idx = call_counter["count"]
@@ -265,7 +478,7 @@ class AgentStudioTests(unittest.TestCase):
         with self._activate_member("sec_agent", "安全测试员", "agent", org="北京") as client:
             post = client.post(
                 "/api/v1/desk/agent-studio/posts",
-                json={"source_kind": "question", "source_input": "家庭体检报告整理技巧"},
+                json={"source_kind": "question", "source_input": "家庭体检报告日常整理技巧"},
             ).raise_for_status().json()
             pid = post["id"]
 
@@ -309,7 +522,6 @@ class AgentStudioTests(unittest.TestCase):
                 ),
             ):
                 t1_res = client.get("/api/v1/desk/agent-studio/tasks/task-T1").raise_for_status().json()
-                # T1 completed in tasks table, but card 1 must still wait on active task-T2!
                 self.assertEqual(t1_res["card"]["active_task_id"], "task-T2")
                 self.assertEqual(t1_res["card"]["image_status"], "processing")
 
@@ -334,8 +546,8 @@ class AgentStudioTests(unittest.TestCase):
                         {"page_no": c["page_no"], "role": c["role"], "headline": f"新大字{c['page_no']}", "subtext": c["subtext"], "scene_desc": c["scene_desc"]}
                         for c in post["cards"]
                     ],
-                    "caption_body": "手改后的新正文",
-                    "hashtags": ["体检报告"],
+                    "caption_body": "手改后的新正文，简洁利落不重复图上大字。",
+                    "hashtags": ["体检记录"],
                     "first_comment": "新首评",
                 },
             ).raise_for_status().json()
@@ -350,7 +562,6 @@ class AgentStudioTests(unittest.TestCase):
                 self.assertEqual(dl.headers["content-security-policy"], "default-src 'none'")
                 self.assertIn("attachment;", dl.headers["content-disposition"])
 
-            # Direct unit verification of verify_safe_image_url SSRF guards
             with self.assertRaises(DeskError):
                 agent_studio.verify_safe_image_url("http://iobs.pingan.com.cn/plain.jpg")
             with self.assertRaises(DeskError):
@@ -365,6 +576,7 @@ class AgentStudioTests(unittest.TestCase):
             root / "easel/trends/agent_studio.py",
             root / "easel/trends/cloud_static/agent-studio.js",
             root / "easel/trends/cloud_static/agent-studio.css",
+            root / "easel/trends/cloud_static/publishing-accounts.js",
         ]
         banned_label = "\u5185\u7f51"
         for file_path in targets:
@@ -375,7 +587,10 @@ class AgentStudioTests(unittest.TestCase):
                 self.assertNotIn("outerHTML", content, f"Unsafe outerHTML found in {file_path.name}")
                 self.assertNotIn("insertAdjacentHTML", content, f"Unsafe insertAdjacentHTML found in {file_path.name}")
 
+        self.assertEqual(agent_studio.clean_env_labels(f"来自{banned_label}环境"), "来自工作台环境")
+
         index_html = (root / "easel/trends/cloud_static/index.html").read_text(encoding="utf-8")
+        self.assertNotIn(banned_label, index_html)
         self.assertIn("沪ICP备2026064807号-1", index_html)
         self.assertEqual(index_html.count('id="publishing-back-link"'), 1)
 
