@@ -213,6 +213,14 @@ class PublishingAccountInput(BaseModel):
     org: str = Field(default="总部", max_length=24)
     followers_count: int | None = Field(default=None, ge=0, le=10**10)
 
+    @field_validator("name", "positioning")
+    @classmethod
+    def sanitize_env_terms(cls, value: str) -> str:
+        cleaned = re.sub(r"(?:\u5185\u7f51|\u5916\u7f51|intranet|dmz)", "工作台", value or "", flags=re.IGNORECASE).strip()
+        if not cleaned:
+            raise ValueError("该项不能为空")
+        return cleaned
+
     @field_validator("org")
     @classmethod
     def check_org(cls, value: str) -> str:

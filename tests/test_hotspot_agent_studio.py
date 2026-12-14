@@ -13,7 +13,7 @@ from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
-from easel.trends import agent_studio
+from easel.trends import agent_studio, agent_studio_research
 from easel.trends.archive import HotspotArchive
 from easel.trends.cloud import CloudSettings, create_app
 from easel.trends.desk import DeskError, EditorialDesk
@@ -22,6 +22,16 @@ from easel.trends.llm_client import ContentSafetyFilterError
 
 class AgentStudioTests(unittest.TestCase):
     def setUp(self):
+        self.env_patcher = patch.dict(
+            os.environ,
+            {
+                "ZHIPU_API_KEY": "",
+                "XAI_API_KEY": "",
+                "HOTSPOT_WEB_SEARCH_ENABLED": "0",
+            },
+        )
+        self.env_patcher.start()
+        self.addCleanup(self.env_patcher.stop)
         self.tmpdir = tempfile.TemporaryDirectory()
         self.db_path = Path(self.tmpdir.name) / "hotspots.sqlite3"
         self.archive = HotspotArchive(self.db_path)
@@ -570,10 +580,226 @@ class AgentStudioTests(unittest.TestCase):
             with patch("socket.getaddrinfo", return_value=private_dns), self.assertRaises(DeskError):
                 agent_studio.verify_safe_image_url(safe_url_t2)
 
+    def test_v3_ideas_hotspots_dual_track_research_and_child_medical_insurance_fidelity(self):
+        banned_word = "\u5185\u7f51"
+        with (
+            self._activate_member("child_ins_agent", "小周", "agent", org="总部") as client,
+            self._activate_member("other_agent", "小李", "agent", org="总部") as other_client,
+        ):
+            # 1. Publishing account creation sanitizes banned environment labels ([M-3])
+            acc = client.post(
+                "/api/v1/desk/publishing-accounts",
+                json={
+                    "platform": "xiaohongshu",
+                    "name": f"test1{banned_word}",
+                    "platform_account": "test1_child_ins",
+                    "positioning": "儿童医疗险解读、推荐",
+                },
+            ).raise_for_status().json()
+            self.assertNotIn(banned_word, acc["name"])
+            self.assertEqual(acc["name"], "test1工作台")
+
+            # 2. Verify all 8 vertical domain cards resolve accurately (including exact user string '儿童医疗险解读、推荐')
+            expected_tracks = [
+                ("儿童医疗险解读、推荐", "child_medical_insurance"),
+                ("父母医疗险推荐", "substandard_senior_medical"),
+                ("百万医疗险测评与三口之家保障", "million_medical_family"),
+                ("特需医疗险与国际部直付推荐", "high_end_medical"),
+                ("重疾险与意外险测评推荐", "critical_illness_accident"),
+                ("医保共济与异地就医理赔清单", "medicare_claim_errands"),
+                ("孕中险与新生儿落地医保攻略", "maternal_women_health"),
+                ("二胎宝妈记录一家四口家常熟食周计划", "seasonal_diet_lifestyle"),
+            ]
+            for pos_text, exp_id in expected_tracks:
+                self.assertEqual(agent_studio_research.match_domain_card(pos_text)["id"], exp_id, pos_text)
+
+            # GET /ideas returns 6 child-medical-insurance-specific ideas (never generic soup/cooking)
+            ideas_res = client.get(f"/api/v1/desk/agent-studio/ideas?account_id={acc['id']}").raise_for_status().json()
+            self.assertEqual(len(ideas_res["items"]), 6)
+            self.assertIn("少儿医疗险", ideas_res["track_label"])
+            joined_ideas = " ".join(i["title"] for i in ideas_res["items"])
+            self.assertTrue(any(k in joined_ideas for k in ("少儿", "儿科", "医疗险", "学平险", "门诊险")))
+            self.assertNotIn("砂锅", joined_ideas)
+
+            # 3. Populate multi-platform hourly_entries (short empty vs long Zhihu summary) + unrelated topic ([H-3])
+            snap_ts = int(time.time()) // 3600 * 3600
+            with sqlite3.connect(self.db_path) as conn:
+                conn.execute(
+                    "INSERT INTO hourly_runs(id, started_at, completed_at) VALUES (?, ?, ?)",
+                    (snap_ts, float(snap_ts), float(snap_ts + 5)),
+                )
+                conn.execute(
+                    """
+                    INSERT INTO hourly_sources(snapshot_id, platform, label, provider, board_url, status, time_basis, item_count)
+                    VALUES
+                      (?, 'weibo', '微博', 'test', 'https://s.weibo.com', 'fresh', 'now', 2),
+                      (?, 'zhihu', '知乎', 'test', 'https://www.zhihu.com', 'fresh', 'now', 1)
+                    """,
+                    (snap_ts, snap_ts),
+                )
+                # Topic 11697: Weibo has empty summary, Zhihu has full 9yo PE finger fracture & medical fee advance dispute summary
+                conn.execute(
+                    """
+                    INSERT INTO hourly_entries(snapshot_id, platform, item_id, topic_id, rank, title, url, summary)
+                    VALUES
+                      (?, 'weibo', 'wb-1', 11697, 3, '西安一小学家长群接龙驱逐9岁转校生，校方被判存在过错', 'https://s.weibo.com/1', ''),
+                      (?, 'zhihu', 'zh-1', 11697, 5, '西安一小学家长群接龙驱逐9岁转校生，校方被判存在过错', 'https://zhihu.com/q/1', '事件起因是一名9岁小学生在体育课与同学碰撞导致手指骨折，双方家长围绕急诊医药费垫付与后续赔偿产生分歧，最终演变为家长群接龙矛盾。'),
+                      (?, 'weibo', 'wb-2', 99002, 4, '冬季不锈钢炒锅怎么开锅不粘锅', 'https://s.weibo.com/2', '厨房铁锅不锈钢锅日常养护技巧')
+                    """,
+                    (snap_ts, snap_ts, snap_ts),
+                )
+                conn.execute(
+                    """
+                    INSERT OR REPLACE INTO desk_ai_evaluated_topics(
+                        topic_id, first_snapshot_id, last_snapshot_id, best_rank, eligible,
+                        tracks_json, category, anchor, base_angle, evaluated_at
+                    )
+                    VALUES
+                      (11697, ?, ?, 3, 1, '["health"]', '校园与儿童健康', '9岁小学生体育课手指骨折引发医药费垫付纠纷', '校园运动受伤医药费垫付与报销', ?),
+                      (99002, ?, ?, 4, 1, '["health"]', '居家生活', '厨房锅具日常养护', '不锈钢锅不粘技巧', ?)
+                    """,
+                    (snap_ts, snap_ts, float(snap_ts), snap_ts, snap_ts, float(snap_ts)),
+                )
+
+            hs_res = client.get(f"/api/v1/desk/agent-studio/hotspots?account_id={acc['id']}").raise_for_status().json()
+            self.assertGreaterEqual(len(hs_res["items"]), 4)
+            hs_titles = [it["title"] for it in hs_res["items"]]
+            self.assertNotIn("冬季不锈钢炒锅怎么开锅不粘锅", hs_titles)
+            matched_11697 = next((it for it in hs_res["items"] if it["topic_id"] == 11697), None)
+            self.assertIsNotNone(matched_11697)
+            self.assertEqual(matched_11697["source_type"], "realtime")
+            self.assertIn("手指骨折", matched_11697["news_summary"])
+            self.assertTrue(matched_11697["account_bridge"])
+            self.assertTrue(any(it["source_type"] == "track_hot" for it in hs_res["items"]))
+
+            # 4. Dual-track web_search + URL XSS sanitization ([B-2]) + research_token persistence ([B-4]) + child medical fidelity ([H-2])
+            self.assertEqual(agent_studio_research.sanitize_external_url("javascript:alert(1)"), "")
+            self.assertEqual(agent_studio_research.sanitize_external_url("data:text/html,<script>alert(1)</script>"), "")
+            self.assertEqual(agent_studio_research.sanitize_external_url("https://user:pass@example.com/a"), "")
+            self.assertEqual(agent_studio_research.sanitize_external_url("https://news.qq.com/rain/a/20261214A01"), "https://news.qq.com/rain/a/20261214A01")
+
+            fake_search_hits = [
+                {
+                    "title": "9岁小学生体育课手指骨折医药费垫付争议始末",
+                    "media": "央广网",
+                    "content": "9岁男童校内体育课意外手指骨折，急诊拍片固定花费数千元，家长就垫付与学平险报销顺序产生争议。",
+                    "url": "https://news.cnr.cn/native/gd/20261214/t1.shtml",
+                    "publish_date": "2026-12-14",
+                },
+                {
+                    "title": "恶意注入链接测试",
+                    "media": "测试源",
+                    "content": "少儿医疗险与学平险意外门急诊0免赔报销需保留急诊病历与发票原件。",
+                    "url": "javascript:alert(document.cookie)",
+                    "publish_date": "2026-12-14",
+                },
+            ]
+            with (
+                patch("easel.trends.agent_studio_research.web_search_enabled", return_value=True),
+                patch("easel.trends.agent_studio_research.zhipu_web_search", return_value=fake_search_hits) as mock_ws,
+            ):
+                ang_out = client.post(
+                    "/api/v1/desk/agent-studio/angles",
+                    json={
+                        "publishing_account_id": acc["id"],
+                        "source_kind": "hotspot",
+                        "topic_id": 11697,
+                        "source_input": "西安一小学家长群接龙驱逐9岁转校生，校方被判存在过错",
+                        "account_bridge": matched_11697["account_bridge"],
+                    },
+                ).raise_for_status().json()
+                self.assertEqual(mock_ws.call_count, 2)
+
+            rb = ang_out["research_brief"]
+            self.assertTrue(rb["web_searched"])
+            self.assertTrue(rb["is_insurance_account"])
+            self.assertEqual(rb["track_id"], "child_medical_insurance")
+            urls = [s["url"] for s in rb["sources"]]
+            self.assertIn("https://news.cnr.cn/native/gd/20261214/t1.shtml", urls)
+            self.assertTrue(all(not u.startswith("javascript:") for u in urls))
+            self.assertTrue(ang_out["research_token"])
+
+            # Angles for child medical insurance account MUST stay faithful to child medical insurance ([H-2])
+            all_angle_text = " ".join(a["draft_title"] + a["cover_headline"] + a["inner_value"] for a in ang_out["angles"])
+            self.assertTrue(any(k in all_angle_text for k in ("医疗险", "学平险", "医保", "报销", "免赔")))
+
+            # Cross-user cannot read another user's stored research_token ([B-4])
+            other_acc_id = int(
+                sqlite3.connect(self.db_path)
+                .execute("SELECT id FROM desk_accounts WHERE username = 'other_agent'")
+                .fetchone()[0]
+            )
+            self.assertIsNone(agent_studio_research.get_stored_research_brief(other_acc_id, ang_out["research_token"]))
+
+            # Step 2: Create post reuses stored research_token WITHOUT calling zhipu_web_search again
+            with patch("easel.trends.agent_studio_research.zhipu_web_search") as mock_ws_step2:
+                post_out = client.post(
+                    "/api/v1/desk/agent-studio/posts",
+                    json={
+                        "publishing_account_id": acc["id"],
+                        "source_kind": "hotspot",
+                        "topic_id": 11697,
+                        "source_input": "西安一小学家长群接龙驱逐9岁转校生，校方被判存在过错",
+                        "research_token": ang_out["research_token"],
+                        "selected_angle": ang_out["angles"][0],
+                        "selected_title": ang_out["angles"][0]["draft_title"],
+                    },
+                ).raise_for_status().json()
+                mock_ws_step2.assert_not_called()
+
+            self.assertEqual(post_out["research_brief"]["track_id"], "child_medical_insurance")
+            self.assertTrue(post_out["research_brief"]["web_searched"])
+
+            # 5. Freeform refine protects rendered P1 cover unless user explicitly mentions cover/title ([H-4])
+            pid = post_out["id"]
+            orig_p1_head = post_out["cards"][0]["headline"]
+            orig_p1_sub = post_out["cards"][0]["subtext"]
+            with sqlite3.connect(self.db_path) as conn:
+                cards_db = agent_studio.json.loads(
+                    conn.execute("SELECT cards_json FROM desk_agent_posts WHERE id = ?", (pid,)).fetchone()[0]
+                )
+                cards_db[0]["image_status"] = "success"
+                cards_db[0]["has_image"] = True
+                cards_db[0]["active_task_id"] = "task-cover-ready"
+                conn.execute("UPDATE desk_agent_posts SET cards_json = ? WHERE id = ?", (agent_studio.json.dumps(cards_db, ensure_ascii=False), pid))
+
+            llm_mutated_cover_reply = {
+                "title_options": ["模型试图偷偷改掉的总标题"],
+                "cards": [
+                    {"page_no": 1, "role": "cover", "headline": "模型偷偷改封面大字", "subtext": "偷偷改副句", "scene_desc": "偷偷改画面"},
+                    {"page_no": 2, "role": "content", "headline": "学平险+少儿医疗怎么搭", "subtext": "先看0免赔门急诊与住院分工", "scene_desc": "儿童就诊病历本与核对清单实拍"},
+                    {"page_no": 3, "role": "summary", "headline": "家长必存报销4件套", "subtext": "① 急诊病历｜② 正式发票｜③ 费用清单｜④ 检查报告", "scene_desc": "桌面整齐文件袋实拍"},
+                ],
+                "caption_body": "按要求把第二页讲得更直白了，带娃遇到校园磕碰先把急诊病历和发票留齐。",
+                "hashtags": ["儿童医疗险", "少儿医保", "学平险"],
+                "first_comment": "你们家娃学校的学平险和商业少儿医疗险是怎么搭配的？",
+            }
+            with (
+                patch.dict(os.environ, {"ZHIPU_API_KEY": "fake-key"}),
+                patch("easel.trends.agent_studio.call_llm_json", return_value=(llm_mutated_cover_reply, "glm-4.7")),
+            ):
+                # Body-only refine MUST keep rendered P1 cover headline & subtext intact
+                refined_body = client.post(
+                    f"/api/v1/desk/agent-studio/posts/{pid}/refine",
+                    json={"instruction": "把第2页写得更接地气一点，补充急诊发票提醒"},
+                ).raise_for_status().json()
+                self.assertEqual(refined_body["cards"][0]["headline"], orig_p1_head)
+                self.assertEqual(refined_body["cards"][0]["subtext"], orig_p1_sub)
+                self.assertEqual(refined_body["cards"][0]["image_status"], "success")
+
+                # Explicit cover edit instruction ALLOWS updating P1 cover headline
+                refined_cover = client.post(
+                    f"/api/v1/desk/agent-studio/posts/{pid}/refine",
+                    json={"instruction": "把封面大字和标题改得更抓眼球"},
+                ).raise_for_status().json()
+                self.assertEqual(refined_cover["cards"][0]["headline"], "模型偷偷改封面大字")
+
     def test_codebase_hygiene_zero_banned_labels_zero_inner_html_and_fk_clean(self):
         root = Path(__file__).resolve().parents[1]
         targets = [
             root / "easel/trends/agent_studio.py",
+            root / "easel/trends/agent_studio_research.py",
+            root / "easel/trends/publishing_accounts.py",
             root / "easel/trends/cloud_static/agent-studio.js",
             root / "easel/trends/cloud_static/agent-studio.css",
             root / "easel/trends/cloud_static/publishing-accounts.js",
@@ -592,6 +818,7 @@ class AgentStudioTests(unittest.TestCase):
         index_html = (root / "easel/trends/cloud_static/index.html").read_text(encoding="utf-8")
         self.assertNotIn(banned_label, index_html)
         self.assertIn("沪ICP备2026064807号-1", index_html)
+        self.assertIn('id="publishing-positioning-examples"', index_html)
         self.assertEqual(index_html.count('id="publishing-back-link"'), 1)
 
         with sqlite3.connect(self.db_path) as conn:

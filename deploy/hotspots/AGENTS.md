@@ -54,7 +54,7 @@
 | `llm_client.py` | 零第三方依赖标准库大模型客户端（优先支持智谱 `glm-4.7` / `glm-4-plus` 自动回退与 `1301` 安全过滤异常识别，兼容 `xAI Grok`） | — |
 | `accounts_overview.py` | **账户数据一览表**：全团队在用小红书账号 7/30 日汇总（总账号数、发帖、曝光、观看、均 CTR、赞、评、藏、转、涨粉）、按 `Asia/Shanghai` 自然日分桶的时间轴序列、超 24h 未同步标记及账号抽屉单篇笔记 7/30 日多日观测走势 | 复用 `desk_publishing_accounts`、`desk_xhs_notes`、`desk_xhs_observations`、`desk_xhs_batches` |
 | `hotspot_dispatch.py` | **热点分配一览表（模式 A：每小时动态滚动 + 采纳锁定）**：每小时热榜抓取后自动增量执行智谱 GLM 两阶段评估（Stage 1 准入筛选并回写可验证 `inference_runs`，含 `1301` 二分隔离；Stage 2 结合各账号定位与受众生成防撞车小红书大白话标题及选题三问说明）、24h 实时在榜红线（超 24h 自动降级常青、超 7d 零热度淘汰）、7 日跨天已采纳冷却、默认聚焦健康与保险赛道（可选展开课外 AI 赛道） | `desk_topic_overrides`、`desk_account_dispatches`、`desk_ai_evaluated_topics`、`desk_ai_account_angles` |
-| `agent_studio.py` | **代理人极简图文创作台 V2（账号一句话定位 + 两步定切口 + 方法论图文套稿 + 即梦 2K 生图）**：直连本人已登记发布账号的一句话人设定位（支持零账号临时一句话试写与行内乐观锁同步更新）、两步走创作（第一步 `POST /angles` 按「选题三问」与遮字盲测生成 3 个不泄底切入角度；第二步 `POST /posts` 锁死确认标题与封面画面生成连续答疑内页、去 AI 腔正文与独立作者首评）、防医疗未收录/保险合规/AI套话护栏、三段式每日配额原子预占与代际栅栏、线上生产即梦 2K（`1776x2368`）非阻塞提交轮询及四重防 SSRF 同源图片预览/下载代理 | `desk_agent_personas`、`desk_agent_posts`、`desk_dreamina_tasks` |
+| `agent_studio.py` / `agent_studio_research.py` | **代理人极简图文创作台 V3（账号管理固定一句话人设 + 账号专属选题推荐 + 带新闻摘要热点桥接 + 双轨实时联网核实 + 8大细分专业防错卡 + 手机双列预览 + 自由对话改稿 + 即梦 2K 生图）**：一句话人设统一在 `#publishing-accounts` 维护（上方常驻 5 赛道示例点击即填，创作页只读防误改）；按当前账号一句话定位动态生成 6 个本号专属选题（`/ideas`）并结合热榜最长新闻摘要（`hourly_entries.summary`）严筛桥接今日热点（`/hotspots`）；`POST /angles` 在 SQLite 锁外并发执行智谱 `web_search` 双轨实时核实（事件全貌 + 账号本行规则）并挂载 8 大细分赛道防幻觉口径卡、服务端 `research_token` 固化入库；`POST /posts` 与 `POST /posts/{id}/refine` 严守账号本行与尺度 1 客观测评、保护已生成封面文字、同步前端 184px 手机双列信息流预览与自由指令改稿 | `desk_agent_personas`、`desk_agent_posts`、`desk_dreamina_tasks` |
 
 ### 2. 新增一览表核心接口契约（均需个人登录会话 Cookie）
 
@@ -76,9 +76,9 @@
 | `GET/POST /api/v1/desk/sparks`、`PUT/DELETE /sparks/{id}` | 已登录成员 / 作者或 `editor`/`admin` | 火种工坊列表查询、新建好作品拆解/好点子、编辑状态与绑定真实已同步作品归因 |
 | `POST /api/v1/desk/sparks/parse`、`/tags`、`/{id}/vote`、`/{id}/comments`、`/{id}/handoff` | 已登录成员 | `GLM-4.7` 智能拆解、团队自定义标签沉淀、投票、评论及一键流转 `#creator-desk` 建稿 |
 | `GET /api/v1/desk/platform-insights?period=1d\|7d\|30d` | 已登录成员（按 `org` 隔离） | 返回中台真实北极星指标、同批单调 5 阶归因漏斗、各功能效能表、机构同步覆盖率与健康巡检 |
-| `GET /api/v1/desk/agent-studio/bootstrap`、`/hotspots`、`PATCH /accounts/{id}/positioning` | 已登录成员（`agent` 锁定本人；`editor`/`admin` 支持 `scope=org` 机构只读审阅） | 返回本人已登记发布账号与一句话定位（含乐观锁行内更新）、今日 2K 配图剩余额度、历史图文稿件及按账号定位匹配的健康/保险热点池 |
-| `POST /api/v1/desk/agent-studio/angles` | 已登录成员（校验本人账号归属 `403`） | 第一步：`GLM-4.7` 结合账号一句话定位生成 3 个差异化切入角度（含不泄底拟定标题、互补封面大字、遮字盲测实拍画面与「选题三问」判断；支持借结构指定新主题 `target_topic`） |
-| `POST/GET/PUT/DELETE /api/v1/desk/agent-studio/posts`、`POST /posts/{id}/refine` | 作者本人读写（本机构 `editor`/`admin` 只读） | 第二步：锁死已选角度标题与封面画面，按连续答疑顺序生成 3~5 页图文成稿（去 AI 腔正文 250~450 字不复读图内字、独立作者首评破 0 评）及医疗限流/保险合规/套话提醒（保留旧 `/personas` 兼容路由） |
+| `GET /api/v1/desk/agent-studio/bootstrap`、`/ideas`、`/hotspots`、`PATCH /accounts/{id}/positioning` | 已登录成员（`agent` 锁定本人；`editor`/`admin` 支持 `scope=org` 机构只读审阅） | 返回本人已登记发布账号与只读一句话定位、今日 2K 配图剩余额度、历史图文稿件、按账号定位定制的 6 条专属选题（`/ideas`）及融合多平台新闻摘要严筛桥接的热点池（`/hotspots`，含 `Singleflight` 缓存与防刷冷却） |
+| `POST /api/v1/desk/agent-studio/angles` | 已登录成员（校验本人账号归属 `403`） | 第一步：锁外并发执行智谱 `web_search` 双轨联网核实 + 8 大细分专业口径卡（返回 `research_brief` 与服务端绑定 `research_token`），`GLM-4.7` 严守账号本行生成 3 个差异化切入角度（不泄底标题、互补封面字、遮字盲测画面与「选题三问」） |
+| `POST/GET/PUT/DELETE /api/v1/desk/agent-studio/posts`、`POST /posts/{id}/refine` | 作者本人读写（本机构 `editor`/`admin` 只读） | 第二步：复用 `research_token` 持久化 `research_json`，锁死已选标题与封面画面生成 3~5 页图文成稿、去 AI 腔正文与独立首评；支持自由输入指令改稿（未指明改标题/封面时自动保护已渲染封面文案） |
 | `POST /api/v1/desk/agent-studio/posts/{id}/cards/{page_no}/image`、`GET /tasks/{task_id}`、`GET /posts/{id}/cards/{page_no}/file` | 作者本人触发（文件预览下载支持同机构督导只读） | 三段式每日配额原子预占提交生产即梦 2K（`1776x2368`，去海报框与去微缩乱码字）生图、非阻塞任务轮询及四重防 SSRF 同源图片预览/下载代理 |
 
 ### 3. 前端视图路由架构（`easel/trends/cloud_static/`）

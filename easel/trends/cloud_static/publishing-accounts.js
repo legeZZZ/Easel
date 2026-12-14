@@ -153,6 +153,20 @@ const publishingDesk = (() => {
       audienceLabels = new Map(audienceTree.flatMap(group => group.children.map(item => [item.id, item.label])));
       if (!form.hidden && !audiencePicker.childElementCount) renderAudiencePicker();
       render(feedback);
+      let pendingOpenNew = false;
+      let pendingEditId = '';
+      try {
+        pendingOpenNew = sessionStorage.getItem('as_open_pub_form') === '1';
+        pendingEditId = sessionStorage.getItem('as_edit_pub_id') || '';
+        if (pendingOpenNew) sessionStorage.removeItem('as_open_pub_form');
+        if (pendingEditId) sessionStorage.removeItem('as_edit_pub_id');
+      } catch {}
+      if (pendingEditId) {
+        const targetAcc = items.find(a => String(a.id) === String(pendingEditId) && a.owner_id === state.user?.id);
+        if (targetAcc) openForm(targetAcc);
+      } else if (pendingOpenNew) {
+        openForm();
+      }
     } catch (error) {
       if (request !== listRequest) return;
       items = [];
@@ -220,6 +234,11 @@ const publishingDesk = (() => {
     if (viewing === opened) return;
     opened = viewing;
     if (opened) {
+      try {
+        if (sessionStorage.getItem('as_open_pub_form') === '1' || sessionStorage.getItem('as_edit_pub_id')) {
+          scope = 'mine';
+        }
+      } catch {}
       updateScope();
       void load();
       $('publishing-title').focus({preventScroll: true});
@@ -249,6 +268,23 @@ const publishingDesk = (() => {
   }
 
   add.addEventListener('click', () => openForm());
+  $('publishing-positioning-examples')?.addEventListener('click', event => {
+    const chip = event.target.closest('button[data-example]');
+    if (!chip) return;
+    const exampleText = chip.dataset.example || '';
+    const posField = form.elements.positioning;
+    if (!posField || !exampleText) return;
+    const currentVal = posField.value.trim();
+    const isExistingExample = Array.from(
+      $('publishing-positioning-examples').querySelectorAll('button[data-example]')
+    ).some(b => b.dataset.example === currentVal);
+    if (currentVal.length > 10 && !isExistingExample && currentVal !== exampleText) {
+      if (!window.confirm('要用这条参考示例替换当前已填写的人设定位吗？')) return;
+    }
+    posField.value = exampleText;
+    posField.focus();
+    posField.setSelectionRange(exampleText.length, exampleText.length);
+  });
   $('publishing-cancel').addEventListener('click', () => {
     closeForm();
     add.focus({preventScroll: true});

@@ -21,23 +21,38 @@ const agentStudio = (() => {
   const activeControllers = new Set();
 
   let boot = null;
-  let scopeMode = 'mine'; // 'mine' | 'org' (for editor/admin review)
+  let scopeMode = 'mine'; // 'mine' | 'org'
   let selectedAccountId = null;
-  let customPositioningText = '';
+  let lastAccountSig = '';
 
-  let createMode = 'question'; // 'hotspot' | 'question' | 'imitate'
+  let createMode = 'question'; // 'question' | 'hotspot' | 'imitate'
+  let ideasItems = [];
+  let ideasTrackLabel = '';
+  let ideasLoadedForSig = '';
+  let ideasLoading = false;
+  let ideasReqSeq = 0;
+
   let hotspots = [];
-  let hotspotsLoaded = false;
+  let hotspotsTrackLabel = '';
+  let hotspotsLoadedForSig = '';
+  let hotspotsLoading = false;
+  let hotspotsReqSeq = 0;
   let selectedHotspot = null;
+
   let draftInputText = '';
   let draftTargetTopic = '';
   let selectedVisualStyle = 'warm_desk';
 
-  let angleCandidates = []; // Step 1 output: 3 angles with 选题三问
+  let angleCandidates = [];
+  let currentResearchBrief = null;
+  let currentResearchToken = '';
   let anglesLoading = false;
+  let refineLoading = false;
+  let customRefineText = '';
 
   let currentPost = null;
-  const cardDomMap = new Map(); // page_no -> { frameEl, statusBadgeEl, actionsEl, headInput, subInput, sceneInput, renderTextChk }
+  const cardDomMap = new Map();
+  let feedPreviewRefs = null; // { thumbEl, titleEl } for live mobile dual-column feed preview ([M-1])
 
   function panel() { return $('agent-studio'); }
   function root() { return $('as-root'); }
@@ -147,10 +162,32 @@ const agentStudio = (() => {
     return list[0];
   }
 
-  function effectivePositioningText() {
+  function computeAccountSig(acc) {
+    if (!acc) return 'none';
+    return `${acc.id}:${acc.revision || 1}:${acc.positioning || ''}`;
+  }
+
+  function jumpToPublishingAccounts({ editAccountId = null, openNew = false } = {}) {
+    try {
+      if (editAccountId) {
+        sessionStorage.setItem('as_edit_pub_id', String(editAccountId));
+      } else if (openNew) {
+        sessionStorage.setItem('as_open_pub_form', '1');
+      }
+    } catch {}
+    location.hash = '#publishing-accounts';
+  }
+
+  function ensureActiveTabRecommendationsLoaded() {
+    if (scopeMode !== 'mine') return;
     const acc = activeAccount();
-    if (acc) return (acc.positioning || '').trim();
-    return customPositioningText.trim();
+    if (!acc) return;
+    const sig = computeAccountSig(acc);
+    if (createMode === 'question' && ideasLoadedForSig !== sig && !ideasLoading) {
+      void loadIdeas(false);
+    } else if (createMode === 'hotspot' && hotspotsLoadedForSig !== sig && !hotspotsLoading) {
+      void loadHotspots(false);
+    }
   }
 
   function updateCachedPost(updatedPost) {
@@ -178,6 +215,32 @@ const agentStudio = (() => {
     }
   }
 
+  /* -------------------- Live Sync for Mobile Dual-Column Feed Preview ([M-1]) -------------------- */
+  function syncFeedMockPreview(coverCard) {
+    if (!feedPreviewRefs || !currentPost) return;
+    const { thumbEl, titleEl } = feedPreviewRefs;
+    const titleInput = $('as-selected-title-input');
+    if (titleEl) {
+      titleEl.textContent = (titleInput ? titleInput.value.trim() : currentPost.selected_title) || '未命名标题';
+    }
+    if (thumbEl && coverCard) {
+      thumbEl.replaceChildren();
+      if (coverCard.image_status === 'success' && coverCard.preview_url) {
+        const img = el('img');
+        img.src = coverCard.preview_url;
+        img.alt = '双列封面缩略图';
+        thumbEl.append(img);
+      } else {
+        const h = el('div', coverCard.headline || '封面主大字', 'as-mock-headline');
+        h.style.fontSize = '13px';
+        const s = el('div', coverCard.image_status === 'processing' ? '2K封面渲染中…' : (coverCard.subtext || ''), 'as-mock-subtext');
+        s.style.fontSize = '11px';
+        s.style.marginTop = '4px';
+        thumbEl.append(h, s);
+      }
+    }
+  }
+
   /* -------------------- Polling Engine for In-Flight 2K Images -------------------- */
   function clearPolling() {
     if (pollTimer) {
@@ -199,7 +262,6 @@ const agentStudio = (() => {
     pollTimer = setTimeout(async () => {
       if (!opened || seq !== sessionSeq || !currentPost || currentPost.id !== targetPostId) return;
 
-      // Sync Stage C task_id if user saved text while Stage B submission was still in flight ([M-2])
       if (awaitingStageC.length > 0) {
         try {
           const freshPost = await studioApi(`/posts/${targetPostId}`);
@@ -252,8 +314,12 @@ const agentStudio = (() => {
 
   function refreshSingleCardVisualDom(card) {
     const refs = cardDomMap.get(card.page_no);
-    if (!refs) return;
-    renderCardFrameAndActions(card, refs);
+    if (refs) {
+      renderCardFrameAndActions(card, refs);
+    }
+    if (card.page_no === 1) {
+      syncFeedMockPreview(card);
+    }
     const dlAllBtn = $('as-download-all-btn');
     if (dlAllBtn && currentPost) {
       const readyCnt = currentPost.cards.filter(c => c.image_status === 'success' && c.download_url).length;
@@ -284,13 +350,15 @@ const agentStudio = (() => {
         scopeMode = scopeMode === 'mine' ? 'org' : 'mine';
         currentPost = null;
         angleCandidates = [];
+        currentResearchBrief = null;
+        currentResearchToken = '';
         void loadBootstrap(true);
       });
       meta.append(toggleBtn);
     }
   }
 
-  /* -------------------- Top Bar: Registered Account & One-Sentence Persona -------------------- */
+  /* -------------------- Top Bar: Read-Only Registered Account & One-Sentence Persona -------------------- */
   function buildAccountBar() {
     const bar = el('section', undefined, 'as-account-bar');
     const acc = activeAccount();
@@ -310,165 +378,168 @@ const agentStudio = (() => {
       }
       accSel.addEventListener('change', () => {
         selectedAccountId = Number(accSel.value);
+        lastAccountSig = computeAccountSig(activeAccount());
         angleCandidates = [];
-        hotspotsLoaded = false;
-        void loadHotspots();
+        currentResearchBrief = null;
+        currentResearchToken = '';
+        selectedHotspot = null;
+        draftInputText = '';
         renderWorkspace();
+        ensureActiveTabRecommendationsLoaded();
       });
       leftGroup.append(accSel);
 
-      const manageLink = el('a', '＋ 登记新账号 / 管理', 'as-btn sm');
-      manageLink.href = '#publishing-accounts';
-      topRow.append(leftGroup, manageLink);
+      const rightBtns = el('div', undefined, 'as-header-meta');
+      const editAccBtn = el('button', '✏️ 去「我的账号」修改人设', 'as-btn sm');
+      editAccBtn.type = 'button';
+      editAccBtn.addEventListener('click', () => jumpToPublishingAccounts({ editAccountId: acc.id }));
+
+      const newAccBtn = el('button', '＋ 登记新账号', 'as-btn sm');
+      newAccBtn.type = 'button';
+      newAccBtn.addEventListener('click', () => jumpToPublishingAccounts({ openNew: true }));
+
+      rightBtns.append(editAccBtn, newAccBtn);
+      topRow.append(leftGroup, rightBtns);
       bar.append(topRow);
 
-      const posBlock = el('div', undefined, 'as-field-block');
-      const posLbl = el('label', '一句话人设定位（在「我的账号」登记时填写，AI 定切口与写稿均按此人设把关，可随手微调）', 'as-label');
-      const posRow = el('div', undefined, 'as-pos-editor');
-      const posInp = el('input', undefined, 'as-input');
-      posInp.type = 'text';
-      posInp.maxLength = 400;
-      posInp.value = acc.positioning || '';
-      posInp.placeholder = '用一句话概括你是谁、常给谁分享什么日常经验…';
-
-      const savePosBtn = el('button', '保存定位修改', 'as-btn sm primary');
-      savePosBtn.type = 'button';
-      savePosBtn.disabled = true;
-
-      posInp.addEventListener('input', () => {
-        savePosBtn.disabled = posInp.value.trim() === (acc.positioning || '').trim() || posInp.value.trim().length < 2;
-      });
-
-      savePosBtn.addEventListener('click', async () => {
-        const nextPos = posInp.value.trim();
-        if (nextPos.length < 2) return;
-        savePosBtn.disabled = true;
-        savePosBtn.textContent = '保存中…';
-        try {
-          const res = await studioApi(`/accounts/${acc.id}/positioning`, 'PATCH', {
-            positioning: nextPos,
-            revision: acc.revision,
-          });
-          const updatedAcc = res.account;
-          Object.assign(acc, updatedAcc);
-          const idx = boot.my_accounts.findIndex(a => a.id === updatedAcc.id);
-          if (idx >= 0) boot.my_accounts[idx] = acc;
-          savePosBtn.disabled = posInp.value.trim() === (acc.positioning || '').trim() || posInp.value.trim().length < 2;
-          savePosBtn.textContent = '已保存 ✓';
-          if (res.compliance_notices?.length) {
-            setStatus(res.compliance_notices.join(' '), 'error');
-          } else {
-            setStatus('账号一句话人设定位已同步更新！', 'ok');
-          }
-          hotspotsLoaded = false;
-          void loadHotspots();
-          setTimeout(() => { savePosBtn.textContent = '保存定位修改'; }, 1500);
-        } catch (err) {
-          if (err?.name !== 'AbortError') setStatus(err.message, 'error');
-          savePosBtn.disabled = false;
-          savePosBtn.textContent = '保存定位修改';
-        }
-      });
-
-      posRow.append(posInp, savePosBtn);
-      posBlock.append(posLbl, posRow);
-      bar.append(posBlock);
+      // Read-only display of the account's one-sentence persona (no inline editing during creation!)
+      const roBox = el('div', undefined, 'as-readonly-persona');
+      roBox.append(
+        el('strong', '🎯 账号一句话人设：'),
+        document.createTextNode(acc.positioning || '（暂未填写人设定位）')
+      );
+      bar.append(roBox);
       return bar;
     }
 
-    // Zero active publishing accounts -> seamless 1-sentence inline input + link to #publishing-accounts
+    // Zero active accounts -> clean onboarding card jumping directly to #publishing-accounts
     const topRow = el('div', undefined, 'as-account-row');
-    const hintTitle = el('div');
-    hintTitle.append(
-      el('strong', '一句话概括你的人设 / 常聊方向'),
+    const titleWrap = el('div');
+    titleWrap.append(
+      el('strong', '第一步：请先在「我的账号」登记你的发布账号与一句话人设'),
       el(
         'p',
         boot?.inactive_account_count > 0
-          ? `提示：你在「我的账号」中有 ${boot.inactive_account_count} 个已停用账号，点右侧去重新启用即可直接使用；也可先在下方填一句话人设直接开写。`
-          : '正式登记账号时填写一句话概括即可长期复用；现在还没登记账号？直接在下方填一句话也能马上写稿。',
+          ? `提示：你在「我的账号」中有 ${boot.inactive_account_count} 个已停用账号，重新勾选“使用中”即可直接开始创作。`
+          : '登记账号时写一句人设概括（上方配有全赛道参考示例），创作台就会自动按该账号为你定制选题想法与匹配热点。',
         'as-header-sub'
       )
     );
-    const goRegLink = el('a', '去「我的账号」正式登记 →', 'as-btn sm primary');
-    goRegLink.href = '#publishing-accounts';
-    topRow.append(hintTitle, goRegLink);
+    const goBtn = el('button', '➕ 去「我的账号」登记账号 →', 'as-btn primary');
+    goBtn.type = 'button';
+    goBtn.addEventListener('click', () => jumpToPublishingAccounts({ openNew: true }));
+    topRow.append(titleWrap, goBtn);
     bar.append(topRow);
 
-    const posInp = el('input', undefined, 'as-input');
-    posInp.type = 'text';
-    posInp.maxLength = 400;
-    posInp.placeholder = '例如：二胎宝妈，常记录一家四口不折腾的家常食养和带娃看病少跑腿经验';
-    posInp.value = customPositioningText;
-    posInp.addEventListener('input', () => { customPositioningText = posInp.value; });
-    bar.append(posInp);
-
-    const examples = boot?.presets?.positioning_examples || [];
-    if (examples.length) {
-      const exWrap = el('div', undefined, 'as-chips');
-      for (const ex of examples) {
-        const chip = el('button', `示范：${ex}`, 'as-chip');
-        chip.type = 'button';
-        chip.addEventListener('click', () => {
-          customPositioningText = ex;
-          posInp.value = ex;
-        });
-        exWrap.append(chip);
+    const refExamples = boot?.presets?.persona_reference_examples || [];
+    if (refExamples.length) {
+      const refBox = el('div', undefined, 'as-pos-examples-box');
+      refBox.append(el('p', '💡 登记账号时可参考的一句话人设示例：', 'publishing-hint'));
+      const list = el('div', undefined, 'as-chips');
+      for (const ex of refExamples) {
+        const tag = el('span', `${ex.tag}：${ex.text}`, 'as-chip');
+        tag.style.cursor = 'default';
+        list.append(tag);
       }
-      bar.append(exWrap);
+      refBox.append(list);
+      bar.append(refBox);
     }
 
     return bar;
   }
 
-  /* -------------------- Hotspots Loader -------------------- */
-  async function loadHotspots() {
+  /* -------------------- Dynamic Account-Tailored Ideas & Hotspots ([B-1], [H-1]) -------------------- */
+  async function loadIdeas(refresh = false) {
+    const acc = activeAccount();
+    if (!acc) return;
+    const targetAccId = acc.id;
+    const targetSig = computeAccountSig(acc);
+    const reqId = ++ideasReqSeq;
+    ideasLoading = true;
+    renderWorkspace();
+
     try {
-      const acc = activeAccount();
-      const params = new URLSearchParams();
-      if (acc?.id) params.set('account_id', String(acc.id));
-      const pos = effectivePositioningText();
-      if (pos) params.set('positioning', pos.slice(0, 200));
-      const qs = params.toString() ? `?${params.toString()}` : '';
-      const res = await studioApi(`/hotspots${qs}`);
-      hotspots = res.items || [];
-      hotspotsLoaded = true;
-      if (opened && scopeMode === 'mine' && createMode === 'hotspot') {
-        renderWorkspace();
+      const qs = new URLSearchParams({ account_id: String(targetAccId) });
+      if (refresh) qs.set('refresh', '1');
+      const res = await studioApi(`/ideas?${qs.toString()}`);
+      if (reqId !== ideasReqSeq || activeAccount()?.id !== targetAccId) return;
+      ideasItems = res.items || [];
+      ideasTrackLabel = res.track_label || '';
+      ideasLoadedForSig = targetSig;
+    } catch (err) {
+      if (err?.name === 'AbortError') return;
+      if (reqId === ideasReqSeq) setStatus(err.message, 'error');
+    } finally {
+      if (reqId === ideasReqSeq) {
+        ideasLoading = false;
+        if (opened && scopeMode === 'mine' && createMode === 'question') {
+          renderWorkspace();
+        }
       }
-    } catch {
-      hotspotsLoaded = true;
     }
   }
 
-  /* -------------------- Step 1: Topic & Angle Generation (Option A) -------------------- */
+  async function loadHotspots(refresh = false) {
+    const acc = activeAccount();
+    if (!acc) return;
+    const targetAccId = acc.id;
+    const targetSig = computeAccountSig(acc);
+    const reqId = ++hotspotsReqSeq;
+    hotspotsLoading = true;
+    renderWorkspace();
+
+    try {
+      const qs = new URLSearchParams({ account_id: String(targetAccId) });
+      if (refresh) qs.set('refresh', '1');
+      const res = await studioApi(`/hotspots?${qs.toString()}`);
+      if (reqId !== hotspotsReqSeq || activeAccount()?.id !== targetAccId) return;
+      hotspots = res.items || [];
+      hotspotsTrackLabel = res.track_label || '';
+      hotspotsLoadedForSig = targetSig;
+    } catch (err) {
+      if (err?.name === 'AbortError') return;
+      if (reqId === hotspotsReqSeq) setStatus(err.message, 'error');
+    } finally {
+      if (reqId === hotspotsReqSeq) {
+        hotspotsLoading = false;
+        if (opened && scopeMode === 'mine' && createMode === 'hotspot') {
+          renderWorkspace();
+        }
+      }
+    }
+  }
+
+  /* -------------------- Step 0 + Step 1: Dual-Track Research & 3 Angles -------------------- */
   async function requestTopicAngles() {
-    if (draftInputText.trim().length < 2) {
-      setStatus(createMode === 'imitate' ? '请先粘贴参考好帖文案' : '请先输入或点选一个要写的主题', 'error');
-      $('as-topic-main-input')?.focus();
+    const acc = activeAccount();
+    if (!acc) {
+      setStatus('请先在「我的账号」登记并启用一个发布账号', 'error');
       return;
     }
-    const acc = activeAccount();
-    const posText = effectivePositioningText();
-    if (!acc && posText.length < 2) {
-      setStatus('请先在顶部用一句话概括你的人设或常聊方向（也可点示范填入）', 'error');
+    if (draftInputText.trim().length < 2) {
+      setStatus(createMode === 'imitate' ? '请先粘贴参考好帖文案' : '请先点选或输入一个要写的主题', 'error');
+      $('as-topic-main-input')?.focus();
       return;
     }
 
     anglesLoading = true;
     renderWorkspace();
-    setStatus('正在按「选题三问」与你的账号定位构思 3 个差异化切入角度（约 6~12 秒）…');
+    setStatus('正在实时联网查证事件完整原文与本赛道专业口径，并构思 3 个切入角度（约 6~12 秒）…');
 
     try {
       const res = await studioApi('/angles', 'POST', {
-        publishing_account_id: acc ? acc.id : null,
-        custom_positioning: acc ? posText : customPositioningText.trim(),
+        publishing_account_id: acc.id,
         source_kind: createMode,
         source_input: draftInputText.trim(),
         target_topic: createMode === 'imitate' ? draftTargetTopic.trim() : '',
         topic_id: createMode === 'hotspot' && selectedHotspot?.topic_id ? selectedHotspot.topic_id : null,
+        hotspot_summary: createMode === 'hotspot' && selectedHotspot?.news_summary ? selectedHotspot.news_summary : '',
+        account_bridge: createMode === 'hotspot' && selectedHotspot?.account_bridge ? selectedHotspot.account_bridge : '',
       });
       angleCandidates = (res.angles || []).map(a => ({ ...a }));
-      setStatus('已生成 3 个切入角度！挑一个最顺眼的（标题可顺手微调），点击即可生成全稿并自动渲染 2K 封面实图。', 'ok');
+      currentResearchBrief = res.research_brief || null;
+      currentResearchToken = res.research_token || '';
+      setStatus('已完成原文与专业口径核查！请在下方核对事实依据并挑 1 个切入角度（标题可顺手微调）。', 'ok');
       anglesLoading = false;
       renderWorkspace();
       $('as-angles-panel')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
@@ -481,7 +552,7 @@ const agentStudio = (() => {
 
   async function createPostFromAngle(angleItem, editedTitle, triggerBtn) {
     const acc = activeAccount();
-    const posText = effectivePositioningText();
+    if (!acc) return;
     const finalTitle = (editedTitle || angleItem.draft_title || '').trim();
     if (finalTitle.length < 2) {
       setStatus('请保留至少 2 个字的拟定发布标题', 'error');
@@ -491,9 +562,9 @@ const agentStudio = (() => {
     const panelBtns = Array.from(document.querySelectorAll('#as-angles-panel button'));
     for (const b of panelBtns) b.disabled = true;
     if (triggerBtn) {
-      triggerBtn.textContent = '正在撰写全稿并准备 2K 封面（约 12~18 秒）…';
+      triggerBtn.textContent = '正在按已核实资料写全稿并准备 2K 封面（约 12~18 秒）…';
     }
-    setStatus(`已锁定角度《${finalTitle}》，正在生成连续答疑内页、去 AI 腔正文与作者首评…`);
+    setStatus(`已锁定《${finalTitle}》，正在结合已核实事实与专业口径撰写内页、短正文与作者首评…`);
 
     try {
       const anglePayload = {
@@ -509,12 +580,12 @@ const agentStudio = (() => {
       };
 
       const created = await studioApi('/posts', 'POST', {
-        publishing_account_id: acc ? acc.id : null,
-        custom_positioning: acc ? posText : customPositioningText.trim(),
+        publishing_account_id: acc.id,
         source_kind: createMode,
         source_input: draftInputText.trim(),
         target_topic: createMode === 'imitate' ? draftTargetTopic.trim() : '',
         topic_id: createMode === 'hotspot' && selectedHotspot?.topic_id ? selectedHotspot.topic_id : null,
+        research_token: currentResearchToken,
         selected_angle: anglePayload,
         selected_title: finalTitle,
         visual_style: selectedVisualStyle,
@@ -526,14 +597,13 @@ const agentStudio = (() => {
       renderWorkspace();
       $('as-active-post-card')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 
-      // Enforce [H-2]: Only auto-submit real 2K cover image when generated by live LLM and daily quota > 0
       const isTemplateFallback = String(created.generator || '').startsWith('template');
       const hasQuota = (boot?.quota?.remaining ?? 0) > 0;
       if (!isTemplateFallback && hasQuota) {
-        setStatus('全套文案已就绪！正在为你自动渲染第 1 张 2K 封面实图，封面与标题满意后再点一键生成其余内页…', 'ok');
+        setStatus('全套文案已就绪！正在为你自动渲染第 1 张 2K 封面实图，先看双列预览与封面满意后再一键生成内页…', 'ok');
         void submitSingleCardImage(created.id, 1, false);
       } else if (!hasQuota) {
-        setStatus('全套文案已生成！今日 2K 配图额度已用满，你可先复制或微调文案，明日 0 点自动恢复配图额度。', '');
+        setStatus('全套文案已生成！今日 2K 配图额度已用满，明日 0 点自动恢复配图额度。', '');
       } else {
         setStatus('已生成基础图文框架稿，请确认封面大字后点击第 1 页「🎨 生成 2K 封面图」。', 'ok');
       }
@@ -546,6 +616,68 @@ const agentStudio = (() => {
     }
   }
 
+  /* -------------------- Safe Research Brief Panel ([B-2]) -------------------- */
+  function buildResearchBriefBox(brief) {
+    if (!brief || (!brief.event_facts?.length && !brief.domain_guardrails?.length)) return null;
+    const box = el('div', undefined, 'as-research-box');
+
+    const headRow = el('div', undefined, 'as-header-meta');
+    headRow.append(
+      el(
+        'span',
+        brief.web_searched ? '🌐 已实时联网核实原文与规则' : '📚 已匹配本赛道专业口径依据',
+        'as-badge'
+      )
+    );
+    if (brief.track_label) {
+      headRow.append(el('span', `账号专业赛道：${brief.track_label}`, 'as-badge neutral'));
+    }
+    box.append(headRow);
+
+    if (Array.isArray(brief.event_facts) && brief.event_facts.length) {
+      const ul = el('ul', undefined, 'as-research-list');
+      for (const fact of brief.event_facts) {
+        ul.append(el('li', fact));
+      }
+      box.append(ul);
+    }
+
+    if (Array.isArray(brief.sources) && brief.sources.length) {
+      const pills = el('div', undefined, 'as-source-pills');
+      for (const src of brief.sources) {
+        const labelText = src.media ? `${src.media}：${src.title}` : src.title;
+        if (src.url && /^https?:\/\//i.test(src.url)) {
+          const link = el('a', `🔗 ${labelText}`, 'as-source-pill');
+          link.href = src.url;
+          link.target = '_blank';
+          link.rel = 'noopener noreferrer nofollow';
+          pills.append(link);
+        } else {
+          pills.append(el('span', `📄 ${labelText}`, 'as-source-pill'));
+        }
+      }
+      box.append(pills);
+    }
+
+    if (Array.isArray(brief.domain_guardrails) && brief.domain_guardrails.length) {
+      const det = el('details');
+      const sum = el('summary', `查看已挂载的「${brief.track_label || '本赛道'}」专业防错标尺（${brief.domain_guardrails.length}条）`);
+      sum.style.fontSize = '12px';
+      sum.style.fontWeight = '600';
+      sum.style.color = '#0f766e';
+      sum.style.cursor = 'pointer';
+      const gList = el('ul', undefined, 'as-research-list');
+      gList.style.marginTop = '6px';
+      for (const g of brief.domain_guardrails) {
+        gList.append(el('li', g));
+      }
+      det.append(sum, gList);
+      box.append(det);
+    }
+
+    return box;
+  }
+
   function buildAnglesSection() {
     if (!angleCandidates.length) return null;
     const sec = el('section', undefined, 'as-angles-section');
@@ -554,15 +686,18 @@ const agentStudio = (() => {
     const head = el('div', undefined, 'as-card-head');
     const hLeft = el('div');
     hLeft.append(
-      el('h2', '第一步确认：挑 1 个切入角度（均已过「选题三问」与封面遮字检查）'),
-      el('p', '拟定标题与封面大字互补不泄底；你可直接在框内顺手改标题，点选后立刻生成全稿并自动画第 1 张 2K 封面实图。')
+      el('h2', '第一步确认：核对原文事实 → 挑 1 个贴合你账号本行的切入角度'),
+      el('p', '均已过「选题三问」与封面遮字检查；标题可顺手微调，点选后立刻生成全稿并自动渲染第 1 张 2K 封面实图。')
     );
-    const regenBtn = el('button', anglesLoading ? '重新构思中…' : '🔄 换一批切入角度', 'as-btn sm');
+    const regenBtn = el('button', anglesLoading ? '重新调研构思中…' : '🔄 换一批切入角度', 'as-btn sm');
     regenBtn.type = 'button';
     regenBtn.disabled = anglesLoading;
     regenBtn.addEventListener('click', () => { void requestTopicAngles(); });
     head.append(hLeft, regenBtn);
     sec.append(head);
+
+    const researchNode = buildResearchBriefBox(currentResearchBrief);
+    if (researchNode) sec.append(researchNode);
 
     const grid = el('div', undefined, 'as-angles-grid');
     angleCandidates.forEach((ang, idx) => {
@@ -624,7 +759,7 @@ const agentStudio = (() => {
     return sec;
   }
 
-  /* -------------------- 2K Card Rendering & Fencing ([H-1]) -------------------- */
+  /* -------------------- 2K Card Rendering & Fencing -------------------- */
   function renderCardFrameAndActions(card, refs) {
     const { frameEl, statusBadgeEl, actionsEl } = refs;
     frameEl.replaceChildren();
@@ -662,7 +797,7 @@ const agentStudio = (() => {
       ph.append(
         el('div', undefined, 'as-spinner'),
         el('div', '正在渲染 1776×2368 2K 真实摄影图…', 'as-mock-headline'),
-        el('div', '约需 15~25 秒，完成后自动点亮，期间可随时看改下方正文', 'as-mock-subtext')
+        el('div', '约需 15~25 秒，完成后自动同步到上方手机双列预览', 'as-mock-subtext')
       );
       frameEl.append(ph);
     } else {
@@ -720,7 +855,10 @@ const agentStudio = (() => {
     card.render_text = payload.render_text;
     card.image_status = 'processing';
     card.fail_reason = '';
-    if (isCurrent && refs) renderCardFrameAndActions(card, refs);
+    if (isCurrent) {
+      if (refs) renderCardFrameAndActions(card, refs);
+      if (pageNo === 1) syncFeedMockPreview(card);
+    }
 
     try {
       const res = await studioApi(`/posts/${targetPostId}/cards/${pageNo}/image`, 'POST', payload);
@@ -733,8 +871,7 @@ const agentStudio = (() => {
         if (currentPost && currentPost.id === targetPostId) {
           const idx = currentPost.cards.findIndex(c => c.page_no === pageNo);
           if (idx >= 0) currentPost.cards[idx] = res.card;
-          const liveRefs = cardDomMap.get(pageNo);
-          if (liveRefs) renderCardFrameAndActions(res.card, liveRefs);
+          refreshSingleCardVisualDom(res.card);
           schedulePolling();
         }
       }
@@ -744,8 +881,7 @@ const agentStudio = (() => {
       card.fail_reason = err.message;
       updateCachedPostCard(targetPostId, card);
       if (currentPost && currentPost.id === targetPostId) {
-        const liveRefs = cardDomMap.get(pageNo);
-        if (liveRefs) renderCardFrameAndActions(card, liveRefs);
+        refreshSingleCardVisualDom(card);
         setStatus(err.message, 'error');
       }
     }
@@ -800,15 +936,17 @@ const agentStudio = (() => {
     };
   }
 
-  /* -------------------- Main Single-Screen Workspace -------------------- */
+  /* -------------------- Topic Composer Card (Account-Aware Ideas & Hotspots) -------------------- */
   function buildTopicComposerCard() {
+    const acc = activeAccount();
+    if (!acc) return null;
     const presets = boot?.presets || {};
     const composer = el('section', undefined, 'as-card');
     const head = el('div', undefined, 'as-card-head');
     const hLeft = el('div');
     hLeft.append(
-      el('h2', '选话题 → 两步生成爆款图文与 2K 真实摄影配图'),
-      el('p', '第一步先出 3 个「选题三问」切入角度供你拍板；第二步自动锁定封面与标题出全稿，封面满意再一键出齐内页。')
+      el('h2', '选话题 → 联网查证完整事实 → 两步出全稿与 2K 配图'),
+      el('p', '选题推荐与热点切法均已按上方账号人设实时定制；点选后自动联网搜完整原文与专业口径。')
     );
     head.append(hLeft);
     composer.append(head);
@@ -816,8 +954,8 @@ const agentStudio = (() => {
     const modeBar = el('div', undefined, 'as-mode-bar');
     modeBar.setAttribute('role', 'tablist');
     const modes = [
-      ['question', '💬 写我的想法 / 客户常问'],
-      ['hotspot', '🔥 选今日匹配热点'],
+      ['question', '💬 写我的想法（按账号推荐）'],
+      ['hotspot', '🔥 选今日匹配热点（带切法建议）'],
       ['imitate', '📋 贴参考好帖借结构'],
     ];
     for (const [mKey, mLabel] of modes) {
@@ -828,61 +966,119 @@ const agentStudio = (() => {
       b.addEventListener('click', () => {
         createMode = mKey;
         angleCandidates = [];
-        if (mKey === 'hotspot' && !hotspotsLoaded) void loadHotspots();
+        currentResearchBrief = null;
+        currentResearchToken = '';
         renderWorkspace();
+        ensureActiveTabRecommendationsLoaded();
       });
       modeBar.append(b);
     }
     composer.append(modeBar);
 
-    if (createMode === 'hotspot') {
+    if (createMode === 'question') {
+      const ideaBlock = el('div', undefined, 'as-field-block');
+      ideaBlock.style.marginBottom = '12px';
+      const ideaHead = el('div', undefined, 'as-label');
+      ideaHead.append(
+        el(
+          'span',
+          `💡 结合「${acc.name}」为你定制的选题方向${ideasTrackLabel ? `（${ideasTrackLabel}）` : ''}：`
+        )
+      );
+      const refreshIdeasBtn = el('button', ideasLoading ? '正在定制推荐…' : '🔄 换一批推荐', 'as-btn sm');
+      refreshIdeasBtn.type = 'button';
+      refreshIdeasBtn.disabled = ideasLoading;
+      refreshIdeasBtn.addEventListener('click', () => { void loadIdeas(true); });
+      ideaHead.append(refreshIdeasBtn);
+      ideaBlock.append(ideaHead);
+
+      if (ideasLoading && !ideasItems.length) {
+        ideaBlock.append(el('p', '正在按你的账号一句话人设生成对口选题想法…', 'as-header-sub'));
+      } else {
+        const ideaGrid = el('div', undefined, 'as-idea-grid');
+        for (const item of ideasItems) {
+          const card = el('button', undefined, 'as-idea-card');
+          card.type = 'button';
+          if (draftInputText.trim() === item.title) card.classList.add('selected');
+          card.append(
+            el('span', item.title, 'as-idea-title'),
+            el('span', `🎯 ${item.why_fit || '贴合账号人设高收藏痛点'}`, 'as-idea-why')
+          );
+          card.addEventListener('click', () => {
+            draftInputText = item.title;
+            angleCandidates = [];
+            currentResearchBrief = null;
+            currentResearchToken = '';
+            renderWorkspace();
+          });
+          ideaGrid.append(card);
+        }
+        ideaBlock.append(ideaGrid);
+      }
+      composer.append(ideaBlock);
+    } else if (createMode === 'hotspot') {
+      const hsToolbar = el('div', undefined, 'as-label');
+      hsToolbar.style.marginBottom = '10px';
+      hsToolbar.append(
+        el(
+          'span',
+          `🔥 已结合「${acc.name}」人设与热搜新闻原文筛出可切入话题${hotspotsTrackLabel ? `（${hotspotsTrackLabel}）` : ''}：`
+        )
+      );
+      const refreshHsBtn = el('button', hotspotsLoading ? '正在筛查热榜原文…' : '🔄 重新匹配热点', 'as-btn sm');
+      refreshHsBtn.type = 'button';
+      refreshHsBtn.disabled = hotspotsLoading;
+      refreshHsBtn.addEventListener('click', () => { void loadHotspots(true); });
+      hsToolbar.append(refreshHsBtn);
+      composer.append(hsToolbar);
+
       const hsGrid = el('div', undefined, 'as-hotspot-grid');
-      if (!hotspotsLoaded) {
-        hsGrid.append(el('p', '正在按你的账号定位匹配今日热点…', 'as-header-sub'));
+      if (hotspotsLoading && !hotspots.length) {
+        hsGrid.append(el('p', '正在读取实时热榜原文摘要并筛选适合你账号的话题…', 'as-header-sub'));
       } else {
         for (const hs of hotspots) {
           const item = el('button', undefined, 'as-hotspot-item');
           item.type = 'button';
           if (selectedHotspot && selectedHotspot.title === hs.title) item.classList.add('selected');
-          item.append(
-            el('span', hs.track_label || '今日热点', 'as-hotspot-tag'),
-            el('span', hs.suggested_angle || hs.title, 'as-hotspot-title'),
-            el('span', `原话题：${hs.title}｜${hs.anchor}`, 'as-hotspot-anchor')
+
+          const isRealtime = hs.source_type === 'realtime';
+          const badge = el(
+            'span',
+            isRealtime ? '🔥 今日实时热榜' : `📈 ${hs.track_label || '赛道高频热议'}`,
+            isRealtime ? 'as-hotspot-tag' : 'as-hotspot-tag track'
           );
+          item.append(badge, el('span', hs.title, 'as-hotspot-title'));
+
+          if (hs.account_bridge) {
+            const bridgeBox = el('div', undefined, 'as-hotspot-bridge');
+            bridgeBox.append(el('strong', '🎯 结合本号切法：'), document.createTextNode(hs.account_bridge));
+            item.append(bridgeBox);
+          }
+          if (hs.news_summary && hs.news_summary !== hs.anchor) {
+            item.append(
+              el('span', `原文脉络：${hs.news_summary.slice(0, 88)}${hs.news_summary.length > 88 ? '…' : ''}`, 'as-hotspot-anchor')
+            );
+          }
+
           item.addEventListener('click', () => {
             selectedHotspot = hs;
             draftInputText = hs.title;
             angleCandidates = [];
+            currentResearchBrief = null;
+            currentResearchToken = '';
             renderWorkspace();
           });
           hsGrid.append(item);
         }
       }
       composer.append(hsGrid);
-    } else if (createMode === 'question') {
-      const capBlock = el('div', undefined, 'as-field-block');
-      capBlock.style.marginBottom = '10px';
-      capBlock.append(el('div', '💡 没灵感？点一下高频生活与办事话题直接填入：', 'as-label'));
-      const capChips = el('div', undefined, 'as-chips');
-      for (const q of presets.question_capsules || []) {
-        const c = el('button', q, 'as-chip');
-        c.type = 'button';
-        c.addEventListener('click', () => {
-          draftInputText = q;
-          angleCandidates = [];
-          renderWorkspace();
-        });
-        capChips.append(c);
-      }
-      capBlock.append(capChips);
-      composer.append(capBlock);
     }
 
     const inputBlock = el('div', undefined, 'as-field-block');
     const lblMap = {
-      question: '输入你想聊的一个具体问题、生活观察或常见误区：',
-      hotspot: '已选热点话题（也可补充你想结合的生活场景）：',
-      imitate: '① 粘贴参考好帖文案（必填，AI 只拆解钩子与分页推进节奏，绝不照抄原句）：',
+      question: '输入或微调你想写的具体问题 / 选购对比 / 客户常见纠结：',
+      hotspot: '已选话题（点下方按钮将自动联网搜完整报道与本赛道专业规则，也可在此补充你的侧重点）：',
+      imitate: '① 粘贴参考好帖文案（必填，仅拆解开篇钩子与分页节奏，内容 100% 重新原创）：',
     };
     inputBlock.append(el('label', lblMap[createMode], 'as-label'));
     const mainTa = el('textarea', undefined, 'as-textarea');
@@ -891,7 +1087,7 @@ const agentStudio = (() => {
     mainTa.maxLength = 3500;
     mainTa.placeholder = createMode === 'imitate'
       ? '在此粘贴参考笔记的标题与正文（不超过 3500 字）…'
-      : '例如：天冷下班不想大动干戈，有哪些15分钟能端上桌的热乎家常砂锅菜？';
+      : `例如围绕「${acc.positioning.slice(0, 18)}」输入一个具体读者常问的问题…`;
     mainTa.value = draftInputText;
     mainTa.addEventListener('input', () => { draftInputText = mainTa.value; });
     inputBlock.append(mainTa);
@@ -905,7 +1101,7 @@ const agentStudio = (() => {
       const targetInp = el('input', undefined, 'as-input');
       targetInp.type = 'text';
       targetInp.maxLength = 200;
-      targetInp.placeholder = '例如：异地就医手机备案步骤 / 一周不重样快手暖身汤…';
+      targetInp.placeholder = '例如：少儿0免赔医疗险和长期百万医疗怎么搭 / 异地就医手机备案步骤…';
       targetInp.value = draftTargetTopic;
       targetInp.addEventListener('input', () => { draftTargetTopic = targetInp.value; });
       targetBlock.append(tLbl, targetInp);
@@ -928,7 +1124,7 @@ const agentStudio = (() => {
 
     const step1Btn = el(
       'button',
-      anglesLoading ? '正在构思 3 个切入角度…' : '✨ 第一步：生成 3 个切入角度（含选题三问）',
+      anglesLoading ? '🌐 正在联网查证原文并构思角度…' : '✨ 第一步：联网查证事实 + 生成 3 个切入角度',
       'as-btn accent lg'
     );
     step1Btn.type = 'button';
@@ -940,8 +1136,33 @@ const agentStudio = (() => {
     return composer;
   }
 
+  /* -------------------- Step 2: Active Post Workspace, Dual-Column Preview & Freeform Refine -------------------- */
+  async function executePostRefine(postId, instructionText) {
+    const cleanInst = (instructionText || '').trim();
+    if (cleanInst.length < 2 || refineLoading) return;
+    refineLoading = true;
+    renderWorkspace();
+    setStatus(`AI 正在按你的指令「${cleanInst.slice(0, 36)}」调整文案（已生成的 2K 配图不会丢失）…`);
+    try {
+      const refined = await studioApi(`/posts/${postId}/refine`, 'POST', { instruction: cleanInst });
+      updateCachedPost(refined);
+      if (currentPost && currentPost.id === postId) {
+        currentPost = refined;
+        customRefineText = '';
+        setStatus('AI 改稿已完成！', 'ok');
+      }
+    } catch (err) {
+      if (err?.name !== 'AbortError') setStatus(err.message, 'error');
+    } finally {
+      refineLoading = false;
+      renderWorkspace();
+      schedulePolling();
+    }
+  }
+
   function buildActivePostWorkspace(post) {
     cardDomMap.clear();
+    feedPreviewRefs = null;
     const isOwner = Boolean(post.owner_id === state.user?.id && scopeMode === 'mine');
     const wrap = el('section', undefined, 'as-card');
     wrap.id = 'as-active-post-card';
@@ -952,13 +1173,13 @@ const agentStudio = (() => {
       el(
         'h2',
         isOwner
-          ? '第二步：核对 2K 封面与标题 → 一键出齐内页、正文与作者首评'
+          ? '第二步：核对双列 2K 封面与标题 → 一键出齐内页、正文与作者首评'
           : `只读审阅：${post.selected_title}（作者：${post.owner_name || '机构成员'}）`
       ),
       el(
         'p',
         post.positioning_snapshot
-          ? `出稿人设快照：${post.positioning_snapshot}`
+          ? `账号人设：${post.positioning_snapshot}`
           : '配图采用生产级即梦 2K（1776×2368）真实摄影直出，无边框无海报模板感。'
       )
     );
@@ -966,7 +1187,9 @@ const agentStudio = (() => {
     const hRight = el('div', undefined, 'as-header-meta');
     if (isOwner) {
       const saveAllBtn = el('button', '💾 保存文字修改', 'as-btn sm');
+      saveAllBtn.id = 'as-save-post-btn';
       saveAllBtn.type = 'button';
+      saveAllBtn.disabled = refineLoading;
       saveAllBtn.addEventListener('click', async () => {
         const updates = collectPostFormUpdates();
         if (!updates) return;
@@ -977,7 +1200,6 @@ const agentStudio = (() => {
         saveAllBtn.disabled = true;
         try {
           const saved = await studioApi(`/posts/${targetId}`, 'PUT', updates);
-          // Preserve in-flight local active_task_id if Stage B/C raced with PUT ([M-2])
           for (const c of saved.cards || []) {
             if (c.image_status === 'processing' && !c.active_task_id && prevTaskIds.get(c.page_no)) {
               c.active_task_id = prevTaskIds.get(c.page_no);
@@ -993,12 +1215,13 @@ const agentStudio = (() => {
         } catch (err) {
           if (err?.name !== 'AbortError') setStatus(err.message, 'error');
         } finally {
-          saveAllBtn.disabled = false;
+          saveAllBtn.disabled = refineLoading;
         }
       });
 
       const delBtn = el('button', '删除本稿', 'as-btn sm');
       delBtn.type = 'button';
+      delBtn.disabled = refineLoading;
       delBtn.addEventListener('click', async () => {
         if (!window.confirm(`确定删除稿件《${post.selected_title}》吗？`)) return;
         try {
@@ -1018,7 +1241,10 @@ const agentStudio = (() => {
 
     const stack = el('div', undefined, 'as-form-grid');
 
-    // Show locked angle & 3-question summary if available
+    // Show persisted research brief facts & sources if available
+    const persistedResearchNode = buildResearchBriefBox(post.research_brief);
+    if (persistedResearchNode) stack.append(persistedResearchNode);
+
     if (post.selected_angle && post.selected_angle.who_stops) {
       const angInfo = el('div', undefined, 'as-publish-reminder');
       angInfo.append(
@@ -1030,7 +1256,6 @@ const agentStudio = (() => {
       stack.append(angInfo);
     }
 
-    // Dynamic Compliance / Anti-Shadowban / Methodology Notices
     if (Array.isArray(post.compliance_notices) && post.compliance_notices.length) {
       const noticeBox = el('div', undefined, 'as-notice-box');
       for (const n of post.compliance_notices) {
@@ -1039,9 +1264,11 @@ const agentStudio = (() => {
       stack.append(noticeBox);
     }
 
-    // 1. Title Picker + Char Counter + Copy
+    // 1. Title Picker + Mobile Dual-Column Feed Preview ([M-1])
+    const titleFeedLayout = el('div', undefined, 'as-title-feed-layout');
+
     const titleBlock = el('div', undefined, 'as-field-block');
-    const titleLbl = el('div', '① 发布标题（大白话不泄底，与封面大字互补，≤20字最佳）', 'as-label');
+    const titleLbl = el('div', '① 发布标题（大白话不泄底，与右侧双列封面大字互补，≤20字最佳）', 'as-label');
     const titleLenHint = el('small', `当前 ${(post.selected_title || '').length}/20 字`);
     titleLbl.append(titleLenHint);
     titleBlock.append(titleLbl);
@@ -1051,7 +1278,7 @@ const agentStudio = (() => {
       for (const opt of post.title_options) {
         const chip = el('button', opt, 'as-chip');
         chip.type = 'button';
-        chip.disabled = !isOwner;
+        chip.disabled = !isOwner || refineLoading;
         chip.setAttribute('aria-pressed', String(post.selected_title === opt));
         chip.addEventListener('click', () => {
           post.selected_title = opt;
@@ -1061,6 +1288,7 @@ const agentStudio = (() => {
           for (const b of tChips.querySelectorAll('button')) {
             b.setAttribute('aria-pressed', String(b.textContent === opt));
           }
+          syncFeedMockPreview(post.cards?.[0]);
         });
         tChips.append(chip);
       }
@@ -1076,13 +1304,32 @@ const agentStudio = (() => {
     titleInp.value = post.selected_title;
     titleInp.addEventListener('input', () => {
       titleLenHint.textContent = `当前 ${titleInp.value.trim().length}/20 字`;
+      syncFeedMockPreview(post.cards?.[0]);
     });
     const copyTitleBtn = el('button', '📋 复制标题', 'as-btn sm primary');
     copyTitleBtn.type = 'button';
     copyTitleBtn.addEventListener('click', () => { void copyText(titleInp.value.trim(), '发布标题已复制'); });
     titleInputRow.append(titleInp, copyTitleBtn);
     titleBlock.append(titleInputRow);
-    stack.append(titleBlock);
+
+    // Mobile Dual-Column Feed Card Preview (184px realistic XHS waterfall check)
+    const mockWrap = el('div', undefined, 'as-feed-mock-wrap');
+    mockWrap.append(el('span', '📱 手机双列信息流预览', 'as-feed-mock-caption'));
+    const mockCard = el('div', undefined, 'as-feed-mock');
+    const mockThumb = el('div', undefined, 'as-feed-mock-thumb');
+    const mockTitle = el('div', post.selected_title || '未命名标题', 'as-feed-mock-title');
+    const mockAuthor = el('div', undefined, 'as-feed-mock-author');
+    mockAuthor.append(
+      el('span', post.account_name || post.persona_name || state.user?.display_name || '我的账号'),
+      el('span', '♡ 赞')
+    );
+    mockCard.append(mockThumb, mockTitle, mockAuthor);
+    mockWrap.append(mockCard);
+    feedPreviewRefs = { thumbEl: mockThumb, titleEl: mockTitle };
+    syncFeedMockPreview(post.cards?.[0]);
+
+    titleFeedLayout.append(titleBlock, mockWrap);
+    stack.append(titleFeedLayout);
 
     // 2. 3:4 2K Image Cards Studio
     const cardsBlock = el('div', undefined, 'as-field-block');
@@ -1204,7 +1451,7 @@ const agentStudio = (() => {
     cardsBlock.append(cardsGrid);
     stack.append(cardsBlock);
 
-    // 3. Copyable Caption Body + Hashtags + Standalone Author First Comment + Quick AI Refine
+    // 3. Copyable Caption Body + Hashtags + Standalone First Comment + Freeform Conversational AI Refine
     const copyGrid = el('div', undefined, 'as-copy-grid');
 
     const capCol = el('div', undefined, 'as-field-block');
@@ -1214,7 +1461,7 @@ const agentStudio = (() => {
 
     const capTa = el('textarea', undefined, 'as-textarea');
     capTa.id = 'as-caption-body-input';
-    capTa.rows = 9;
+    capTa.rows = 10;
     capTa.maxLength = 5000;
     capTa.readOnly = !isOwner;
     capTa.value = post.caption_body || '';
@@ -1228,7 +1475,7 @@ const agentStudio = (() => {
     tagInp.id = 'as-hashtags-input';
     tagInp.readOnly = !isOwner;
     tagInp.value = (post.hashtags || []).map(t => `#${t}`).join(' ');
-    tagInp.placeholder = '#家常食养记录 #实用避坑清单';
+    tagInp.placeholder = '#少儿医疗险 #家庭保障避坑';
 
     const copyFullBtn = el('button', '📋 一键复制完整正文（含 #话题标签）', 'as-btn primary');
     copyFullBtn.type = 'button';
@@ -1243,7 +1490,7 @@ const agentStudio = (() => {
     const cmtLbl = el('label', '④ 独立「作者首评」（发帖后立刻贴在自己评论区第1条，专破 0 评论）', 'as-label');
     const cmtTa = el('textarea', undefined, 'as-textarea');
     cmtTa.id = 'as-first-comment-input';
-    cmtTa.rows = 4;
+    cmtTa.rows = 3;
     cmtTa.maxLength = 500;
     cmtTa.readOnly = !isOwner;
     cmtTa.value = post.first_comment || '';
@@ -1257,35 +1504,49 @@ const agentStudio = (() => {
 
     if (isOwner) {
       const refineBlock = el('div', undefined, 'as-field-block');
-      refineBlock.append(el('div', '✨ 想微调口吻？点一下让 AI 改文案（已生成的 2K 配图不会丢失）：', 'as-label'));
+      refineBlock.append(el('div', '✨ 多轮协作改稿（直接打字吩咐怎么改，或点快捷指令，已生配图不会丢）：', 'as-label'));
+
+      const freeRow = el('div', undefined, 'as-header-meta');
+      const freeInp = el('input', undefined, 'as-input');
+      freeInp.type = 'text';
+      freeInp.style.flex = '1';
+      freeInp.maxLength = 280;
+      freeInp.disabled = refineLoading;
+      freeInp.placeholder = '例如：把第2页改成学平险和少儿长期医疗险的报销顺序对比…';
+      freeInp.value = customRefineText;
+      freeInp.addEventListener('input', () => { customRefineText = freeInp.value; });
+
+      const sendRefineBtn = el('button', refineLoading ? '改稿中…' : '发送指令', 'as-btn sm primary');
+      sendRefineBtn.type = 'button';
+      sendRefineBtn.disabled = refineLoading;
+      sendRefineBtn.addEventListener('click', () => {
+        if (freeInp.value.trim().length < 2) {
+          setStatus('请先输入你想调整的具体要求', 'error');
+          freeInp.focus();
+          return;
+        }
+        void executePostRefine(post.id, freeInp.value.trim());
+      });
+      freeInp.addEventListener('keydown', e => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          sendRefineBtn.click();
+        }
+      });
+      freeRow.append(freeInp, sendRefineBtn);
+      refineBlock.append(freeRow);
+
       const refineChips = el('div', undefined, 'as-chips');
       const quickPrompts = [
         '语气更像平时和朋友唠嗑，彻底去掉书面词',
-        '正文精简到350字以内，只补图里没写的实用细节',
-        '换一条更容易让读者用自身经历接话的作者首评',
+        '正文精简到350字以内，只补图里没写的条款细节',
+        '换一条更容易让读者晒自家经历或预算的作者首评',
       ];
       for (const qp of quickPrompts) {
         const b = el('button', qp, 'as-chip');
         b.type = 'button';
-        b.addEventListener('click', async () => {
-          const targetId = post.id;
-          for (const btn of refineChips.querySelectorAll('button')) btn.disabled = true;
-          setStatus(`AI 正在按「${qp}」调整文案…`);
-          try {
-            const refined = await studioApi(`/posts/${targetId}/refine`, 'POST', { instruction: qp });
-            updateCachedPost(refined);
-            if (currentPost && currentPost.id === targetId) {
-              currentPost = refined;
-              setStatus('AI 改稿已完成！', 'ok');
-              renderWorkspace();
-              schedulePolling();
-            }
-          } catch (err) {
-            if (err?.name !== 'AbortError') setStatus(err.message, 'error');
-          } finally {
-            for (const btn of refineChips.querySelectorAll('button')) btn.disabled = false;
-          }
-        });
+        b.disabled = refineLoading;
+        b.addEventListener('click', () => { void executePostRefine(post.id, qp); });
         refineChips.append(b);
       }
       refineBlock.append(refineChips);
@@ -1295,7 +1556,6 @@ const agentStudio = (() => {
     copyGrid.append(capCol, rightCol);
     stack.append(copyGrid);
 
-    // Fixed AIGC & Anti-Shadowban Publish Checklist Reminder ([M-5])
     const publishTip = el('div', undefined, 'as-publish-reminder');
     publishTip.append(
       el('strong', '📌 小红书发布前 3 秒核对：'),
@@ -1363,10 +1623,10 @@ const agentStudio = (() => {
 
     const stack = el('div', undefined, 'as-form-grid');
 
-    // Enforce [M-3]: Hide personal account positioning editor & creation composer when editor/admin is in org review mode
     if (scopeMode === 'mine') {
       stack.append(buildAccountBar());
-      stack.append(buildTopicComposerCard());
+      const composerNode = buildTopicComposerCard();
+      if (composerNode) stack.append(composerNode);
       const anglesNode = buildAnglesSection();
       if (anglesNode) stack.append(anglesNode);
     }
@@ -1393,7 +1653,7 @@ const agentStudio = (() => {
 
   async function loadBootstrap(preserveSelection = false) {
     const seq = sessionSeq;
-    setStatus('正在加载你的账号定位与图文创作台…');
+    setStatus('正在加载你的账号人设与图文工作台…');
     try {
       const data = await studioApi(`/bootstrap?scope=${scopeMode}`);
       if (seq !== sessionSeq) return;
@@ -1407,9 +1667,16 @@ const agentStudio = (() => {
         }
       } else {
         selectedAccountId = null;
-        if (!customPositioningText && boot.last_custom_positioning) {
-          customPositioningText = boot.last_custom_positioning;
-        }
+      }
+
+      // [H-1] Detect account or positioning edits after returning from #publishing-accounts -> invalidate stale caches
+      const newSig = computeAccountSig(activeAccount());
+      if (newSig !== lastAccountSig) {
+        lastAccountSig = newSig;
+        angleCandidates = [];
+        currentResearchBrief = null;
+        currentResearchToken = '';
+        selectedHotspot = null;
       }
 
       if (currentPost) {
@@ -1419,9 +1686,7 @@ const agentStudio = (() => {
 
       setStatus('');
       renderWorkspace();
-      if (scopeMode === 'mine' && !hotspotsLoaded) {
-        void loadHotspots();
-      }
+      ensureActiveTabRecommendationsLoaded();
     } catch (err) {
       if (err?.name !== 'AbortError') setStatus(err.message, 'error');
     }
@@ -1442,7 +1707,6 @@ const agentStudio = (() => {
 
     if (viewing && !opened) {
       opened = true;
-      // Re-fetch bootstrap on return from #publishing-accounts so newly registered account & 1-sentence positioning sync immediately ([M-4])
       void loadBootstrap(initialized);
       window.scrollTo(0, 0);
     } else if (!viewing && opened) {
@@ -1455,6 +1719,8 @@ const agentStudio = (() => {
 
   function reset() {
     sessionSeq++;
+    ideasReqSeq++;
+    hotspotsReqSeq++;
     opened = false;
     initialized = false;
     clearPolling();
@@ -1466,18 +1732,29 @@ const agentStudio = (() => {
     boot = null;
     scopeMode = 'mine';
     selectedAccountId = null;
-    customPositioningText = '';
+    lastAccountSig = '';
     createMode = 'question';
+    ideasItems = [];
+    ideasTrackLabel = '';
+    ideasLoadedForSig = '';
+    ideasLoading = false;
     hotspots = [];
-    hotspotsLoaded = false;
+    hotspotsTrackLabel = '';
+    hotspotsLoadedForSig = '';
+    hotspotsLoading = false;
     selectedHotspot = null;
     draftInputText = '';
     draftTargetTopic = '';
     selectedVisualStyle = 'warm_desk';
     angleCandidates = [];
+    currentResearchBrief = null;
+    currentResearchToken = '';
     anglesLoading = false;
+    refineLoading = false;
+    customRefineText = '';
     currentPost = null;
     cardDomMap.clear();
+    feedPreviewRefs = null;
     if (root()) root().replaceChildren();
     if ($('as-header-meta')) $('as-header-meta').replaceChildren();
     setStatus('');
