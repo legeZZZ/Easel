@@ -7,8 +7,42 @@ const PAGES = {
 };
 const inFlight = new Set();
 
-async function status(tabId, badge, color, title, level, notify = true) {
-  const message = {type: 'NOTE_UPLOAD_STATUS', text: title, level};
+// Compare only the current workspace member's records. Never send their data to the creator page.
+async function bindingHint(payload) {
+  const fallback = '无法读取本人登记记录。请在工作台「账号管理」核对当前登录人和在用账号。';
+  try {
+    const response = await fetch(HOST + '/api/v1/desk/publishing-accounts?scope=mine', {
+      credentials: 'include', redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(5000),
+    });
+    if (!response.ok) return fallback;
+    const {items} = await response.json();
+    if (!Array.isArray(items)) return fallback;
+    const records = items.filter(row => row.platform === 'douyin').map(row => {
+      let profile;
+      try {
+        const u = new URL(row.profile_url);
+        if (['https://douyin.com', 'https://www.douyin.com', 'https://m.douyin.com'].includes(u.origin))
+          profile = u.pathname.match(/^\/user\/([A-Za-z0-9_-]{1,200})\/?$/)?.[1];
+      } catch { /* UID-only registration */ }
+      const uid = row.platform_account === payload.account_id;
+      return {active: row.active, uid, profile, match: profile ?
+        profile === payload.account_id || profile === payload.account_profile_id : uid};
+    });
+    if (!records.length) return '当前工作台登录人名下未查到抖音账号。请确认登录人和账号归属，再登记。';
+    const active = records.filter(r => r.active);
+    const count = active.filter(r => r.match).length;
+    if (count > 1) return '多条在用记录匹配同一抖音账号。请核对是否分别用主页和 UID 重复登记。';
+    if (count === 1) return '登记信息已匹配，但服务端仍拒绝上传。请管理员核查该记录是否已绑定其他 UID，勿重复登记。';
+    if (records.some(r => r.match)) return '匹配的抖音账号已停用。请核实后在「账号管理」恢复使用。';
+    if (active.some(r => r.uid && r.profile)) return payload.account_profile_id
+      ? '数字 UID 一致，但登记主页不同。工作台优先匹配主页，请核实后更正原记录的链接。'
+      : '数字 UID 一致，当前未能核实登记的主页。请刷新作品管理页重试。';
+    return '本人名下没有匹配的在用记录。请核对工作台登录人、是否填写了短链接或自定义抖音号。';
+  } catch { return fallback; }
+}
+
+async function status(tabId, badge, color, title, level, notify = true, registration = null) {
+  const message = {type: 'NOTE_UPLOAD_STATUS', text: title, level, registration};
   await Promise.allSettled([
     chrome.action.setBadgeText({tabId, text: badge}),
     chrome.action.setBadgeBackgroundColor({tabId, color}),
@@ -53,6 +87,21 @@ chrome.action.onClicked.addListener(async tab => {
     }
     if (target.platform === 'douyin' && [404, 405].includes(response.status)) {
       await status(tab.id, '升级', '#846717', '工作台尚未启用抖音接收接口，请先部署配套后端更新', 'error');
+      return;
+    }
+    const detail = typeof result?.detail === 'string' ? result.detail : '';
+    const unmatched = response.status === 409 && detail.includes('请在本人名下登记抖音账号');
+    const conflict = response.status === 403 && detail.includes('当前抖音账号与工作台登录人或登记主页不匹配');
+    if (target.platform === 'douyin' && (unmatched || conflict)) {
+      const diagnosis = conflict ? '已有绑定与工作台登录人或登记主页不符，请先核对账号归属。' : await bindingHint(payload);
+      const profile = payload.account_profile_id;
+      const registration = {
+        uid: payload.account_id,
+        profileUrl: typeof profile === 'string' && /^[A-Za-z0-9_-]{10,200}$/.test(profile)
+          ? 'https://www.douyin.com/user/' + profile : null,
+      };
+      await status(tab.id, '核对', '#846717', '抖音账号未匹配，本次未入库。' + diagnosis,
+        'binding', true, registration);
       return;
     }
     if (!response.ok) {
