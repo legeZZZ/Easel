@@ -64,7 +64,10 @@ export function pageBatch(snapshot) {
       raw[key] = ['number', 'string'].includes(typeof row[field]) ? String(row[field]).slice(0, 80) : null;
     }
     unique.set(row.id, {
-      note_id: row.id, title: String(row.title ?? '').slice(0, 500), published_at: published,
+      note_id: row.id, title: platform === 'douyin'
+        ? Array.from(String(row.title ?? '')).slice(0, 20).join('')
+        : String(row.title ?? '').slice(0, 500),
+      published_at: published,
       published_text: String(row.post_time).slice(0, 100), captured_at: captured, cover_url: coverURL(row.cover_url, platform),
       note_type: [1, 2].includes(row.type) ? row.type : null, metrics, raw_metrics: raw,
       public_url: null, visibility: platform === 'douyin' && row.visibility === 'owner_only' ? 'owner_only' : 'unknown', link_status: 'missing', link_captured_at: null,

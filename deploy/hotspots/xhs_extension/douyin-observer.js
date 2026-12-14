@@ -7,12 +7,14 @@
   const METRICS = '/web/api/creator/item/list';
   const id = value => typeof value === 'string' && /^[1-9]\d{0,29}$/.test(value) ? value :
     Number.isSafeInteger(value) && value > 0 ? String(value) : null;
+  const profileId = value => typeof value === 'string' && /^[A-Za-z0-9_-]{10,200}$/.test(value) ? value : null;
   const scalar = value => typeof value === 'string' ? value.slice(0, 4096) :
     typeof value === 'number' && Number.isFinite(value) ? value : null;
   let accountId = null, accountProfileId = null, latestList = null, sequence = 0, generation = 0;
-  let metricsPage = null, listAccountId = null;
+  let metricsPage = null, listAccountId = null, listProfileId = null;
   function emit() {
-    window.postMessage({type: 'MCN_NOTE_OBSERVATION_V2', platform: 'douyin', accountId, accountProfileId, latestList}, ORIGIN);
+    window.postMessage({type: 'MCN_NOTE_OBSERVATION_V2', platform: 'douyin', accountId,
+      accountProfileId: accountProfileId || (latestList && listAccountId === accountId ? listProfileId : null), latestList}, ORIGIN);
   }
   function urlOf(value) {
     try {
@@ -46,7 +48,7 @@
       }
       if (latestList && listAccountId !== next) latestList = null;
       accountId = next;
-      if (typeof user.sec_uid === 'string' && /^[A-Za-z0-9_-]{10,200}$/.test(user.sec_uid)) accountProfileId = user.sec_uid;
+      accountProfileId = profileId(user.sec_uid) || profileId(user.sec_user_id) || accountProfileId;
       emit(); return;
     }
     if (request.generation !== generation || (request.accountId && request.accountId !== accountId)) return;
@@ -63,6 +65,10 @@
     const authors = new Set(body.aweme_list.map(row => id(row.author?.uid)).filter(Boolean));
     const owner = accountId || id(requestedOwner) || (authors.size === 1 ? [...authors][0] : null);
     if (!owner || authors.size > 1 || (authors.size && !authors.has(owner))) return;
+    // Only use profile IDs from authors whose exact UID matches the list owner.
+    const profiles = new Set(body.aweme_list.filter(row => id(row.author?.uid) === owner)
+      .map(row => profileId(row.author.sec_uid) || profileId(row.author.sec_user_id)).filter(Boolean));
+    listProfileId = profiles.size === 1 ? [...profiles][0] : null;
     listAccountId = owner;
     const items = new Map((Array.isArray(body.items) ? body.items : []).slice(0, 100).map(item => [id(item.id), item.metrics]));
     const rows = body.aweme_list.map(row => {

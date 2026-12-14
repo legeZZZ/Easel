@@ -142,6 +142,22 @@ class DouyinIngestTest(unittest.TestCase):
             })
             self.assertEqual(result.status_code, expected, result.text)
 
+    def test_account_detail_includes_old_posts_and_filters_private(self):
+        path = f'/api/v1/desk/publishing-accounts/{self.account["id"]}/douyin-works'
+        b = payload(private=True)
+        prefix = "测" * 19 + "📚"
+        b["notes"][0]["title"] = prefix + "历史标题"
+        b["notes"][0]["published_at"] = "2020-01-01T00:00:00Z"
+        self.assertEqual(self.upload(b).status_code, 201)
+        self.assertEqual(self.owner.get(path).raise_for_status().json()["total"], 2)
+        data = self.member.get(path).raise_for_status().json()
+        self.assertEqual(data["total"], 1)
+        self.assertEqual(data["items"][0]["note_id"], NID)
+        self.assertEqual(data["items"][0]["metrics"]["views"], 100)
+        self.assertEqual(data["items"][0]["title"], prefix)
+        self.assertNotIn(PRIVATE, str(data))
+        self.assertEqual(self.anon.get(path).status_code, 401)
+
     def test_wrong_key_and_oversize_body(self):
         b = payload()
         result = self.owner.post(UPLOAD_PATH, json=b, headers={"Origin": EXTENSION_ORIGIN, "Idempotency-Key": str(uuid4())})

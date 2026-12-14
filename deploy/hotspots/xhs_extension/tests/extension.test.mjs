@@ -95,16 +95,22 @@ test('list arriving before identity cannot be attributed to another account', as
   assert.equal(good.latest().latestList.rows[0].id,nid);
 });
 test('background selects platform endpoint, sends session and verifies receipts', async () => {
-  let click;const statuses=[], requests=[];
+  let click;const statuses=[], requests=[], messages=[];
   const data={accountSeen:true,listSeen:true,snapshot:{platform:'douyin',accountId:uid,accountProfileId:sec,batchId:randomUUID(),list:{success:true,captured_at:'2026-12-13T01:00:00Z',rows:[{id:nid,post_time:1797000000,read_count:1}]}}};
   let mode='success';
   const chrome={action:{onClicked:{addListener:cb=>click=cb},setBadgeText:async x=>statuses.push(x.text),setBadgeBackgroundColor:async()=>{},setTitle:async()=>{}},
-    tabs:{sendMessage:async(_,m)=>m.type==='READ_LOADED_NOTES'?data:undefined}};
-  const fetch=async(url,options)=>{requests.push({url,options});const payload=JSON.parse(options.body);return {ok:mode!=='missing',status:mode==='missing'?404:201,json:async()=>({status:'accepted',batch_id:payload.batch_id,accepted_count:mode==='mismatch'?2:1})};};
+    tabs:{sendMessage:async(_,m)=>m.type==='READ_LOADED_NOTES'?data:messages.push(m)}};
+  const fetch=async(url,options)=>{requests.push({url,options});const payload=JSON.parse(options.body);if(mode==='conflict')return {ok:false,status:403,json:async()=>({detail:'当前抖音账号与工作台登录人或登记主页不匹配'})};
+  if(mode==='binding')return {ok:false,status:409,json:async()=>({detail:'请在本人名下登记抖音账号，填写主页'})};
+    return {ok:mode!=='missing',status:mode==='missing'?404:201,json:async()=>({status:'accepted',batch_id:payload.batch_id,accepted_count:mode==='mismatch'?2:1})};};
   vm.runInNewContext(readFileSync(new URL('../background.js',import.meta.url),'utf8').replace("import {pageBatch} from './batch.js';",''),{chrome,pageBatch,URL,fetch,AbortSignal,TypeError});
   const tab={id:7,url:'https://creator.douyin.com/creator-micro/content/manage'};
   await click(tab);assert.equal(requests[0].url,'https://124.221.86.114/api/v1/collectors/douyin/note-batches');
   assert.equal(requests[0].options.credentials,'include');assert.equal(requests[0].options.headers['Idempotency-Key'],data.snapshot.batchId);assert.equal(statuses.at(-1),'1');
+  mode='binding';await click(tab);assert.equal(messages.at(-1).level,'binding');
+  assert.equal(messages.at(-1).registration.uid,uid);assert.equal(messages.at(-1).registration.profileUrl,'https://www.douyin.com/user/'+sec);
+  mode='conflict';await click(tab);assert.equal(messages.at(-1).registration.uid,uid);
+  mode='binding';data.snapshot.accountProfileId=null;await click(tab);assert.equal(messages.at(-1).registration.profileUrl,null);
   mode='missing';await click(tab);assert.equal(statuses.at(-1),'升级');
   mode='mismatch';await click(tab);assert.equal(statuses.at(-1),'失败');
   const count=requests.length;await click({id:7,url:'https://creator.douyin.com/other'});assert.equal(requests.length,count);
@@ -112,4 +118,63 @@ test('background selects platform endpoint, sends session and verifies receipts'
 test('media user info can supply the profile sec_uid', async () => {
   const h=harness();await h.fetch('/web/api/media/user/info/',{status_code:0,user:{uid,sec_uid:sec}});
   assert.equal(h.latest().accountId,uid);assert.equal(h.latest().accountProfileId,sec);
+});
+test('recover profile only from matching authors, including list-first loading', async () => {
+  for (const first of [true,false]) {
+    const h=harness();
+    if(first) await h.fetch(identityPath,{status_code:0,uid});
+    await h.fetch(listPath,{...response,aweme_list:[{...row,author:{uid,sec_uid:sec}}]});
+    if(!first) await h.fetch(identityPath,{status_code:0,uid});
+    assert.equal(pageBatch(snapshot(h.latest())).account_profile_id,sec);
+    await h.fetch(listPath,{...response,aweme_list:[{...row,author:{sec_uid:sec}}]});
+    assert.equal(h.latest().accountProfileId,null);
+    await h.fetch(listPath,{...response,aweme_list:[{...row,author:{uid,sec_uid:sec}},{...row,author:{uid,sec_uid:sec+'other'}}]});
+    assert.equal(h.latest().accountProfileId,null);
+  }
+});
+test('409 diagnostics distinguish profile precedence, inactive and duplicate registrations', async () => {
+  let items=[];
+  const ctx={URL,AbortSignal,chrome:{action:{onClicked:{addListener(){}}}},
+    fetch:async (url,options)=>{assert.ok(url.endsWith('/publishing-accounts?scope=mine'));assert.equal(options.credentials,'include');return {ok:true,json:async()=>({items})}}};
+  vm.runInNewContext(readFileSync(new URL('../background.js',import.meta.url),'utf8').replace("import {pageBatch} from './batch.js';",''),ctx);
+  const check=()=>ctx.bindingHint({account_id:uid,account_profile_id:sec});
+  const record={platform:'douyin',active:true,platform_account:uid};
+  assert.match(await check(),/未查到/);
+  items=[{...record,profile_url:'https://www.douyin.com/user/other'}];
+  assert.match(await check(),/登记主页不同/);
+  items=[{...record,active:false}];assert.match(await check(),/已停用/);
+  items=[record,{...record,platform_account:'alias',profile_url:'https://www.douyin.com/user/'+sec+'?from=test'}];
+  assert.match(await check(),/多条/);
+  items.shift();assert.match(await check(),/已绑定其他 UID/);
+});
+test('binding panel copies exact values separately and never invents a missing URL', async () => {
+  let receive,root;
+  const writes=[];
+  const element=()=>({style:{},children:[],append(...nodes){this.children.push(...nodes);},
+    setAttribute(k,v){this[k]=v;},attachShadow(){return root=element();}});
+  const origin='https://creator.douyin.com';
+  vm.runInNewContext(readFileSync(new URL('../page.js',import.meta.url),'utf8'),{
+    location:{origin},window:{addEventListener(){},postMessage(){}},document:{createElement:element,documentElement:element()},
+    navigator:{clipboard:{writeText:async value=>writes.push(value)}},setTimeout(){},clearTimeout(){},
+    chrome:{runtime:{id:'test',onMessage:{addListener:fn=>receive=fn}}}});
+  const render=profileUrl=>receive({type:'NOTE_UPLOAD_STATUS',level:'binding',text:'核对',registration:{uid,profileUrl}},{id:'test'});
+  const url='https://www.douyin.com/user/'+sec;
+  render(url);
+  const panel=root.children[0];
+  const buttons=()=>panel.children.flatMap(node=>node.children).filter(b=>b['aria-label']);
+  assert.deepEqual(buttons().map(b=>b['aria-label']),['复制平台账号标识','复制主页分享链接']);
+  for(const button of buttons()) await button.onclick();
+  assert.deepEqual(writes,[uid,url]);
+  panel.children=[];render(null);
+  assert.equal(buttons().length,1);
+  assert.ok(panel.children.some(n=>n.textContent.includes('未读到主页标识')));
+});
+
+test('Douyin title limit preserves non-BMP characters and leaves Xiaohongshu unchanged', () => {
+  const prefix = '测'.repeat(19) + '📚';
+  const batch = (platform,accountId,id,title) => pageBatch({platform,accountId,batchId:randomUUID(),
+    list:{success:true,captured_at:'2026-12-13T01:00:00Z',rows:[{id,title,post_time:1797000000}]}}).notes[0].title;
+  assert.equal(batch('douyin',uid,nid,prefix+'尾'),prefix);
+  assert.equal(batch('douyin',uid,nid,'短标题'),'短标题');
+  assert.equal(batch('xiaohongshu','a'.repeat(24),'b'.repeat(24),prefix+'尾'),prefix+'尾');
 });

@@ -11,7 +11,7 @@
   <link rel="stylesheet" href="/static/enterprise-hub.css?v=enterprise-hub-2">
   <script defer src="/static/dashboard.js?v=enterprise-hub-2"></script>
   <script defer src="/static/matrix.js?v=publishing-accounts-1"></script>
-  <script defer src="/static/xhs-notes.js?v=account-detail-1"></script>
+  <script defer src="/static/xhs-notes.js?v=account-detail-2"></script>
   <script defer src="/static/lingxi-report.js?v=1"></script>
   <script defer src="/static/overview-boards.js?v=overview-boards-4"></script>
   <script defer src="/static/enterprise-hub.js?v=enterprise-hub-2"></script>
@@ -325,6 +325,12 @@
           <ul id="publishing-detail-audience" class="publishing-audience-tags" aria-label="目标人群" hidden></ul>
           <a id="publishing-detail-link" target="_blank" rel="noopener noreferrer" hidden>打开平台主页</a>
         </div>
+        <section id="douyin-account-data" class="surface account-data-section" hidden>
+          <h2>抖音同步作品</h2>
+          <p id="douyin-summary" role="status"></p>
+          <div id="douyin-works" class="account-data-table"></div>
+          <button id="douyin-more" type="button" class="quiet" hidden>加载更多作品</button>
+        </section>
         <div id="xhs-account-data" hidden>
           <dl id="xhs-account-summary" class="account-summary" aria-label="同步概览"></dl>
           <section id="xhs-account-trend" class="surface account-data-section" aria-labelledby="xhs-trend-title">

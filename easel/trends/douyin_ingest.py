@@ -149,6 +149,26 @@ def store_batch(desk, owner_id, batch, request_hash):
         return receipts(batch_id, len(batch.notes)), True
 
 
+def visible_works(db, account_id, is_owner, offset):
+    from .note_ingest import sync_time
+    rows = db.execute("""
+        SELECT n.note_id,n.owner_only,o.payload,b.received_at,COUNT(*) OVER() AS total
+        FROM desk_douyin_notes n
+        JOIN desk_douyin_observations o ON o.batch_id=n.latest_batch_id AND o.note_id=n.note_id
+        JOIN desk_douyin_batches b ON b.batch_id=o.batch_id
+        WHERE n.account_id=? AND (? OR n.owner_only=0)
+        ORDER BY b.received_at DESC,n.note_id DESC LIMIT 31 OFFSET ?
+    """, (account_id, is_owner, offset)).fetchall()
+    items = []
+    for row in rows[:30]:
+        note = json.loads(row["payload"])
+        items.append({"note_id": row["note_id"], "title": note["title"][:20], "metrics": note["metrics"],
+                      "published_at": note["published_at"], "received_at": sync_time(row["received_at"]),
+                      "owner_only": bool(row["owner_only"])})
+    return {"items": items, "total": rows[0]["total"] if rows else 0,
+            "next_offset": offset + 30 if len(rows) > 30 else None}
+
+
 def matrix_rows(db, account_id, is_owner):
     """Return latest visible plugin rows and all captured IDs to suppress duplicate imports."""
     known = {row[0] for row in db.execute("SELECT note_id FROM desk_douyin_notes WHERE account_id=?", (account_id,))}
@@ -162,7 +182,7 @@ def matrix_rows(db, account_id, is_owner):
     for row in rows:
         note = json.loads(row["payload"])
         m = note["metrics"]
-        result.append({"content_key": note["note_id"], "title": note["title"],
+        result.append({"content_key": note["note_id"], "title": note["title"][:20],
                        "published_at": note["published_at"], "public_url": None,
                        "content_type": "image_text" if note["note_type"] == 1 else "video",
                        "owner_only": bool(row["owner_only"]), "source": "douyin_plugin",
