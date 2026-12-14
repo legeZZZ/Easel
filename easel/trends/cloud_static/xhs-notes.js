@@ -213,10 +213,45 @@ const xhsNotes = (() => {
     }
   }
 
+  async function loadDouyin(active, offset = 0) {
+    const next = $('douyin-more');
+    next.disabled = true;
+    status('douyin-summary', '正在读取同步作品…');
+    try {
+      const data = await api(active.path + '/douyin-works?offset=' + offset);
+      if (context !== active) return;
+      const keys = ['views', 'likes', 'comments', 'favorites', 'shares', 'average_view_seconds', 'cover_click_rate', 'danmaku'];
+      if (!offset) active.works = table($('douyin-works'), ['作品', '发布时间', '同步时间', ...keys.map(k => metrics[k])]);
+      for (const item of data.items) {
+        const row = el('tr');
+        const name = el('td', item.title || item.note_id);
+        if (item.owner_only) name.append(el('small', '仅自己可见'));
+        row.append(name, el('td', time(item.published_at)), el('td', time(item.received_at)),
+          ...keys.map(k => el('td', metricValue(k, item.metrics[k]))));
+        active.works.append(row);
+      }
+      status('douyin-summary', data.total ? '共 ' + data.total + ' 条可见作品，按同步时间排列，不限发布日期。' : '暂无可见的抖音同步作品。请核对工作台登录人和发布账号。');
+      next.hidden = data.next_offset == null;
+      next.textContent = '加载更多作品';
+      next.onclick = () => void loadDouyin(active, data.next_offset);
+    } catch (error) {
+      if (context !== active) return;
+      status('douyin-summary', error.message, true);
+      next.hidden = false;
+      next.textContent = '重试';
+      next.onclick = () => void loadDouyin(active, offset);
+    } finally {
+      if (context === active) next.disabled = false;
+    }
+  }
+
   async function loadDetail(active) {
     $('publishing-detail-refresh').disabled = true;
     $('publishing-detail-profile').hidden = true;
     $('xhs-account-data').hidden = true;
+    $('douyin-account-data').hidden = true;
+    $('douyin-works').replaceChildren();
+    $('douyin-more').hidden = true;
     status('publishing-detail-status', '正在读取账号…');
     try {
       const {account, audience_tree} = await api(active.path);
@@ -233,6 +268,11 @@ const xhsNotes = (() => {
       if (account.profile_url) profile.href = account.profile_url;
       else profile.removeAttribute('href');
       $('publishing-detail-profile').hidden = false;
+      if (account.platform === 'douyin') {
+        status('publishing-detail-status', '');
+        $('douyin-account-data').hidden = false;
+        return await loadDouyin(active);
+      }
       status('publishing-detail-status', account.platform === 'xiaohongshu' ? '' : '该平台尚未接入作品同步。');
       if (account.platform !== 'xiaohongshu') return;
       $('xhs-account-summary').replaceChildren();

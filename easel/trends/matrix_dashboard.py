@@ -331,7 +331,7 @@ def load_visible_matrix_data(
             # Never expose a private plugin work through a previously imported report row.
             private_pairs = {
                 (shanghai_minute_key(json.loads(row["payload"])["published_at"]),
-                 normalize_title_for_key(json.loads(row["payload"])["title"]))
+                 normalize_title_for_key(json.loads(row["payload"])["title"][:20]))
                 for row in db.execute("""
                     SELECT o.payload FROM desk_douyin_notes n JOIN desk_douyin_observations o
                     ON o.batch_id=n.latest_batch_id AND o.note_id=n.note_id
@@ -340,8 +340,14 @@ def load_visible_matrix_data(
             }
             plugin_pairs = {(shanghai_minute_key(row["published_at"]), normalize_title_for_key(row["title"]))
                             for row in plugin_rows} | private_pairs
-            imp_rows = [row for row in imp_rows if row["content_key"] not in plugin_ids and
-                        (shanghai_minute_key(row["published_at"]), normalize_title_for_key(row["title"])) not in plugin_pairs]
+            def duplicate_import(row):
+                key = row["content_key"]
+                pair = (shanghai_minute_key(row["published_at"]), normalize_title_for_key(row["title"][:20]))
+                if key in plugin_ids or pair in private_pairs:
+                    return True
+                return key.startswith("auto:") and pair in plugin_pairs
+
+            imp_rows = [row for row in imp_rows if not duplicate_import(row)]
             imp_rows.extend(plugin_rows)
         sync_candidates.extend(float(row["updated_at"]) for row in imp_rows)
 

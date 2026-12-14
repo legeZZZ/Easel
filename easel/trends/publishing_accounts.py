@@ -297,6 +297,16 @@ def publishing_accounts_router(desk: EditorialDesk, account) -> APIRouter:
             raise DeskError("找不到这个发布账号", 404)
         return {"account": serialize(row), "audience_tree": AUDIENCE_TREE, "is_owner": row["owner_id"] == actor["id"]}
 
+    @router.get("/{account_id}/douyin-works")
+    def douyin_works(account_id: PositiveId, offset: Annotated[int, Field(ge=0, le=9223372036854775807)] = 0,
+                     actor: dict = Depends(account)):
+        detail = get_account(account_id, actor)
+        if detail["account"]["platform"] != "douyin":
+            raise DeskError("找不到这个抖音账号", 404)
+        from .douyin_ingest import visible_works
+        with desk.archive.connect() as db:
+            return visible_works(db, account_id, detail["is_owner"], offset)
+
     @router.post("", status_code=201)
     def register(data: PublishingAccountInput, actor: dict = Depends(account)):
         now = time.time()
