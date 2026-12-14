@@ -9,9 +9,16 @@ const agentStudio = (() => {
     kuaishou: '快手',
   };
   const ROLE_LABELS = {
-    cover: '封面（第1页）',
-    content: '连续答疑内页',
-    summary: '可收藏行动清单',
+    cover: '高点击封面',
+    content: '分块答疑卡',
+    summary: '一页收藏清单',
+  };
+  const LAYOUT_LABELS = {
+    split_vs: '左右VS对比封面',
+    alert_closeup: '红条痛点封面',
+    food_macro: '家常熟食封面',
+    info_blocks: '分块干货卡',
+    recipe_dual: '双菜谱步骤卡',
   };
 
   let sessionSeq = 0;
@@ -25,7 +32,7 @@ const agentStudio = (() => {
   let selectedAccountId = null;
   let lastAccountSig = '';
 
-  let createMode = 'question'; // 'question' | 'hotspot' | 'imitate'
+  let createMode = 'hotspot'; // 'hotspot' | 'question'
   let ideasItems = [];
   let ideasTrackLabel = '';
   let ideasLoadedForSig = '';
@@ -40,8 +47,7 @@ const agentStudio = (() => {
   let selectedHotspot = null;
 
   let draftInputText = '';
-  let draftTargetTopic = '';
-  let selectedVisualStyle = 'warm_desk';
+  let packageDownloading = false;
 
   let angleCandidates = [];
   let currentResearchBrief = null;
@@ -135,7 +141,7 @@ const agentStudio = (() => {
     overlay.setAttribute('aria-label', '高清配图预览');
     const img = el('img');
     img.src = imgUrl;
-    img.alt = captionText || '2K 高清配图';
+    img.alt = captionText || '高清配图';
     const bar = el('div', undefined, 'as-header-meta');
     const closeBtn = el('button', '关闭大图预览 ×', 'as-btn');
     closeBtn.type = 'button';
@@ -211,7 +217,7 @@ const agentStudio = (() => {
   function updateQuotaBadges() {
     const quotaNode = $('as-quota-badge');
     if (quotaNode && boot?.quota) {
-      quotaNode.textContent = `今日 2K 配图剩余 ${boot.quota.remaining}/${boot.quota.limit} 张`;
+      quotaNode.textContent = `今日配图额度剩余 ${boot.quota.remaining}/${boot.quota.limit} 张`;
     }
   }
 
@@ -233,7 +239,7 @@ const agentStudio = (() => {
       } else {
         const h = el('div', coverCard.headline || '封面主大字', 'as-mock-headline');
         h.style.fontSize = '13px';
-        const s = el('div', coverCard.image_status === 'processing' ? '2K封面渲染中…' : (coverCard.subtext || ''), 'as-mock-subtext');
+        const s = el('div', coverCard.image_status === 'processing' ? '封面生成中…' : (coverCard.subtext || ''), 'as-mock-subtext');
         s.style.fontSize = '11px';
         s.style.marginTop = '4px';
         thumbEl.append(h, s);
@@ -241,7 +247,7 @@ const agentStudio = (() => {
     }
   }
 
-  /* -------------------- Polling Engine for In-Flight 2K Images -------------------- */
+  /* -------------------- Polling Engine for In-Flight Images -------------------- */
   function clearPolling() {
     if (pollTimer) {
       clearTimeout(pollTimer);
@@ -312,6 +318,33 @@ const agentStudio = (() => {
     }, 3000);
   }
 
+  function updateDownloadButtonsState() {
+    if (!currentPost || !Array.isArray(currentPost.cards)) return;
+    const totalCnt = currentPost.cards.length || 4;
+    const readyCnt = currentPost.cards.filter(c => c.image_status === 'success').length;
+    const processingCnt = currentPost.cards.filter(c => c.image_status === 'processing').length;
+
+    const zipBtn = $('as-download-zip-btn');
+    if (zipBtn) {
+      if (packageDownloading) {
+        zipBtn.disabled = true;
+        zipBtn.textContent = '📦 正在打包图片与文案…';
+      } else if (readyCnt === 0 && processingCnt > 0) {
+        zipBtn.disabled = true;
+        zipBtn.textContent = '⏳ 配图生成中，完成后可下整包';
+      } else if (readyCnt === 0) {
+        zipBtn.disabled = true;
+        zipBtn.textContent = '📦 生成配图后可一键下整包';
+      } else if (readyCnt >= totalCnt) {
+        zipBtn.disabled = false;
+        zipBtn.textContent = '📦 一键下载完整发布包 (.zip)';
+      } else {
+        zipBtn.disabled = false;
+        zipBtn.textContent = `📦 下载发布包 (${readyCnt}/${totalCnt}图+文案.zip)`;
+      }
+    }
+  }
+
   function refreshSingleCardVisualDom(card) {
     const refs = cardDomMap.get(card.page_no);
     if (refs) {
@@ -320,12 +353,7 @@ const agentStudio = (() => {
     if (card.page_no === 1) {
       syncFeedMockPreview(card);
     }
-    const dlAllBtn = $('as-download-all-btn');
-    if (dlAllBtn && currentPost) {
-      const readyCnt = currentPost.cards.filter(c => c.image_status === 'success' && c.download_url).length;
-      dlAllBtn.disabled = readyCnt === 0;
-      dlAllBtn.textContent = readyCnt > 0 ? `📥 下载已完成高清图 (${readyCnt}张)` : '📥 下载高清配图';
-    }
+    updateDownloadButtonsState();
   }
 
   /* -------------------- Header Meta -------------------- */
@@ -517,7 +545,7 @@ const agentStudio = (() => {
       return;
     }
     if (draftInputText.trim().length < 2) {
-      setStatus(createMode === 'imitate' ? '请先粘贴参考好帖文案' : '请先点选或输入一个要写的主题', 'error');
+      setStatus('请先点选或输入一个要写的主题', 'error');
       $('as-topic-main-input')?.focus();
       return;
     }
@@ -531,7 +559,6 @@ const agentStudio = (() => {
         publishing_account_id: acc.id,
         source_kind: createMode,
         source_input: draftInputText.trim(),
-        target_topic: createMode === 'imitate' ? draftTargetTopic.trim() : '',
         topic_id: createMode === 'hotspot' && selectedHotspot?.topic_id ? selectedHotspot.topic_id : null,
         hotspot_summary: createMode === 'hotspot' && selectedHotspot?.news_summary ? selectedHotspot.news_summary : '',
         account_bridge: createMode === 'hotspot' && selectedHotspot?.account_bridge ? selectedHotspot.account_bridge : '',
@@ -562,17 +589,19 @@ const agentStudio = (() => {
     const panelBtns = Array.from(document.querySelectorAll('#as-angles-panel button'));
     for (const b of panelBtns) b.disabled = true;
     if (triggerBtn) {
-      triggerBtn.textContent = '正在按已核实资料写全稿并准备 2K 封面（约 12~18 秒）…';
+      triggerBtn.textContent = '正在按已核实资料写全套分块图文稿并准备封面（约 12~18 秒）…';
     }
-    setStatus(`已锁定《${finalTitle}》，正在结合已核实事实与专业口径撰写内页、短正文与作者首评…`);
+    setStatus(`已锁定《${finalTitle}》，正在结合已核实事实与专业口径生成分块干货卡、短正文与作者首评…`);
 
     try {
       const anglePayload = {
         id: angleItem.id || 'angle_1',
         hook_type: angleItem.hook_type || '',
         draft_title: finalTitle,
+        cover_layout: angleItem.cover_layout || '',
         cover_headline: angleItem.cover_headline || '',
         cover_subtext: angleItem.cover_subtext || '',
+        cover_cta: angleItem.cover_cta || '',
         cover_scene: angleItem.cover_scene || '',
         who_stops: angleItem.who_stops || '',
         inner_value: angleItem.inner_value || '',
@@ -583,16 +612,13 @@ const agentStudio = (() => {
         publishing_account_id: acc.id,
         source_kind: createMode,
         source_input: draftInputText.trim(),
-        target_topic: createMode === 'imitate' ? draftTargetTopic.trim() : '',
         topic_id: createMode === 'hotspot' && selectedHotspot?.topic_id ? selectedHotspot.topic_id : null,
         research_token: currentResearchToken,
         selected_angle: anglePayload,
         selected_title: finalTitle,
-        visual_style: selectedVisualStyle,
       });
 
       currentPost = created;
-      selectedVisualStyle = created.visual_style || selectedVisualStyle;
       updateCachedPost(created);
       renderWorkspace();
       $('as-active-post-card')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -600,18 +626,18 @@ const agentStudio = (() => {
       const isTemplateFallback = String(created.generator || '').startsWith('template');
       const hasQuota = (boot?.quota?.remaining ?? 0) > 0;
       if (!isTemplateFallback && hasQuota) {
-        setStatus('全套文案已就绪！正在为你自动渲染第 1 张 2K 封面实图，先看双列预览与封面满意后再一键生成内页…', 'ok');
+        setStatus('全套分块图文稿已就绪！正在为你自动渲染第 1 张高清封面图，封面满意后点一键生成其余内页卡即可打包下载…', 'ok');
         void submitSingleCardImage(created.id, 1, false);
       } else if (!hasQuota) {
-        setStatus('全套文案已生成！今日 2K 配图额度已用满，明日 0 点自动恢复配图额度。', '');
+        setStatus('全套文案已生成！今日配图额度已用满，明日 0 点自动恢复。', '');
       } else {
-        setStatus('已生成基础图文框架稿，请确认封面大字后点击第 1 页「🎨 生成 2K 封面图」。', 'ok');
+        setStatus('已生成图文框架稿，请确认封面文字后点击第 1 页「🎨 生成封面图」。', 'ok');
       }
     } catch (err) {
       if (err?.name !== 'AbortError') setStatus(err.message, 'error');
       for (const b of panelBtns) b.disabled = false;
       if (triggerBtn) {
-        triggerBtn.textContent = '✅ 选这个角度：出全稿 + 2K 封面 →';
+        triggerBtn.textContent = '✅ 选这个角度：出全套图文稿 + 封面 →';
       }
     }
   }
@@ -687,7 +713,7 @@ const agentStudio = (() => {
     const hLeft = el('div');
     hLeft.append(
       el('h2', '第一步确认：核对原文事实 → 挑 1 个贴合你账号本行的切入角度'),
-      el('p', '均已过「选题三问」与封面遮字检查；标题可顺手微调，点选后立刻生成全稿并自动渲染第 1 张 2K 封面实图。')
+      el('p', '系统已按内容自动匹配高点击对比/痛点封面版式；标题可顺手微调，点选后立刻生成全套分块干货卡与封面。')
     );
     const regenBtn = el('button', anglesLoading ? '重新调研构思中…' : '🔄 换一批切入角度', 'as-btn sm');
     regenBtn.type = 'button';
@@ -710,6 +736,9 @@ const agentStudio = (() => {
         el('span', `方案 ${idx + 1}`, 'as-badge neutral'),
         el('span', ang.hook_type || '差异化切口', 'as-badge orange')
       );
+      if (ang.cover_layout && LAYOUT_LABELS[ang.cover_layout]) {
+        badgeRow.append(el('span', LAYOUT_LABELS[ang.cover_layout], 'as-badge'));
+      }
       top.append(badgeRow);
 
       const titleField = el('div', undefined, 'as-field-block');
@@ -725,8 +754,8 @@ const agentStudio = (() => {
       const coverBox = el('div', undefined, 'as-angle-cover-box');
       coverBox.append(
         el('div', `封面大字：${ang.cover_headline || ''}`, 'as-angle-cover-head'),
-        el('div', `封面副句：${ang.cover_subtext || ''}`, 'as-angle-cover-sub'),
-        el('div', `📷 封面画面：${ang.cover_scene || ''}`, 'as-angle-cover-scene')
+        el('div', `${ang.cover_layout === 'split_vs' ? '左右对比签' : '重点副标条'}：${ang.cover_subtext || ''}`, 'as-angle-cover-sub'),
+        el('div', `🖼️ 封面构图：${ang.cover_scene || ''}${ang.cover_cta ? `（角标：${ang.cover_cta}）` : ''}`, 'as-angle-cover-scene')
       );
       top.append(coverBox);
 
@@ -744,7 +773,7 @@ const agentStudio = (() => {
       }
       top.append(qList);
 
-      const pickBtn = el('button', '✅ 选这个角度：出全稿 + 2K 封面 →', 'as-btn primary');
+      const pickBtn = el('button', '✅ 选这个角度：出全套图文稿 + 封面 →', 'as-btn primary');
       pickBtn.type = 'button';
       pickBtn.style.width = '100%';
       pickBtn.addEventListener('click', () => {
@@ -759,7 +788,23 @@ const agentStudio = (() => {
     return sec;
   }
 
-  /* -------------------- 2K Card Rendering & Fencing -------------------- */
+  /* -------------------- Content-Driven Card Rendering, Block Editing & ZIP Package -------------------- */
+  function collectCardBlocksFromRefs(card, refs) {
+    if (!refs?.blockInputs?.length) {
+      return Array.isArray(card.blocks) ? card.blocks : [];
+    }
+    const out = [];
+    for (const row of refs.blockInputs) {
+      const t = row.titleInput.value.trim();
+      const d = row.descInput.value.trim();
+      const icon = row.iconHint || '简洁扁平彩色示意小图标';
+      if (t || d) {
+        out.push({ icon_hint: icon, title: t || d.slice(0, 8), desc: d });
+      }
+    }
+    return out;
+  }
+
   function renderCardFrameAndActions(card, refs) {
     const { frameEl, statusBadgeEl, actionsEl } = refs;
     frameEl.replaceChildren();
@@ -769,46 +814,62 @@ const agentStudio = (() => {
     const isOwner = Boolean(currentPost && currentPost.owner_id === state.user?.id && scopeMode === 'mine');
 
     if (card.image_status === 'success' && card.preview_url) {
-      statusBadgeEl.textContent = '2K 已就绪';
+      statusBadgeEl.textContent = '配图已就绪';
       statusBadgeEl.className = 'as-badge';
       const img = el('img');
       img.src = card.preview_url;
-      img.alt = `第 ${card.page_no} 页 2K 配图`;
-      img.title = '点击放大查看 2K 原图细节';
+      img.alt = `第 ${card.page_no} 页配图`;
+      img.title = '点击放大查看高清原图细节';
       img.addEventListener('click', () => openLightbox(card.preview_url, card.headline));
       frameEl.append(img);
 
       if (card.download_url) {
-        const dlBtn = el('button', '📥 下载原图', 'as-btn sm primary');
+        const dlBtn = el('button', '📥 下载单图', 'as-btn sm');
         dlBtn.type = 'button';
         dlBtn.addEventListener('click', () => triggerDownload(card.download_url));
         actionsEl.append(dlBtn);
       }
       if (isOwner && activePostId) {
-        const regenBtn = el('button', '🔄 按新文字重绘', 'as-btn sm');
+        const regenBtn = el('button', '🔄 按新文字重绘', 'as-btn sm primary');
         regenBtn.type = 'button';
         regenBtn.addEventListener('click', () => { void submitSingleCardImage(activePostId, card.page_no, true); });
         actionsEl.append(regenBtn);
       }
     } else if (card.image_status === 'processing') {
-      statusBadgeEl.textContent = '2K 渲染中…';
+      statusBadgeEl.textContent = '配图生成中…';
       statusBadgeEl.className = 'as-badge orange';
       const ph = el('div', undefined, 'as-visual-placeholder');
       ph.append(
         el('div', undefined, 'as-spinner'),
-        el('div', '正在渲染 1776×2368 2K 真实摄影图…', 'as-mock-headline'),
-        el('div', '约需 15~25 秒，完成后自动同步到上方手机双列预览', 'as-mock-subtext')
+        el('div', '正在生成 1080×1440 高信息密度图文卡…', 'as-mock-headline'),
+        el('div', '约需 12~20 秒，完成后可一键打包整套图文下载', 'as-mock-subtext')
       );
       frameEl.append(ph);
     } else {
       statusBadgeEl.textContent = card.image_status === 'failed' ? '需重绘' : '待生图';
       statusBadgeEl.className = card.image_status === 'failed' ? 'as-badge orange' : 'as-badge neutral';
       const ph = el('div', undefined, 'as-visual-placeholder');
-      ph.append(
-        el('div', card.headline || `第 ${card.page_no} 页`, 'as-mock-headline'),
-        el('div', card.subtext || '', 'as-mock-subtext'),
-        el('div', `实拍画面：${card.scene_desc || '对应主题具体实物自然光近景'}`, 'as-mock-scene')
-      );
+      ph.append(el('div', card.headline || `第 ${card.page_no} 页`, 'as-mock-headline'));
+      if (card.subtext) {
+        ph.append(el('div', card.subtext, 'as-mock-subtext'));
+      }
+      if (card.role !== 'cover' && Array.isArray(card.blocks) && card.blocks.length) {
+        const bWrap = el('div', undefined, 'as-mock-blocks');
+        card.blocks.slice(0, 3).forEach((blk, idx) => {
+          const item = el('div', undefined, 'as-mock-block-item');
+          item.append(
+            el('div', `${idx + 1}. ${blk.title || ''}`, 'as-mock-block-title'),
+            el('div', blk.desc || '', 'as-mock-block-desc')
+          );
+          bWrap.append(item);
+        });
+        ph.append(bWrap);
+      } else if (card.scene_desc) {
+        ph.append(el('div', `构图：${card.scene_desc}`, 'as-mock-scene'));
+      }
+      if (card.bottom_bar) {
+        ph.append(el('div', card.bottom_bar, 'as-mock-bottom-bar'));
+      }
       if (card.fail_reason) {
         const errTip = el('div', card.fail_reason, 'as-mock-subtext');
         errTip.style.color = '#be123c';
@@ -817,7 +878,7 @@ const agentStudio = (() => {
       if (isOwner && activePostId) {
         const genBtn = el(
           'button',
-          card.page_no === 1 ? '🎨 生成 2K 封面图' : `🎨 生成第 ${card.page_no} 页配图`,
+          card.page_no === 1 ? '🎨 生成封面图' : `🎨 生成第 ${card.page_no} 页图文卡`,
           card.page_no === 1 ? 'as-btn accent' : 'as-btn primary sm'
         );
         genBtn.type = 'button';
@@ -839,25 +900,30 @@ const agentStudio = (() => {
     const card = targetPostObj.cards.find(c => c.page_no === pageNo);
     if (!card) return;
     const refs = isCurrent ? cardDomMap.get(pageNo) : null;
+    const editedBlocks = collectCardBlocksFromRefs(card, refs);
 
     const payload = {
+      card_layout: card.card_layout || null,
       headline: refs?.headInput ? refs.headInput.value.trim() : card.headline,
       subtext: refs?.subInput ? refs.subInput.value.trim() : card.subtext,
       scene_desc: refs?.sceneInput ? refs.sceneInput.value.trim() : card.scene_desc,
-      visual_style: selectedVisualStyle,
-      render_text: refs?.renderTextChk ? refs.renderTextChk.checked : Boolean(card.render_text),
+      blocks: card.role !== 'cover' && editedBlocks.length ? editedBlocks : null,
+      bottom_bar: refs?.bottomInput ? refs.bottomInput.value.trim() : (card.bottom_bar || ''),
+      render_text: true,
       force_regenerate: forceRegen,
     };
 
     card.headline = payload.headline || card.headline;
     card.subtext = payload.subtext;
     card.scene_desc = payload.scene_desc || card.scene_desc;
-    card.render_text = payload.render_text;
+    if (payload.blocks) card.blocks = payload.blocks;
+    card.bottom_bar = payload.bottom_bar;
     card.image_status = 'processing';
     card.fail_reason = '';
     if (isCurrent) {
       if (refs) renderCardFrameAndActions(card, refs);
       if (pageNo === 1) syncFeedMockPreview(card);
+      updateDownloadButtonsState();
     }
 
     try {
@@ -894,10 +960,10 @@ const agentStudio = (() => {
       .filter(c => c.image_status !== 'success' && c.image_status !== 'processing')
       .map(c => c.page_no);
     if (!targets.length) {
-      setStatus('全部页面都已生成或在渲染队列中啦！', 'ok');
+      setStatus('全部页面配图都已生成或在队列中啦！', 'ok');
       return;
     }
-    setStatus(`已开始提交其余 ${targets.length} 张 2K 配图任务，完成后将逐张点亮…`);
+    setStatus(`已开始生成其余 ${targets.length} 张分块干货图文卡，全部点亮后即可一键下载完整发布包…`);
     for (const pageNo of targets) {
       if (!currentPost || currentPost.id !== targetPostId) return;
       await submitSingleCardImage(targetPostId, pageNo, false);
@@ -912,23 +978,28 @@ const agentStudio = (() => {
     const cmtInp = $('as-first-comment-input');
     const updatedCards = currentPost.cards.map(c => {
       const refs = cardDomMap.get(c.page_no);
+      const editedBlocks = collectCardBlocksFromRefs(c, refs);
       return {
         page_no: c.page_no,
         role: c.role,
+        card_layout: c.card_layout || null,
         headline: refs?.headInput ? refs.headInput.value.trim() || c.headline : c.headline,
         subtext: refs?.subInput ? refs.subInput.value.trim() : c.subtext,
         scene_desc: refs?.sceneInput ? refs.sceneInput.value.trim() || c.scene_desc : c.scene_desc,
-        render_text: refs?.renderTextChk ? refs.renderTextChk.checked : Boolean(c.render_text),
+        blocks: c.role !== 'cover' && editedBlocks.length ? editedBlocks : null,
+        bottom_bar: refs?.bottomInput ? refs.bottomInput.value.trim() : (c.bottom_bar || ''),
+        render_text: true,
       };
     });
     const rawTags = (tagsInp ? tagsInp.value : currentPost.hashtags.join(' '))
       .split(/[\s,#，、]+/)
       .map(s => s.trim())
-      .filter(Boolean);
+      .filter(Boolean)
+      .slice(0, 12);
     return {
       selected_title: (titleInp ? titleInp.value.trim() : currentPost.selected_title) || currentPost.selected_title,
       title_options: currentPost.title_options || [],
-      visual_style: selectedVisualStyle,
+      visual_style: currentPost.visual_style || 'warm_desk',
       cards: updatedCards,
       caption_body: (bodyInp ? bodyInp.value.trim() : currentPost.caption_body) || currentPost.caption_body,
       hashtags: rawTags,
@@ -936,17 +1007,114 @@ const agentStudio = (() => {
     };
   }
 
-  /* -------------------- Topic Composer Card (Account-Aware Ideas & Hotspots) -------------------- */
+  function parseDispositionFilename(headerVal, fallbackName) {
+    if (!headerVal) return fallbackName;
+    const utf8Match = headerVal.match(/filename\*=UTF-8''([^;\s]+)/i);
+    if (utf8Match && utf8Match[1]) {
+      try {
+        return decodeURIComponent(utf8Match[1]);
+      } catch {}
+    }
+    const asciiMatch = headerVal.match(/filename="([^"]+)"/i);
+    if (asciiMatch && asciiMatch[1]) return asciiMatch[1];
+    return fallbackName;
+  }
+
+  async function downloadPostPackageZip(post) {
+    if (!post || packageDownloading) return;
+    const isOwner = Boolean(post.owner_id === state.user?.id && scopeMode === 'mine');
+    const cards = currentPost && currentPost.id === post.id ? currentPost.cards : (post.cards || []);
+    const totalCnt = cards.length || 4;
+    const readyCnt = cards.filter(c => c.image_status === 'success').length;
+    const processingCnt = cards.filter(c => c.image_status === 'processing').length;
+
+    if (readyCnt === 0) {
+      setStatus('请先生成至少 1 张配图后再打包下载', 'error');
+      return;
+    }
+    if (processingCnt > 0) {
+      const ok = window.confirm(
+        `当前还有 ${processingCnt} 张配图正在生成中（已完成 ${readyCnt}/${totalCnt} 张）。\n要现在先打包已完成的图片，还是点“取消”等全部生完再下载？`
+      );
+      if (!ok) return;
+    } else if (readyCnt < totalCnt && isOwner) {
+      const ok = window.confirm(
+        `当前已生成 ${readyCnt}/${totalCnt} 张配图（还有 ${totalCnt - readyCnt} 张内页待生成）。\n确定直接打包已有图片+完整文案吗？（点“取消”可先点左侧「一键生成其余内页图文卡」）`
+      );
+      if (!ok) return;
+    }
+
+    packageDownloading = true;
+    updateDownloadButtonsState();
+    setStatus('正在保存最新文案并打包全套高清配图与首评（.zip）…');
+
+    const seq = sessionSeq;
+    const ctrl = new AbortController();
+    activeControllers.add(ctrl);
+
+    try {
+      // [H-4] Auto-save any unsaved text tweaks before building the .zip release package
+      if (isOwner && currentPost && currentPost.id === post.id) {
+        const updates = collectPostFormUpdates();
+        if (updates) {
+          const prevTaskIds = new Map(
+            (currentPost.cards || []).map(c => [c.page_no, c.active_task_id || ''])
+          );
+          const saved = await studioApi(`/posts/${post.id}`, 'PUT', updates);
+          for (const c of saved.cards || []) {
+            if (c.image_status === 'processing' && !c.active_task_id && prevTaskIds.get(c.page_no)) {
+              c.active_task_id = prevTaskIds.get(c.page_no);
+            }
+          }
+          updateCachedPost(saved);
+          if (currentPost && currentPost.id === post.id) {
+            currentPost = saved;
+          }
+        }
+      }
+
+      const resp = await fetch(`/api/v1${BASE}/posts/${post.id}/package`, {
+        method: 'GET',
+        cache: 'no-store',
+        signal: ctrl.signal,
+      });
+      if (resp.status === 401) {
+        unlock(false);
+        throw new Error('登录已失效，请重新登录');
+      }
+      if (!resp.ok) {
+        const errBody = await resp.json().catch(() => null);
+        throw new Error(errBody?.detail || `打包下载未成功（${resp.status}）`);
+      }
+      const blob = await resp.blob();
+      if (seq !== sessionSeq) return;
+
+      const fallbackZip = `${(post.selected_title || '图文笔记').slice(0, 18)}-发布包.zip`;
+      const zipName = parseDispositionFilename(resp.headers.get('Content-Disposition'), fallbackZip);
+      const blobUrl = URL.createObjectURL(blob);
+      triggerDownload(blobUrl, zipName);
+      // Delay revoke 30s so Safari / WebKit finishes streaming the blob download ([H-4])
+      setTimeout(() => URL.revokeObjectURL(blobUrl), 30000);
+      setStatus(`完整发布包「${zipName}」已开始下载！（内含排好序的配图 + 标题正文首评文本）`, 'ok');
+    } catch (err) {
+      if (err?.name !== 'AbortError') setStatus(err.message, 'error');
+    } finally {
+      activeControllers.delete(ctrl);
+      packageDownloading = false;
+      updateDownloadButtonsState();
+    }
+  }
+
+  /* -------------------- Topic Composer Card (2 Crisp Tabs: Hotspots & Ideas) -------------------- */
   function buildTopicComposerCard() {
     const acc = activeAccount();
     if (!acc) return null;
-    const presets = boot?.presets || {};
     const composer = el('section', undefined, 'as-card');
     const head = el('div', undefined, 'as-card-head');
     const hLeft = el('div');
     hLeft.append(
-      el('h2', '选话题 → 联网查证完整事实 → 两步出全稿与 2K 配图'),
-      el('p', '选题推荐与热点切法均已按上方账号人设实时定制；点选后自动联网搜完整原文与专业口径。')
+      el('h2', '选话题 → 联网查证完整事实 → 两步出全套分块图文卡与首评'),
+      el('p', '热点切法与选题推荐均按上方账号人设实时定制；配图自动采用高点击对比封面与高收藏分块干货卡。')
     );
     head.append(hLeft);
     composer.append(head);
@@ -954,9 +1122,8 @@ const agentStudio = (() => {
     const modeBar = el('div', undefined, 'as-mode-bar');
     modeBar.setAttribute('role', 'tablist');
     const modes = [
-      ['question', '💬 写我的想法（按账号推荐）'],
       ['hotspot', '🔥 选今日匹配热点（带切法建议）'],
-      ['imitate', '📋 贴参考好帖借结构'],
+      ['question', '💡 写我的想法 / 客户常问'],
     ];
     for (const [mKey, mLabel] of modes) {
       const b = el('button', mLabel, 'as-mode-btn');
@@ -1016,7 +1183,7 @@ const agentStudio = (() => {
         ideaBlock.append(ideaGrid);
       }
       composer.append(ideaBlock);
-    } else if (createMode === 'hotspot') {
+    } else {
       const hsToolbar = el('div', undefined, 'as-label');
       hsToolbar.style.marginBottom = '10px';
       hsToolbar.append(
@@ -1075,52 +1242,23 @@ const agentStudio = (() => {
     }
 
     const inputBlock = el('div', undefined, 'as-field-block');
-    const lblMap = {
-      question: '输入或微调你想写的具体问题 / 选购对比 / 客户常见纠结：',
-      hotspot: '已选话题（点下方按钮将自动联网搜完整报道与本赛道专业规则，也可在此补充你的侧重点）：',
-      imitate: '① 粘贴参考好帖文案（必填，仅拆解开篇钩子与分页节奏，内容 100% 重新原创）：',
-    };
-    inputBlock.append(el('label', lblMap[createMode], 'as-label'));
+    const lblText = createMode === 'question'
+      ? '输入或微调你想写的具体问题 / 选购对比 / 客户常见纠结：'
+      : '已选话题（点下方按钮将自动联网搜完整报道与本赛道专业规则，也可在此补充你的侧重点）：';
+    inputBlock.append(el('label', lblText, 'as-label'));
     const mainTa = el('textarea', undefined, 'as-textarea');
     mainTa.id = 'as-topic-main-input';
-    mainTa.rows = createMode === 'imitate' ? 4 : 3;
+    mainTa.rows = 3;
     mainTa.maxLength = 3500;
-    mainTa.placeholder = createMode === 'imitate'
-      ? '在此粘贴参考笔记的标题与正文（不超过 3500 字）…'
-      : `例如围绕「${acc.positioning.slice(0, 18)}」输入一个具体读者常问的问题…`;
+    mainTa.placeholder = `例如围绕「${acc.positioning.slice(0, 18)}」输入或点选上方话题…`;
     mainTa.value = draftInputText;
     mainTa.addEventListener('input', () => { draftInputText = mainTa.value; });
     inputBlock.append(mainTa);
     composer.append(inputBlock);
 
-    if (createMode === 'imitate') {
-      const targetBlock = el('div', undefined, 'as-field-block');
-      targetBlock.style.marginTop = '10px';
-      const tLbl = el('label', '② 想借它的结构写什么具体新主题？（选填）', 'as-label');
-      tLbl.append(el('small', '留空则结合你的一句话人设，自动迁移衍生 3 个新选题角度'));
-      const targetInp = el('input', undefined, 'as-input');
-      targetInp.type = 'text';
-      targetInp.maxLength = 200;
-      targetInp.placeholder = '例如：少儿0免赔医疗险和长期百万医疗怎么搭 / 异地就医手机备案步骤…';
-      targetInp.value = draftTargetTopic;
-      targetInp.addEventListener('input', () => { draftTargetTopic = targetInp.value; });
-      targetBlock.append(tLbl, targetInp);
-      composer.append(targetBlock);
-    }
-
     const actionBar = el('div', undefined, 'as-header-meta');
     actionBar.style.marginTop = '14px';
-    actionBar.style.justifyContent = 'space-between';
-
-    const visSelectWrap = el('div', undefined, 'as-header-meta');
-    visSelectWrap.append(el('span', '2K 摄影质感：', 'as-header-sub'));
-    const visSelect = el('select', undefined, 'as-select');
-    visSelect.style.width = 'auto';
-    for (const vs of presets.visual_styles || []) {
-      visSelect.append(new Option(vs.label, vs.id, false, selectedVisualStyle === vs.id));
-    }
-    visSelect.addEventListener('change', () => { selectedVisualStyle = visSelect.value; });
-    visSelectWrap.append(visSelect);
+    actionBar.style.justifyContent = 'flex-end';
 
     const step1Btn = el(
       'button',
@@ -1131,7 +1269,7 @@ const agentStudio = (() => {
     step1Btn.disabled = anglesLoading;
     step1Btn.addEventListener('click', () => { void requestTopicAngles(); });
 
-    actionBar.append(visSelectWrap, step1Btn);
+    actionBar.append(step1Btn);
     composer.append(actionBar);
     return composer;
   }
@@ -1142,14 +1280,14 @@ const agentStudio = (() => {
     if (cleanInst.length < 2 || refineLoading) return;
     refineLoading = true;
     renderWorkspace();
-    setStatus(`AI 正在按你的指令「${cleanInst.slice(0, 36)}」调整文案（已生成的 2K 配图不会丢失）…`);
+    setStatus(`AI 正在按你的指令「${cleanInst.slice(0, 36)}」调整文案与分块要点（已生成的配图不会丢失）…`);
     try {
       const refined = await studioApi(`/posts/${postId}/refine`, 'POST', { instruction: cleanInst });
       updateCachedPost(refined);
       if (currentPost && currentPost.id === postId) {
         currentPost = refined;
         customRefineText = '';
-        setStatus('AI 改稿已完成！', 'ok');
+        setStatus('AI 改稿已完成！如调整了某页图内分块文字，点该页「🔄 按新文字重绘」即可更新配图。', 'ok');
       }
     } catch (err) {
       if (err?.name !== 'AbortError') setStatus(err.message, 'error');
@@ -1173,14 +1311,14 @@ const agentStudio = (() => {
       el(
         'h2',
         isOwner
-          ? '第二步：核对双列 2K 封面与标题 → 一键出齐内页、正文与作者首评'
+          ? '第二步：核对双列封面与分块干货卡 → 一键生成配图并下载完整发布包'
           : `只读审阅：${post.selected_title}（作者：${post.owner_name || '机构成员'}）`
       ),
       el(
         'p',
         post.positioning_snapshot
           ? `账号人设：${post.positioning_snapshot}`
-          : '配图采用生产级即梦 2K（1776×2368）真实摄影直出，无边框无海报模板感。'
+          : '配图按内容自动匹配对比封面与暖米白高信息密度分块干货卡（1080×1440）。'
       )
     );
 
@@ -1208,7 +1346,7 @@ const agentStudio = (() => {
           updateCachedPost(saved);
           if (currentPost && currentPost.id === targetId) {
             currentPost = saved;
-            setStatus('文案与图上大字修改已保存！如改了图内文字，点对应卡片「🔄 按新文字重绘」即可更新配图。', 'ok');
+            setStatus('文案与图卡分块要点已保存！如改了图内文字，点对应卡片「🔄 按新文字重绘」即可更新配图。', 'ok');
             renderWorkspace();
             schedulePolling();
           }
@@ -1241,7 +1379,6 @@ const agentStudio = (() => {
 
     const stack = el('div', undefined, 'as-form-grid');
 
-    // Show persisted research brief facts & sources if available
     const persistedResearchNode = buildResearchBriefBox(post.research_brief);
     if (persistedResearchNode) stack.append(persistedResearchNode);
 
@@ -1312,7 +1449,6 @@ const agentStudio = (() => {
     titleInputRow.append(titleInp, copyTitleBtn);
     titleBlock.append(titleInputRow);
 
-    // Mobile Dual-Column Feed Card Preview (184px realistic XHS waterfall check)
     const mockWrap = el('div', undefined, 'as-feed-mock-wrap');
     mockWrap.append(el('span', '📱 手机双列信息流预览', 'as-feed-mock-caption'));
     const mockCard = el('div', undefined, 'as-feed-mock');
@@ -1331,12 +1467,12 @@ const agentStudio = (() => {
     titleFeedLayout.append(titleBlock, mockWrap);
     stack.append(titleFeedLayout);
 
-    // 2. 3:4 2K Image Cards Studio
+    // 2. 3:4 1080P Content-Driven Infographic Cards Studio + 1-Click ZIP Package
     const cardsBlock = el('div', undefined, 'as-field-block');
     cardsBlock.append(
       el(
         'div',
-        `② ${post.cards?.length || 4} 页连续答疑图卡与 2K 配图（首张内页直接给结论，尾页落可收藏行动清单）`,
+        `② ${post.cards?.length || 4} 页结构化干货图文卡（1080×1440，内页直接生成带示意图标的分块知识卡）`,
         'as-label'
       )
     );
@@ -1344,11 +1480,11 @@ const agentStudio = (() => {
     const toolbar = el('div', undefined, 'as-cards-toolbar');
     const tbLeft = el('div', undefined, 'as-header-meta');
     if (isOwner) {
-      const genCoverBtn = el('button', '🎨 生成 / 重绘 2K 封面', 'as-btn accent');
+      const genCoverBtn = el('button', '🎨 生成 / 重绘封面', 'as-btn');
       genCoverBtn.type = 'button';
       genCoverBtn.addEventListener('click', () => { void submitSingleCardImage(post.id, 1, true); });
 
-      const genAllBtn = el('button', '🚀 封面满意，一键生成其余内页 2K 配图', 'as-btn primary');
+      const genAllBtn = el('button', '🚀 一键生成其余内页图文卡', 'as-btn primary');
       genAllBtn.type = 'button';
       genAllBtn.addEventListener('click', async () => {
         genAllBtn.disabled = true;
@@ -1359,33 +1495,15 @@ const agentStudio = (() => {
         }
       });
 
-      const vStyleSel = el('select', undefined, 'as-select');
-      vStyleSel.style.width = 'auto';
-      for (const vs of boot?.presets?.visual_styles || []) {
-        vStyleSel.append(new Option(`摄影质感：${vs.label}`, vs.id, false, selectedVisualStyle === vs.id));
-      }
-      vStyleSel.addEventListener('change', () => { selectedVisualStyle = vStyleSel.value; });
-      tbLeft.append(genCoverBtn, genAllBtn, vStyleSel);
+      tbLeft.append(genCoverBtn, genAllBtn);
     }
 
     const tbRight = el('div', undefined, 'as-header-meta');
-    const readyCards = (post.cards || []).filter(c => c.image_status === 'success' && c.download_url);
-    const dlAllBtn = el(
-      'button',
-      readyCards.length > 0 ? `📥 下载已完成高清图 (${readyCards.length}张)` : '📥 下载高清配图',
-      'as-btn'
-    );
-    dlAllBtn.id = 'as-download-all-btn';
-    dlAllBtn.type = 'button';
-    dlAllBtn.disabled = readyCards.length === 0;
-    dlAllBtn.addEventListener('click', () => {
-      const done = (currentPost?.cards || []).filter(c => c.image_status === 'success' && c.download_url);
-      done.forEach((c, idx) => {
-        setTimeout(() => triggerDownload(c.download_url), idx * 450);
-      });
-      setStatus(`已触发 ${done.length} 张 2K 高清原图下载`, 'ok');
-    });
-    tbRight.append(dlAllBtn);
+    const zipBtn = el('button', '📦 一键下载完整发布包 (.zip)', 'as-btn accent');
+    zipBtn.id = 'as-download-zip-btn';
+    zipBtn.type = 'button';
+    zipBtn.addEventListener('click', () => { void downloadPostPackageZip(currentPost || post); });
+    tbRight.append(zipBtn);
     toolbar.append(tbLeft, tbRight);
     cardsBlock.append(toolbar);
 
@@ -1393,7 +1511,10 @@ const agentStudio = (() => {
     for (const card of post.cards || []) {
       const cardNode = el('article', undefined, 'as-note-card');
       const cHead = el('div', undefined, 'as-note-card-head');
-      const pageLabel = card.page_no === 2 ? 'P2 · 首张内页直接答疑' : `P${card.page_no} · ${ROLE_LABELS[card.role] || '内页'}`;
+      const layoutTag = LAYOUT_LABELS[card.card_layout] || ROLE_LABELS[card.role] || '图文卡';
+      const pageLabel = card.page_no === 1
+        ? `P1 · ${layoutTag}`
+        : `P${card.page_no} · ${card.role === 'summary' ? '一页收藏清单' : layoutTag}`;
       cHead.append(el('span', pageLabel));
       const statusBadge = el('span', '', 'as-badge neutral');
       cHead.append(statusBadge);
@@ -1402,49 +1523,97 @@ const agentStudio = (() => {
       const bodyEl = el('div', undefined, 'as-note-card-body');
 
       const headInp = el('input', undefined, 'as-input');
-      headInp.maxLength = 26;
+      headInp.maxLength = 22;
       headInp.readOnly = !isOwner;
       headInp.value = card.headline || '';
-      headInp.placeholder = '图上醒目主大字（建议 ≤12 字）';
-      headInp.title = '图上主大字标题';
+      headInp.placeholder = card.role === 'cover' ? '封面主大字（建议 6~13 字）' : '卡片主标题（建议 6~14 字）';
+      headInp.title = '卡片主标题';
 
       const subInp = el('input', undefined, 'as-input');
-      subInp.maxLength = 70;
+      subInp.maxLength = 46;
       subInp.readOnly = !isOwner;
       subInp.value = card.subtext || '';
-      subInp.placeholder = card.role === 'summary' ? '尾页清单（用｜分隔2~3条短句，总长≤36字）' : '图上副句（建议 ≤22 字）';
-      subInp.title = '图上副句或尾页短清单';
+      subInp.placeholder = card.role === 'cover'
+        ? (card.card_layout === 'split_vs' ? '左右对比标签（用“｜”隔开，如：干等垫付｜自家险先报）' : '红条重点副标（6~14字）')
+        : '重点提示横条（8~18字）';
+      subInp.title = '重点提示横条或对比标签';
 
-      const sceneDetails = el('details');
-      const sceneSum = el('summary', '查看 / 调整具体实拍画面构想');
-      sceneSum.style.fontSize = '12px';
-      sceneSum.style.color = '#64748b';
-      sceneSum.style.cursor = 'pointer';
-      const sceneInner = el('div', undefined, 'as-field-block');
-      sceneInner.style.marginTop = '6px';
-      const sceneInp = el('textarea', undefined, 'as-textarea');
-      sceneInp.rows = 2;
-      sceneInp.maxLength = 220;
-      sceneInp.readOnly = !isOwner;
-      sceneInp.value = card.scene_desc || '';
-      const chkLabel = el('label', undefined, 'as-header-sub');
-      chkLabel.style.display = 'flex';
-      chkLabel.style.alignItems = 'center';
-      chkLabel.style.gap = '6px';
-      const renderTextChk = el('input');
-      renderTextChk.type = 'checkbox';
-      renderTextChk.disabled = !isOwner;
-      renderTextChk.checked = card.render_text !== false;
-      chkLabel.append(renderTextChk, el('span', '在图片留白区直接排好上述中文大字（取消则生成纯摄影无字底图）'));
-      sceneInner.append(sceneInp, chkLabel);
-      sceneDetails.append(sceneSum, sceneInner);
+      bodyEl.append(headInp, subInp);
+
+      const blockInputs = [];
+      let sceneInp = null;
+
+      if (card.role !== 'cover' && Array.isArray(card.blocks) && card.blocks.length) {
+        const blocksWrap = el('div', undefined, 'as-block-editors');
+        card.blocks.slice(0, 3).forEach((blk, bIdx) => {
+          const bRow = el('div', undefined, 'as-block-editor-row');
+          const bHead = el('div', undefined, 'as-block-editor-head');
+          bHead.append(el('span', `要点 ${bIdx + 1}`, 'as-block-num'));
+          const bTitleInp = el('input', undefined, 'as-input');
+          bTitleInp.maxLength = card.card_layout === 'recipe_dual' ? 18 : 12;
+          bTitleInp.readOnly = !isOwner;
+          bTitleInp.value = blk.title || '';
+          bTitleInp.placeholder = '分块小标题（4~9字）';
+          bTitleInp.style.padding = '5px 8px';
+          bTitleInp.style.fontSize = '12px';
+          bHead.append(bTitleInp);
+
+          const bDescInp = el('input', undefined, 'as-input');
+          bDescInp.maxLength = card.card_layout === 'recipe_dual' ? 42 : 28;
+          bDescInp.readOnly = !isOwner;
+          bDescInp.value = blk.desc || '';
+          bDescInp.placeholder = '大白话干货说明（14~26字）';
+          bDescInp.style.padding = '5px 8px';
+          bDescInp.style.fontSize = '12px';
+
+          bRow.append(bHead, bDescInp);
+          blocksWrap.append(bRow);
+          blockInputs.push({
+            iconHint: blk.icon_hint || '',
+            titleInput: bTitleInp,
+            descInput: bDescInp,
+          });
+        });
+        bodyEl.append(blocksWrap);
+      } else {
+        const sceneDetails = el('details');
+        const sceneSum = el('summary', card.role === 'cover' ? '查看 / 微调封面对比构图描述' : '查看 / 微调画面描述');
+        sceneSum.style.fontSize = '12px';
+        sceneSum.style.color = '#64748b';
+        sceneSum.style.cursor = 'pointer';
+        sceneInp = el('textarea', undefined, 'as-textarea');
+        sceneInp.rows = 2;
+        sceneInp.maxLength = 220;
+        sceneInp.readOnly = !isOwner;
+        sceneInp.style.marginTop = '6px';
+        sceneInp.value = card.scene_desc || '';
+        sceneDetails.append(sceneSum, sceneInp);
+        bodyEl.append(sceneDetails);
+      }
+
+      const bottomInp = el('input', undefined, 'as-input');
+      bottomInp.maxLength = card.role === 'cover' ? 14 : 24;
+      bottomInp.readOnly = !isOwner;
+      bottomInp.value = card.bottom_bar || '';
+      bottomInp.placeholder = card.role === 'cover' ? '右下角翻页角标（如：看3步报销顺序 →）' : '底部温馨提示条（8~20字）';
+      bottomInp.style.fontSize = '12px';
+      bodyEl.append(bottomInp);
 
       const actionsEl = el('div', undefined, 'as-note-card-actions');
-      bodyEl.append(headInp, subInp, sceneDetails, actionsEl);
+      bodyEl.append(actionsEl);
       cardNode.append(cHead, frameEl, bodyEl);
       cardsGrid.append(cardNode);
 
-      const refs = { frameEl, statusBadgeEl: statusBadge, actionsEl, headInput: headInp, subInput: subInp, sceneInput: sceneInp, renderTextChk };
+      const refs = {
+        frameEl,
+        statusBadgeEl: statusBadge,
+        actionsEl,
+        headInput: headInp,
+        subInput: subInp,
+        sceneInput: sceneInp,
+        blockInputs,
+        bottomInput: bottomInp,
+      };
       cardDomMap.set(card.page_no, refs);
       renderCardFrameAndActions(card, refs);
     }
@@ -1592,7 +1761,7 @@ const agentStudio = (() => {
       const subMeta = [
         scopeMode === 'org' && item.owner_name ? `作者：${item.owner_name}` : '',
         accLabel ? `账号：${accLabel}` : '',
-        `2K配图 ${item.ready_image_count || 0}/${item.card_count || 4} 张`,
+        `配图 ${item.ready_image_count || 0}/${item.card_count || 4} 张`,
       ].filter(Boolean).join(' · ');
       box.append(titleLine, el('span', subMeta, 'as-header-sub'));
       box.addEventListener('click', async () => {
@@ -1600,7 +1769,6 @@ const agentStudio = (() => {
           const fresh = await studioApi(`/posts/${item.id}`);
           updateCachedPost(fresh);
           currentPost = fresh;
-          selectedVisualStyle = fresh.visual_style || 'warm_desk';
           renderWorkspace();
           schedulePolling();
           $('as-active-post-card')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -1633,7 +1801,6 @@ const agentStudio = (() => {
 
     if (!currentPost && boot.posts?.length) {
       currentPost = boot.posts[0];
-      selectedVisualStyle = currentPost.visual_style || selectedVisualStyle;
     }
 
     if (currentPost) {
@@ -1648,6 +1815,7 @@ const agentStudio = (() => {
     if (histNode) stack.append(histNode);
 
     r.append(stack);
+    updateDownloadButtonsState();
     schedulePolling();
   }
 
@@ -1733,7 +1901,7 @@ const agentStudio = (() => {
     scopeMode = 'mine';
     selectedAccountId = null;
     lastAccountSig = '';
-    createMode = 'question';
+    createMode = 'hotspot';
     ideasItems = [];
     ideasTrackLabel = '';
     ideasLoadedForSig = '';
@@ -1744,8 +1912,7 @@ const agentStudio = (() => {
     hotspotsLoading = false;
     selectedHotspot = null;
     draftInputText = '';
-    draftTargetTopic = '';
-    selectedVisualStyle = 'warm_desk';
+    packageDownloading = false;
     angleCandidates = [];
     currentResearchBrief = null;
     currentResearchToken = '';

@@ -867,7 +867,80 @@ a.as-source-pill:hover {
   background: var(--as-primary-soft);
 }
 
-/* Lightbox modal for 2K image zoom inspection */
+/* Structured V4 Info-Block Card Preview & Inline Block Editor */
+.as-mock-blocks {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 6px 0;
+  text-align: left;
+}
+
+.as-mock-block-item {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  padding: 6px 8px;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+}
+
+.as-mock-block-title {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #be123c;
+  margin-bottom: 2px;
+}
+
+.as-mock-block-desc {
+  font-size: 11px;
+  color: #334155;
+  line-height: 1.35;
+}
+
+.as-mock-bottom-bar {
+  font-size: 10.5px;
+  color: #475569;
+  background: #e2e8f0;
+  border-radius: 999px;
+  padding: 3px 9px;
+  margin-top: 2px;
+  max-width: 96%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.as-block-editors {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  border-radius: 8px;
+  background: #f8fafc;
+  border: 1px dashed #cbd5e1;
+}
+
+.as-block-editor-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.as-block-editor-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.as-block-num {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #be123c;
+  white-space: nowrap;
+}
+
+/* Lightbox modal for HD image zoom inspection */
 .as-lightbox {
   position: fixed;
   inset: 0;

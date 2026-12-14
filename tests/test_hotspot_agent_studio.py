@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
+import io
 import os
 from pathlib import Path
 from secrets import token_hex
@@ -10,6 +11,7 @@ import tempfile
 import time
 import unittest
 from unittest.mock import patch
+import zipfile
 
 from fastapi.testclient import TestClient
 
@@ -793,6 +795,148 @@ class AgentStudioTests(unittest.TestCase):
                     json={"instruction": "把封面大字和标题改得更抓眼球"},
                 ).raise_for_status().json()
                 self.assertEqual(refined_cover["cards"][0]["headline"], "模型偷偷改封面大字")
+
+    def test_v4_1080p_info_block_cards_compliance_and_zip_release_package(self):
+        self.assertEqual(agent_studio.dreamina_image_size(), "1080x1440")
+        with (
+            self._activate_member("v4_owner", "周代理", "agent", org="上海") as owner,
+            self._activate_member("v4_peer", "同事乙", "agent", org="上海") as peer,
+            self._activate_member("v4_editor", "上海督导", "editor", org="上海") as editor,
+        ):
+            acc = owner.post(
+                "/api/v1/desk/publishing-accounts",
+                json={
+                    "platform": "xiaohongshu",
+                    "name": "小周讲少儿险",
+                    "platform_account": "zhou_child_ins",
+                    "positioning": "儿童医疗险解读、推荐",
+                },
+            ).raise_for_status().json()
+
+            post = owner.post(
+                "/api/v1/desk/agent-studio/posts",
+                json={
+                    "publishing_account_id": acc["id"],
+                    "source_kind": "question",
+                    "source_input": "娃在校意外骨折医药费垫付谈崩，自家学平险和少儿医疗险怎么先报销？",
+                },
+            ).raise_for_status().json()
+            pid = post["id"]
+
+            # 1. Insurance account routes P1 to split_vs/alert_closeup (never food_macro) and inner pages to 3-block info_blocks
+            self.assertIn(post["cards"][0]["card_layout"], ("split_vs", "alert_closeup"))
+            self.assertEqual(post["cards"][1]["card_layout"], "info_blocks")
+            self.assertEqual(len(post["cards"][1]["blocks"]), 3)
+            self.assertIn("#F6F3EB", post["cards"][1]["image_prompt"])
+            self.assertIn("白底圆角卡", post["cards"][1]["image_prompt"])
+            self.assertIn("小图标内部严禁出现任何文字", post["cards"][1]["image_prompt"])
+
+            # 2. Compliance scan catches risky medical/promise words hidden inside blocks[*].desc or bottom_bar ([B-2])
+            edited_cards = []
+            for c in post["cards"]:
+                blks = list(c.get("blocks") or [])
+                if c["page_no"] == 2 and blks:
+                    blks[0] = {
+                        "icon_hint": blks[0]["icon_hint"],
+                        "title": "报销要点更新",
+                        "desc": "去三甲儿科就诊这款100%赔",
+                    }
+                edited_cards.append({
+                    "page_no": c["page_no"],
+                    "role": c["role"],
+                    "card_layout": "food_macro" if c["page_no"] == 1 else c["card_layout"],  # Cross-track layout must be rejected back to non-food!
+                    "headline": c["headline"],
+                    "subtext": c["subtext"],
+                    "scene_desc": c["scene_desc"],
+                    "blocks": blks if c["role"] != "cover" else None,
+                    "bottom_bar": c.get("bottom_bar") or "",
+                })
+            updated = owner.put(
+                f"/api/v1/desk/agent-studio/posts/{pid}",
+                json={
+                    "selected_title": "娃骨折垫付谈崩，按这3步先报销/测试:特殊*字符?",
+                    "title_options": post["title_options"],
+                    "cards": edited_cards,
+                    "caption_body": post["caption_body"],
+                    "hashtags": post["hashtags"],
+                    "first_comment": post["first_comment"],
+                },
+            ).raise_for_status().json()
+            self.assertNotEqual(updated["cards"][0]["card_layout"], "food_macro")
+            self.assertGreaterEqual(len(updated["compliance_notices"]), 2)
+            self.assertIn("去三甲儿科就诊这款100%赔", updated["cards"][1]["image_prompt"])
+
+            # 3. 0-image post returns friendly 409 on /package ([H-2])
+            empty_pkg = owner.get(f"/api/v1/desk/agent-studio/posts/{pid}/package")
+            self.assertEqual(empty_pkg.status_code, 409)
+
+            # 4. Submit 1080x1440 image on P1 & P4, mark SUCCESS, and verify .zip package streaming, security & IDOR
+            captured_sizes: list[str] = []
+
+            def fake_submit_1080(prompt: str, size: str = "1080x1440") -> str:
+                captured_sizes.append(size)
+                return f"task-1080-{len(captured_sizes)}"
+
+            safe_img_url = "https://iobs-download-jkx-sz.pingan.com.cn/download/ehis-content-dmz-prd/v4-card.jpg"
+            public_dns = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("140.205.94.189", 443))]
+
+            with patch("easel.trends.agent_studio.submit_dreamina_image_upstream", side_effect=fake_submit_1080):
+                owner.post(
+                    f"/api/v1/desk/agent-studio/posts/{pid}/cards/1/image",
+                    json={"force_regenerate": True},
+                ).raise_for_status()
+                owner.post(
+                    f"/api/v1/desk/agent-studio/posts/{pid}/cards/4/image",
+                    json={
+                        "headline": "顺手存：家长必存3步",
+                        "blocks": [
+                            {"icon_hint": "医保卡图标", "title": "先刷少儿医保", "desc": "有医保身份先刷医保结算不打折"},
+                            {"icon_hint": "票据图标", "title": "留齐4张单据", "desc": "门诊病历、发票、费用清单、拍片单"},
+                        ],
+                        "bottom_bar": "具体报销以保单条款为准",
+                        "force_regenerate": True,
+                    },
+                ).raise_for_status()
+
+            self.assertEqual(captured_sizes, ["1080x1440", "1080x1440"])
+
+            with (
+                patch("socket.getaddrinfo", return_value=public_dns),
+                patch(
+                    "easel.trends.agent_studio.query_dreamina_task_upstream",
+                    return_value={"status": "SUCCESS", "image_url": safe_img_url, "fail_reason": ""},
+                ),
+            ):
+                owner.get("/api/v1/desk/agent-studio/tasks/task-1080-1").raise_for_status()
+                owner.get("/api/v1/desk/agent-studio/tasks/task-1080-2").raise_for_status()
+
+            # Colleague agent in same org MUST NOT download private post package (404)
+            self.assertEqual(peer.get(f"/api/v1/desk/agent-studio/posts/{pid}/package").status_code, 404)
+
+            # Owner and same-org editor CAN download valid .zip release package
+            fake_jpg = b"\xff\xd8\xff\xe0\x00\x10JFIF-v4-1080p"
+            with patch("easel.trends.agent_studio.fetch_safe_image_bytes", return_value=(fake_jpg, "image/jpeg")):
+                pkg_res = owner.get(f"/api/v1/desk/agent-studio/posts/{pid}/package")
+                self.assertEqual(pkg_res.status_code, 200, pkg_res.text)
+                self.assertEqual(pkg_res.headers["content-type"], "application/zip")
+                self.assertIn("no-store", pkg_res.headers["cache-control"])
+                self.assertEqual(pkg_res.headers["x-package-images"], "2/4")
+                self.assertIn("filename*=UTF-8''", pkg_res.headers["content-disposition"])
+
+                ed_pkg = editor.get(f"/api/v1/desk/agent-studio/posts/{pid}/package")
+                self.assertEqual(ed_pkg.status_code, 200)
+
+            with zipfile.ZipFile(io.BytesIO(pkg_res.content), "r") as zf:
+                names = zf.namelist()
+                self.assertEqual(names, ["01-封面.jpg", "04-尾页清单.jpg", "发布文案与首评.txt"])
+                for n in names:
+                    self.assertNotIn("..", n)
+                    self.assertNotIn("/", n)
+                self.assertEqual(zf.read("01-封面.jpg"), fake_jpg)
+                txt_content = zf.read("发布文案与首评.txt").decode("utf-8")
+                self.assertIn("已打包 2/4 张配图", txt_content)
+                self.assertIn("作者首评", txt_content)
+                self.assertIn("AI 生成/辅助生成", txt_content)
 
     def test_codebase_hygiene_zero_banned_labels_zero_inner_html_and_fk_clean(self):
         root = Path(__file__).resolve().parents[1]
