@@ -1479,11 +1479,11 @@ class AgentStudioTests(unittest.TestCase):
         self.assertEqual(len(raw_text_calls), 1)
         self.assertFalse(raw_text_calls[0]["allow_model_fallback"])
         self.assertFalse(raw_text_calls[0]["thinking"])
-        self.assertEqual(raw_text_calls[0]["reasoning_effort"], "low")
+        self.assertEqual(raw_text_calls[0]["reasoning_effort"], "minimal")
         self.assertTrue(real_cards[0]["prompt_llm_sig"])
         self.assertEqual(real_style["archetype"], "desk_document_editorial")
 
-        # Verify DEFAULT_GLM_MODEL is upgraded to glm-5.3-flash and maps thinking->reasoning_effort('medium'/'low') per GLM-5 spec
+        # Verify DEFAULT_GLM_MODEL is upgraded to glm-5.3-flash and enforces minimal reasoning_effort per GLM-5 spec
         from easel.trends import llm_client as lc
         self.assertEqual(lc.DEFAULT_GLM_MODEL, "glm-5.3-flash")
         sent_glm_bodies: list[dict] = []
@@ -1506,9 +1506,9 @@ class AgentStudioTests(unittest.TestCase):
             lc._call_zhipu_once("https://open.bigmodel.cn/api/coding/paas/v4/chat/completions", "k", "glm-5.3-flash", "sys", "u", max_tokens=500, timeout=10, json_mode=True, thinking=False)
             lc._call_zhipu_once("https://open.bigmodel.cn/api/coding/paas/v4/chat/completions", "k", "glm-5.3-flash", "sys", "u", max_tokens=500, timeout=10, json_mode=True, thinking=True)
         self.assertEqual(sent_glm_bodies[0]["thinking"], {"type": "enabled"})
-        self.assertEqual(sent_glm_bodies[0]["reasoning_effort"], "low")
+        self.assertEqual(sent_glm_bodies[0]["reasoning_effort"], "minimal")
         self.assertEqual(sent_glm_bodies[1]["thinking"], {"type": "enabled"})
-        self.assertEqual(sent_glm_bodies[1]["reasoning_effort"], "medium")
+        self.assertEqual(sent_glm_bodies[1]["reasoning_effort"], "minimal")
 
         # 3. Full API pipeline: Stage 1 -> Stage 2 -> Stage 3 VisualDirector -> Zero-LLM PUT -> 3-Phase Lock-Free Redraw
         with self._activate_member("v7_test1_owner", "陈瞒", "agent", org="上海") as client:

@@ -285,9 +285,9 @@ def _call_zhipu_once(
         "temperature": 0.35 if json_mode else 0.5,
     }
     if is_glm5:
-        # Per Zhipu GLM-5.3-Flash / GLM-5 spec: thinking.type ONLY supports "enabled"; control budget via reasoning_effort
+        # Per Zhipu GLM-5.3-Flash / GLM-5 spec: thinking.type ONLY supports "enabled"; minimal effort eliminates multi-thousand-token reasoning delay
         payload["thinking"] = {"type": "enabled"}
-        payload["reasoning_effort"] = reasoning_effort or ("medium" if thinking else "low")
+        payload["reasoning_effort"] = reasoning_effort or "minimal"
     elif is_reasoning_glm:
         payload["thinking"] = {"type": "enabled" if thinking else "disabled"}
     if json_mode:
@@ -457,7 +457,7 @@ def call_llm_json(
             timeout=timeout,
             json_mode=True,
             thinking=False,
-            reasoning_effort=reasoning_effort or "low",
+            reasoning_effort=reasoning_effort or "minimal",
             allow_model_fallback=False,
             purpose=purpose,
         )
@@ -486,8 +486,8 @@ def call_llm_json(
     # Stage 1: fast low-effort retry (<=4600 tokens, <=30s timeout) with glm-4.5-air safety fallback
     last_err: LLMError | None = None
     stages = (
-        (thinking, reasoning_effort or ("medium" if thinking else "low"), max_tokens, timeout, False),
-        (False, "low", min(max_tokens, 4600), min(timeout, 30), allow_model_fallback),
+        (thinking, reasoning_effort or "minimal", max_tokens, timeout, False),
+        (False, "minimal", min(max_tokens, 4600), min(timeout, 30), allow_model_fallback),
     )
     for idx, (use_thinking, stage_effort, tok_budget, stage_timeout, allow_fb) in enumerate(stages):
         try:
