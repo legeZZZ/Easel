@@ -1361,6 +1361,23 @@ class AgentStudioTests(unittest.TestCase):
         self.assertIn("“医疗怎么选？”", audited)
         self.assertNotIn("“结节投保中高端医疗怎么选？”", audited)  # Zero double-title ghosting!
 
+        # A-not-A verb phrase ('穿不穿刺') splits cleanly without tearing '穿不' / '穿刺', and duplicate highlight quote rebuilds!
+        self.assertEqual(
+            agent_studio_visual.split_cover_headline_two_lines("结节穿不穿刺吵翻天"),
+            ("结节穿不穿刺", "吵翻天"),
+        )
+        dup_highlight_prompt = (
+            "1080乘1440封面，第一行“结节投保中高端医疗怎么选？”，第二行同样粗黑体其中“怎么选？”用琥珀黄高亮，"
+            "左签“1至3级智核直通”，右签“4级人工核保评估”，右下角“看3档核保对照 →”。"
+        )
+        dedup_rebuilt = agent_studio_visual.audit_and_finalize_card_prompt(
+            dup_highlight_prompt,
+            card=sample_cover,
+            page_no=1,
+            total_cards=4,
+        )
+        self.assertEqual(dedup_rebuilt.count("怎么选"), 1)
+
         # Overlong prompt (>1800 chars BEFORE bottom_bar) where truncation cuts bottom_bar MUST rebuild cleanly ([High-1])!
         tail_cut_prompt = (
             "小红书3比4竖版封面，上方排“结节投保中高端医疗怎么选？”，左签“1至3级智核直通”，右签“4级人工核保评估”。"

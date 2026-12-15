@@ -102,7 +102,9 @@ VISUAL_DIRECTOR_SYSTEM_PROMPT = """你是小红书百万粉视觉艺术总监，
    - 先定 `suite_style_spec`（整套统一底色质感、主字颜色、单点强调色、光影调性），全套 4 张图严守同一套配色美学：
    - 按每页角色采用最匹配的卡型 `card_layout`：
      * **第 1 页封面（`role="cover"`）**：
-       - 对比/误区/核保挑选优先用 `"split_vs"`（上方约24%紧凑排版**饱满双行大字标题**，仅挑 **1 个核心关键词**做单色荧光笔刷高亮，绝不留大片死白；下方约76%做左右高反差具体实物/单据近景对决 + 左右悬浮胶囊对比签 + 右下角深色引导胶囊）；
+       - 必须严格使用输入卡片已拆分好的 `headline_line1` 与 `headline_line2`：若 `headline_line2` 非空，写 `第一行“{headline_line1}”，第二行“{headline_line2}”`；若 `headline_line2` 为空，只写单行大标题 `“{headline_line1}”`（严禁写“双行/第二行”）！
+       - **严禁为了描述荧光笔高亮而把标题里的词再用引号重复写一遍**（错误示范：`第一行“结节穿不穿刺吵翻天”，其中“吵翻天”高亮` —— 这会导致生图模型印两遍标题！正确示范：`第二行“吵翻天”底部垫一抹单色暖琥珀黄荧光笔刷高亮`）！
+       - 对比/误区/核保挑选优先用 `"split_vs"`（上方约24%紧凑饱满排版大字标题，下方约76%做左右高反差具体实物/单据近景对决 + 左右悬浮胶囊对比签 + 右下角深色引导胶囊）；
        - 突发避坑/强警示用 `"alert_closeup"`（上方紧凑双行大字 + 醒目红底白字警示横条 + 下方72%核心实物细节微距特写）；
        - 生理机制/图解题可用 `"editorial_diagram"`（高对比双行大字 + 核心部位干净立体剖面图解）；
        - 菜谱号（仅 `is_food_recipe_account=true`）用 `"food_macro"`（74%满画幅油润热气熟食微距 + 顶部无底板深棕双行大字）。
@@ -214,11 +216,12 @@ def infer_default_suite_style(
     }
 
 
-NATURAL_SPLIT_BEFORE_RE = re.compile(r"(?:怎么|如何|到底|还能|能不能|要不要|别再|千万|先看|必看|医疗|核保|报销|理赔)")
+NATURAL_SPLIT_BEFORE_RE = re.compile(r"(?:怎么|如何|到底|还能|能不能|要不要|别再|千万|先看|必看|医疗|核保|报销|理赔|吵翻)")
+A_NOT_A_SPAN_RE = re.compile(r"(.)不\1(?:刺|保|赔|买|选|过|治|动)?")
 
 
 def split_cover_headline_two_lines(headline: str) -> tuple[str, str]:
-    """Split a cover headline into 2 balanced, punchy visual lines when >= 10 chars without tearing compound words."""
+    """Split a cover headline into 2 balanced, punchy visual lines when >= 9 chars without tearing compound or A-not-A words."""
     cleaned = re.sub(r"\s+", " ", (headline or "").strip())
     if not cleaned:
         return "关键避坑真相", ""
@@ -243,7 +246,11 @@ def split_cover_headline_two_lines(headline: str) -> tuple[str, str]:
                     best_dist = dist
                     best_pos = pos
         split_at = best_pos if best_pos is not None else mid
-        return cleaned[:split_at].strip(), cleaned[split_at:].strip()
+        for am in A_NOT_A_SPAN_RE.finditer(cleaned):
+            if am.start() < split_at < am.end():
+                split_at = am.end() if am.end() <= len(cleaned) - 2 else am.start()
+        if 2 <= split_at <= len(cleaned) - 2:
+            return cleaned[:split_at].strip(), cleaned[split_at:].strip()
     return cleaned, ""
 
 
@@ -324,8 +331,36 @@ def _extract_semantic_clauses(text: str) -> list[str]:
     return [c for c in clauses if len(c) >= 2]
 
 
+def _has_cover_headline_duplication(prompt: str, card: dict) -> bool:
+    """Reject cover prompts that quote the full headline AND re-quote a highlight substring or hallucinate an empty '第二行'."""
+    if str(card.get("role") or "") != "cover":
+        return False
+    clean_h = re.sub(r"[“”\"'\s]+", "", str(card.get("headline") or ""))
+    if len(clean_h) < 4:
+        return False
+    norm_prompt = normalize_ascii_quotes_to_cjk(prompt or "")
+    spans = [re.sub(r"\s+", "", s) for s in QUOTED_SPAN_RE.findall(norm_prompt) if s.strip()]
+    other_allowed = {
+        re.sub(r"\s+", "", x)
+        for x in (
+            [str(card.get("subtext") or ""), str(card.get("bottom_bar") or "")]
+            + re.split(r"[｜|]+", str(card.get("subtext") or ""))
+        )
+        if x.strip()
+    }
+    headline_spans = [s for s in spans if s not in other_allowed and (s in clean_h or clean_h in s)]
+    if any(clean_h in s for s in headline_spans):
+        if len(headline_spans) >= 2:
+            return True
+        if "第二行" in norm_prompt:
+            return True
+    return False
+
+
 def _all_required_copy_present(prompt: str, card: dict) -> bool:
     """Strict quoted-span clause check ([High-2], [H-3]): every required copy clause MUST reside inside `“...”` quotes."""
+    if _has_cover_headline_duplication(prompt, card):
+        return False
     strip_re = re.compile(r"[“”\"'→←↑↓☑️✓✔\s｜|，,。！？!?：:；;·/—\-]+")
     norm_prompt = normalize_ascii_quotes_to_cjk(prompt or "")
     quoted_concat = strip_re.sub("", "".join(QUOTED_SPAN_RE.findall(norm_prompt)))
@@ -706,6 +741,14 @@ def direct_suite_visual_prompts(
                     "role": c["role"],
                     "recommended_layout": c["card_layout"],
                     "headline": c.get("headline") or "",
+                    **(
+                        {
+                            "headline_line1": split_cover_headline_two_lines(str(c.get("headline") or ""))[0],
+                            "headline_line2": split_cover_headline_two_lines(str(c.get("headline") or ""))[1],
+                        }
+                        if c["role"] == "cover"
+                        else {}
+                    ),
                     "subtext": c.get("subtext") or "",
                     "initial_visual_concept": c.get("visual_concept") or c.get("scene_desc") or "",
                     "blocks": [
