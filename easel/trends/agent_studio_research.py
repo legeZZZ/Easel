@@ -24,6 +24,7 @@ from .llm_client import _emit_llm_telemetry
 LOGGER = logging.getLogger(__name__)
 
 DEFAULT_ZHIPU_WEB_SEARCH_URL = "https://open.bigmodel.cn/api/paas/v4/web_search"
+DEFAULT_ZHIPU_MCP_WEB_SEARCH_URL = "https://open.bigmodel.cn/api/mcp/web_search_prime/mcp"
 ENV_LABEL_CLEAN_RE = re.compile(r"(?:\u5185\u7f51|\u5916\u7f51|intranet|dmz)", re.IGNORECASE)
 
 # 5 Permanent 1-sentence persona reference examples shown above the account positioning input
@@ -450,6 +451,11 @@ _SEARCH_CACHE: OrderedDict[str, tuple[float, list[dict]]] = OrderedDict()
 _SEARCH_CACHE_TTL = 900.0  # 15 minutes
 _SEARCH_CACHE_MAX = 256
 
+# Cached Streamable-HTTP MCP session for Zhipu Coding Plan's built-in `web_search_prime`
+_MCP_SESSION_LOCK = threading.Lock()
+_MCP_SESSION_CACHE: dict[str, object] = {"key_sig": "", "session_id": "", "created_at": 0.0}
+_MCP_SESSION_TTL = 600.0  # 10 minutes
+
 
 def web_search_enabled() -> bool:
     flag = os.getenv("HOTSPOT_WEB_SEARCH_ENABLED", "1").strip().lower()
@@ -458,8 +464,122 @@ def web_search_enabled() -> bool:
     return bool(os.getenv("ZHIPU_API_KEY", "").strip())
 
 
-def zhipu_web_search(query: str, *, count: int = 4, timeout: float = 3.8) -> list[dict]:
-    """Execute real-time Zhipu web_search outside SQLite locks; 100% fail-soft returning [] on any network issue."""
+def _parse_mcp_sse_or_json(raw_body: str) -> dict:
+    """Parse Streamable-HTTP MCP response (either `event:message / data:{...}` SSE or plain JSON)."""
+    stripped = (raw_body or "").strip()
+    if not stripped:
+        return {}
+    if stripped.startswith("{"):
+        obj = json.loads(stripped)
+        return obj if isinstance(obj, dict) else {}
+    for line in stripped.splitlines():
+        line_s = line.strip()
+        if line_s.startswith("data:"):
+            payload_str = line_s[5:].strip()
+            if payload_str.startswith("{"):
+                obj = json.loads(payload_str)
+                if isinstance(obj, dict):
+                    return obj
+    return {}
+
+
+def _get_or_init_mcp_search_session(api_key: str, mcp_url: str, opener, timeout: float, *, force_new: bool = False) -> str:
+    key_sig = hashlib.sha1(f"{api_key}|{mcp_url}".encode("utf-8")).hexdigest()[:16]
+    now = time.time()
+    with _MCP_SESSION_LOCK:
+        if (
+            not force_new
+            and _MCP_SESSION_CACHE.get("key_sig") == key_sig
+            and _MCP_SESSION_CACHE.get("session_id")
+            and (now - float(_MCP_SESSION_CACHE.get("created_at") or 0.0)) < _MCP_SESSION_TTL
+        ):
+            return str(_MCP_SESSION_CACHE["session_id"])
+
+        init_payload = {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "initialize",
+            "params": {
+                "protocolVersion": "2024-11-05",
+                "capabilities": {},
+                "clientInfo": {"name": "easel-hotspots", "version": "1.0.0"},
+            },
+        }
+        req = UrlRequest(
+            mcp_url,
+            data=json.dumps(init_payload, ensure_ascii=False).encode("utf-8"),
+            headers={
+                "Authorization": f"Bearer {api_key}",
+                "Content-Type": "application/json",
+                "Accept": "application/json, text/event-stream",
+            },
+            method="POST",
+        )
+        with opener.open(req, timeout=min(timeout, 4.0)) as resp:
+            sid = resp.headers.get("Mcp-Session-Id") or resp.headers.get("mcp-session-id") or ""
+            _ = resp.read()
+        if not sid:
+            raise ValueError("Missing Mcp-Session-Id from web_search_prime")
+        _MCP_SESSION_CACHE["key_sig"] = key_sig
+        _MCP_SESSION_CACHE["session_id"] = sid
+        _MCP_SESSION_CACHE["created_at"] = time.time()
+        return sid
+
+
+def _call_zhipu_mcp_web_search_prime(api_key: str, clean_q: str, opener, *, timeout: float) -> list[dict]:
+    """Invoke Zhipu Coding Plan's built-in `web_search_prime` MCP endpoint (zero cash-balance requirement)."""
+    mcp_url = os.getenv("HOTSPOT_ZHIPU_MCP_SEARCH_URL", "").strip() or DEFAULT_ZHIPU_MCP_WEB_SEARCH_URL
+    for attempt in range(2):
+        sid = _get_or_init_mcp_search_session(api_key, mcp_url, opener, timeout, force_new=(attempt > 0))
+        call_payload = {
+            "jsonrpc": "2.0",
+            "id": 2,
+            "method": "tools/call",
+            "params": {
+                "name": "web_search_prime",
+                "arguments": {
+                    "search_query": clean_q,
+                    "content_size": "high",
+                    "location": "cn",
+                },
+            },
+        }
+        req = UrlRequest(
+            mcp_url,
+            data=json.dumps(call_payload, ensure_ascii=False).encode("utf-8"),
+            headers={
+                "Authorization": f"Bearer {api_key}",
+                "Content-Type": "application/json",
+                "Accept": "application/json, text/event-stream",
+                "Mcp-Session-Id": sid,
+            },
+            method="POST",
+        )
+        try:
+            with opener.open(req, timeout=timeout) as resp:
+                raw_text = resp.read().decode("utf-8", errors="replace")
+        except HTTPError as err:
+            if attempt == 0 and err.code in (400, 401, 404, 410):
+                continue
+            raise
+        rpc_obj = _parse_mcp_sse_or_json(raw_text)
+        if "error" in rpc_obj and attempt == 0:
+            continue
+        content_list = ((rpc_obj.get("result") or {}).get("content")) if isinstance(rpc_obj.get("result"), dict) else None
+        if not isinstance(content_list, list) or not content_list:
+            return []
+        first_txt = str((content_list[0] or {}).get("text") or "").strip() if isinstance(content_list[0], dict) else ""
+        if not first_txt:
+            return []
+        parsed_items = json.loads(first_txt)
+        if isinstance(parsed_items, str):
+            parsed_items = json.loads(parsed_items)
+        return parsed_items if isinstance(parsed_items, list) else []
+    return []
+
+
+def zhipu_web_search(query: str, *, count: int = 4, timeout: float = 4.8) -> list[dict]:
+    """Execute real-time Zhipu web search outside SQLite locks (supports both Standard `web_search` and Coding Plan `web_search_prime` MCP)."""
     if not web_search_enabled():
         return []
     clean_q = re.sub(r"[\r\n\t]+", " ", (query or "").strip())
@@ -476,41 +596,58 @@ def zhipu_web_search(query: str, *, count: int = 4, timeout: float = 3.8) -> lis
             return list(hit[1])
 
     api_key = os.getenv("ZHIPU_API_KEY", "").strip()
-    url = os.getenv("HOTSPOT_ZHIPU_SEARCH_URL", "").strip() or DEFAULT_ZHIPU_WEB_SEARCH_URL
-    payload = {
-        "search_query": clean_q,
-        "search_engine": "search_std",
-        "count": max(1, min(count, 5)),
-        "content_size": "high",
-    }
-    req = UrlRequest(
-        url,
-        data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
-        headers={
-            "Authorization": f"Bearer {api_key}",
-            "Content-Type": "application/json",
-            "Accept": "application/json",
-        },
-        method="POST",
+    prefer_coding_mcp = (
+        "/coding/" in os.getenv("HOTSPOT_GLM_URL", "").lower()
+        or os.getenv("HOTSPOT_ZHIPU_SEARCH_MODE", "").strip().lower() == "mcp"
     )
     t0 = time.time()
     opener = build_opener(ProxyHandler({}), HTTPSHandler(context=_build_ssl_context()))
+    search_model_used = "web_search_prime" if prefer_coding_mcp else "web_search_std"
+    raw_items: list | None = None
+
     try:
-        with opener.open(req, timeout=timeout) as resp:
-            returned = json.loads(resp.read().decode("utf-8", errors="replace"))
+        if prefer_coding_mcp:
+            raw_items = _call_zhipu_mcp_web_search_prime(api_key, clean_q, opener, timeout=timeout)
+        else:
+            url = os.getenv("HOTSPOT_ZHIPU_SEARCH_URL", "").strip() or DEFAULT_ZHIPU_WEB_SEARCH_URL
+            payload = {
+                "search_query": clean_q,
+                "search_engine": "search_std",
+                "count": max(1, min(count, 5)),
+                "content_size": "high",
+            }
+            req = UrlRequest(
+                url,
+                data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+                headers={
+                    "Authorization": f"Bearer {api_key}",
+                    "Content-Type": "application/json",
+                    "Accept": "application/json",
+                },
+                method="POST",
+            )
+            try:
+                with opener.open(req, timeout=timeout) as resp:
+                    returned = json.loads(resp.read().decode("utf-8", errors="replace"))
+                    raw_items = returned.get("search_result") if isinstance(returned, dict) else None
+            except HTTPError as std_err:
+                if std_err.code in (401, 403, 429):
+                    search_model_used = "web_search_prime"
+                    raw_items = _call_zhipu_mcp_web_search_prime(api_key, clean_q, opener, timeout=timeout)
+                else:
+                    raise
     except (HTTPError, URLError, OSError, ValueError) as err:
         LOGGER.warning("Zhipu web_search degraded gracefully (%s)", type(err).__name__)
         _emit_llm_telemetry({
             "purpose": "agent_studio_web_search",
             "provider": "zhipu",
-            "model": "web_search_std",
+            "model": search_model_used,
             "status": "error",
             "latency_ms": int((time.time() - t0) * 1000),
             "error": type(err).__name__,
         })
         return []
 
-    raw_items = returned.get("search_result") if isinstance(returned, dict) else None
     if not isinstance(raw_items, list):
         return []
 
@@ -544,7 +681,7 @@ def zhipu_web_search(query: str, *, count: int = 4, timeout: float = 3.8) -> lis
     _emit_llm_telemetry({
         "purpose": "agent_studio_web_search",
         "provider": "zhipu",
-        "model": "web_search_std",
+        "model": search_model_used,
         "status": "ok",
         "latency_ms": int((time.time() - t0) * 1000),
         "prompt_chars": len(clean_q),

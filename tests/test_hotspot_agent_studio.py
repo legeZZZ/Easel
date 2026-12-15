@@ -1323,6 +1323,17 @@ class AgentStudioTests(unittest.TestCase):
         self.assertTrue(any("TI-RADS" in g for g in fused_card["guardrails"]), fused_card["guardrails"])
         self.assertGreaterEqual(len(fused_card["guardrails"]), 4)
 
+        # Verify Coding Plan Streamable-HTTP MCP SSE `web_search_prime` parser handles double-encoded JSON text cleanly
+        sse_sample = (
+            'id:2\nevent:message\n'
+            'data:{"jsonrpc":"2.0","id":3,"result":{"content":[{"type":"text","text":"\\"[{\\\\\\"title\\\\\\":\\\\\\"甲状腺指南\\\\\\",'
+            '\\\\\\"link\\\\\\":\\\\\\"https://news.qq.com/a/1\\\\\\",\\\\\\"content\\\\\\":\\\\\\"154位专家质疑\\\\\\"}]\\""}]}}\n\n'
+        )
+        parsed_rpc = agent_studio_research._parse_mcp_sse_or_json(sse_sample)
+        inner_txt = parsed_rpc["result"]["content"][0]["text"]
+        unwrapped = agent_studio.json.loads(agent_studio.json.loads(inner_txt))
+        self.assertEqual(unwrapped[0]["title"], "甲状腺指南")
+
         # 2. Stage 4 VisualPromptAuditor: strips #Hex, px, dual-color '浅蓝或暖黄', hallway queues, hospital signboards,
         # normalizes ASCII quotes, exempts negative cliché clauses ('严禁画扁平卡通小人'), catches truncated tail copy,
         # rejects unquoted bare copy, and locks ANTI_GIBBERISH_SUFFIX <= 1900 chars.
