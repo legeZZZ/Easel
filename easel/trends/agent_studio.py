@@ -174,7 +174,7 @@ IDEAS_SYSTEM_PROMPT = """你是小红书垂类选题策划总监。请 **100% �
 3. `why_fit`（12~26字）：用一句大白话说明“为什么这题精准契合本账号受众、读者看完会收藏什么”。
 4. 避开具体医院名、科室名、医生头衔与违规包赔承诺词。
 
-仅输出严格 JSON：
+仅输出严格 JSON（JSON 字符串内部如需加引号一律用中文「」或“”，严禁使用未转义英文双引号）：
 {
   "ideas": [
     {"title": "具体好写的选题方向（15-28字大白话）", "why_fit": "适合本号受众原因与读者收藏点（12-26字）"}
@@ -199,7 +199,7 @@ HOTSPOT_MATCH_SYSTEM_PROMPT = """你是MCN矩阵金牌选题主编，专精【�
 3. `suggested_angle`（13~20字）：直接按该切法拟一个贴合本账号受众与本行的小红书不泄底大白话标题（禁“切入点：”前缀，禁医院/科室词）。
 
 若候选热榜中没有 `fit_score >= 70` 的高契合话题，必须诚实返回 `{"matches": []}`，**绝不强行凑数**！
-仅输出严格 JSON：
+仅输出严格 JSON（JSON 字符串内部如需加引号一律用中文「」或“”，严禁使用未转义英文双引号）：
 {
   "matches": [
     {
@@ -242,7 +242,7 @@ ANGLE_SYSTEM_PROMPT = """你是小红书实战图文主编，正在还原「先�
 5. 【防搜索 0 收录红线】：
    - 严禁出现具体医院、科室名称（儿科/急诊科/心内科/营养科等，改用“日常看诊/夜间挂号/儿童诊室/专业评估”等生活口语）、主任医师、临床诊断、遵医嘱、开处方等词。
 
-仅输出严格 JSON，包含 3 个差异化切入角度：
+仅输出严格 JSON（JSON 字符串内部如需加引号一律用中文「」或“”，严禁使用未转义英文双引号），包含 3 个差异化切入角度：
 {
   "angles": [
     {
@@ -294,7 +294,7 @@ POST_SYSTEM_PROMPT = """你是小红书实战爆款图文主编，正在按【�
    - `first_comment`（25~65字）：单独写一条发帖后贴在评论区第 1 条的「作者首评」，问一个本账号目标受众（或关爱父母的子女/家长）手头现成有生活经历/习惯/账单数字能秒回的问题。
    - **全面禁用医疗限流词**：严禁具体医院名、科室名（如儿科/急诊科/心内科/老年科/营养科，改用“日常看诊/夜间看病/儿童诊室/专业评估”）、主任医师、临床诊断、遵医嘱、医疗处方、药方、包治；严禁“100%赔/包赔/私信我/加V”。
 
-仅输出严格 JSON：
+仅输出严格 JSON（JSON 字符串内部如需加引号一律用中文「」或“”，严禁使用未转义英文双引号）：
 {
   "title_options": ["已确认主标题（≤20字）", "差异化备选标题2（≤20字）", "差异化备选标题3（≤20字）"],
   "cards": [
@@ -354,7 +354,7 @@ POST_SYSTEM_PROMPT = """你是小红书实战爆款图文主编，正在按【�
 
 
 PERSONA_SYSTEM_PROMPT = """你是新媒体账号定位助手，帮创作者把真实身份与常聊方向整理成简洁自然的小红书主页简介（3~4行大白话，去医疗限流词、去推销腔、禁留联系方式，绝不使用“家庭保单整理师”“财富管家”等低质头衔）。
-仅输出严格 JSON：
+仅输出严格 JSON（JSON 字符串内部如需加引号一律用中文「」或“”，严禁使用未转义英文双引号）：
 {
   "name": "亲切账号昵称（4~10字）",
   "positioning_summary": "一句话人设概括（20~50字大白话）",
@@ -2777,11 +2777,17 @@ def agent_studio_router(desk: EditorialDesk, current_account) -> APIRouter:
                     generator = "template-fallback"
                 else:
                     raw_list = raw.get("angles") if isinstance(raw, dict) else None
-                    angles = _normalize_angles_output(
-                        raw_list or [],
-                        fallback_list=fb_angles,
-                        is_food_track=is_food_lifestyle_track(effective_pos, research_brief),
-                    )
+                    if not isinstance(raw_list, list) and isinstance(raw, dict) and raw.get("draft_title"):
+                        raw_list = [raw]
+                    if not raw_list:
+                        angles = fb_angles
+                        generator = "template-fallback"
+                    else:
+                        angles = _normalize_angles_output(
+                            raw_list,
+                            fallback_list=fb_angles,
+                            is_food_track=food_track,
+                        )
 
         return {
             "angles": angles,
