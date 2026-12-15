@@ -29,7 +29,7 @@ ALL_CARD_LAYOUTS = VALID_COVER_LAYOUTS + VALID_INNER_LAYOUTS
 SUITE_ARCHETYPES: dict[str, dict[str, str]] = {
     "desk_document_editorial": {
         "name": "暖光桌面单据实物微距 + 现代杂志编辑信息卡",
-        "surface": "温润暖杏米白编辑质感纸底与自然浅橡木桌面近景",
+        "surface": "温润暖杏米白编辑质感纸底与干净整洁的自然浅橡木桌面近景（严禁摆放板栗坚果、干花、咖啡杯等无关摆件）",
         "ink": "深墨黑端正粗黑体主字配深炭灰正文",
         "accent": "琥珀金单点荧光笔刷高亮与松石绿、琥珀黄、珊瑚红状态色标胶囊",
         "lighting": "柔和窗边45度自然侧逆光，浅景深微距实拍质感，层次干净高级",
@@ -94,7 +94,7 @@ VISUAL_DIRECTOR_SYSTEM_PROMPT = """你是小红书百万粉视觉艺术总监，
    - **绝对禁区（严禁出现在画面中）**：
      * 严禁画“门诊走廊一群人排队”“排队叫号”“穿白大褂假笑的真人医生坐诊”“空洞办公室假人聊天”等塑料网图重灾区！
      * 严禁画“社区宣传栏式扁平矢量卡通小人”！
-     * 严禁拿无关的咖啡杯、绿植、空笔记本、书包、毛绒玩具充当主体！
+     * 严禁拿无关的咖啡杯、绿植、板栗坚果、干花、空笔记本、书包、毛绒玩具充当主体或桌面边角摆设！
      * 保险核保/理赔/体检题：一律转化为**桌面45度近景真实单据/检查单几何局部（用色块等级条示意，禁密麻小字） vs 保障卡/三色核保结论签的直观实物对照**，或**高颜值杂志级对比矩阵表**！
      * 疾病机理/身体信号/老人防摔题：转化为**干净现代科学立体剖面示意图解、风险刻度条或温和肌理编辑插画**！
      * 仅当 `is_food_recipe_account = true` 时，使用 **45度餐桌刚出锅中式熟食微距摄影**。
@@ -231,7 +231,7 @@ def split_cover_headline_two_lines(headline: str) -> tuple[str, str]:
         idx = cleaned.find(punct)
         if 3 <= idx < len(cleaned) - 2:
             return cleaned[: idx + 1].strip(), cleaned[idx + 1 :].strip()
-    if len(cleaned) >= 10:
+    if len(cleaned) >= 9:
         mid = len(cleaned) // 2
         best_pos = None
         best_dist = 999
@@ -390,7 +390,6 @@ def compile_editorial_card_prompt(
 
     if role == "cover" or page_no == 1:
         line1, line2 = split_cover_headline_two_lines(headline or post_title or "关键避坑指南")
-        focus_word = _pick_highlight_focus(line1, line2)
         if layout == "food_macro" and is_food_track:
             parts.append(
                 f"小红书3比4竖版高点击美食食养封面，{palette_desc}。"
@@ -433,9 +432,9 @@ def compile_editorial_card_prompt(
                 f"画面上方约百分之二十四为紧凑饱满的温润米白标题区（上下无多余死白），居中排版大号深墨粗黑体标题：第一行“{line1}”"
             )
             if line2:
-                parts.append(f"，紧接第二行“{line2}”（仅在关键词{focus_word}下方垫一抹单色暖琥珀黄荧光笔刷高亮）")
+                parts.append(f"，紧接第二行“{line2}”（仅在第二行核心词底部垫一抹单色暖琥珀黄荧光笔刷高亮）")
             else:
-                parts.append(f"（仅在关键词{focus_word}下方垫一抹单色暖琥珀黄荧光笔刷高亮）")
+                parts.append("（仅在标题末尾核心词底部垫一抹单色暖琥珀黄荧光笔刷高亮）")
             parts.append(
                 f"。画面下方约百分之七十六为细白线利落分隔的左右近景实物与单据直观对决画面（严禁画走廊人群与白大褂假人）：{concept}。"
             )
@@ -724,7 +723,7 @@ def direct_suite_visual_prompts(
                 VISUAL_DIRECTOR_SYSTEM_PROMPT,
                 director_payload,
                 max_tokens=2400,
-                timeout=14,
+                timeout=26,
                 purpose="agent_studio_visual_director",
                 thinking=False,
                 allow_model_fallback=False,
@@ -881,7 +880,7 @@ def direct_single_card_visual_prompt(
                 SINGLE_CARD_VISUAL_DIRECTOR_PROMPT,
                 payload,
                 max_tokens=900,
-                timeout=11,
+                timeout=16,
                 purpose="agent_studio_visual_single",
                 thinking=False,
                 allow_model_fallback=False,
