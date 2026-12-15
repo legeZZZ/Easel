@@ -514,12 +514,25 @@ class EnterpriseHubIntegrationTests(unittest.TestCase):
                 self.assertEqual(sh_insights["scope"]["effective_org"], "上海")
 
                 # 9. Adversarial Review Regression Assertions (Blockers / Highs / Mediums)
-                # Blocker-1: #invite-form <select name="org"> options match ORGANIZATIONS 1-to-1
+                # Blocker-1: all <select name="org"> dropdowns in index.html match ORGANIZATIONS (incl. 深圳) 1-to-1
                 import re
-                org_select_match = re.search(r'<select name="org">([\s\S]*?)</select>', html)
-                self.assertIsNotNone(org_select_match)
-                html_orgs = tuple(re.findall(r'<option value="([^"]+)">', org_select_match.group(1)))
-                self.assertEqual(html_orgs, ORGANIZATIONS)
+                self.assertIn("深圳", ORGANIZATIONS)
+                org_select_matches = re.findall(r'<select name="org">([\s\S]*?)</select>', html)
+                self.assertGreaterEqual(len(org_select_matches), 4)
+                for select_inner in org_select_matches:
+                    html_orgs = tuple(re.findall(r'<option value="([^"]+)">', select_inner))
+                    self.assertEqual(html_orgs, ORGANIZATIONS)
+                sz_acc = hq_client.post(f"{base}/publishing-accounts", json={
+                    "platform": "xiaohongshu",
+                    "name": "深圳健康科普号",
+                    "platform_account": "sz_health_01",
+                    "positioning": "深圳机构家庭医疗保障科普",
+                    "org": "深圳",
+                }).raise_for_status().json()
+                self.assertEqual(sz_acc["org"], "深圳")
+                sz_filtered = hq_client.get(f"{base}/matrix-dashboard?time_range=30d&org=深圳").raise_for_status().json()
+                self.assertEqual(sz_filtered["scope"]["effective_org"], "深圳")
+                self.assertEqual([a["name"] for a in sz_filtered["by_account"]], ["深圳健康科普号"])
 
                 # Blocker-2: note_ingest cross-org IDOR blocked (Beijing editor cannot read Shanghai XHS notes/trends/observations)
                 self.assertEqual(bj_client.get(f"{base}/publishing-accounts/{sh_xhs['id']}/notes").status_code, 404)

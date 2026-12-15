@@ -1413,7 +1413,7 @@ const enterpriseHub = (() => {
 
     openModal({
       title: '➕ 登记矩阵发布账号',
-      subtitle: '支持抖音、小红书、微信视频号、快手四平台及 25 个机构归属',
+      subtitle: `支持抖音、小红书、微信视频号、快手四平台及 ${(scope.organizations || []).length || 26} 个机构归属`,
       bodyNodes: [
         h('div', { className: 'eh-form-grid' },
           h('label', { className: 'eh-field' }, h('span', null, '发布平台 *'), platSel),

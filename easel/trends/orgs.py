@@ -10,7 +10,7 @@ PlatformCode = Literal["douyin", "xiaohongshu", "wechat_channels", "kuaishou"]
 ORGANIZATIONS: tuple[str, ...] = (
     "总部",
     "北京", "上海", "天津", "重庆",
-    "广东", "浙江", "江苏", "四川",
+    "广东", "深圳", "浙江", "江苏", "四川",
     "湖北", "陕西", "河南", "湖南",
     "山东", "安徽", "福建", "江西",
     "辽宁", "山西", "内蒙古", "云南",
@@ -77,7 +77,7 @@ FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
 def validate_org(org: str | None) -> str:
     cleaned = (org or "总部").strip() or "总部"
     if cleaned not in ORG_SET:
-        raise ValueError("所属机构须从总部或标准省份机构中选择")
+        raise ValueError("所属机构须从总部或标准分支机构中选择")
     return cleaned
 
 
