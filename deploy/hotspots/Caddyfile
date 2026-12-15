@@ -39,7 +39,7 @@ https://{$HOTSPOT_ADDRESS} {
     import hotspot_workbench
 }
 
-https://radar.lezhiliang.site {
+https://lezhiliang.site, https://www.lezhiliang.site, https://radar.lezhiliang.site {
     tls {
         issuer acme {
             disable_http_challenge

@@ -129,7 +129,7 @@ PYTHONPATH=. python deploy/hotspots/dev_preview.py
 
 ### 3. 生产服务器增量更新部署 SOP（保留全部既有账号、数据与静态报告）
 
-生产环境位于上海轻量应用服务器（目录 `/home/ubuntu/easel-hotspots`，域名 `https://radar.lezhiliang.site`，通过 `deploy/hotspots/compose.yaml` 运行 `app` + `caddy` HTTPS），SQLite 持久化在 Docker Volume `sqlite`（容器内 `/data/hotspots.sqlite3`），服务器上另有未纳入 Git 的静态报告数据目录 `easel/trends/lingxi_data/` 与密钥文件 `deploy/hotspots/.env` 须始终保留。
+生产环境位于上海轻量应用服务器（目录 `/home/ubuntu/easel-hotspots`，正式域名 `https://lezhiliang.site` / `https://www.lezhiliang.site`，通过 `deploy/hotspots/compose.yaml` 运行 `app` + `caddy` HTTPS；若修改单文件挂载的 `deploy/hotspots/Caddyfile`，同步后须执行 `--force-recreate https` 刷新容器 inode），SQLite 持久化在 Docker Volume `sqlite`（容器内 `/data/hotspots.sqlite3`），服务器上另有未纳入 Git 的静态报告数据目录 `easel/trends/lingxi_data/` 与密钥文件 `deploy/hotspots/.env` 须始终保留。
 
 所有新增 SQLite 表均在应用启动时通过 `CREATE TABLE IF NOT EXISTS` 自动幂等创建，**无需手工跑迁移脚本，原有团队登录账号、密码、发布账号、小红书采集笔记与历史热点快照 100% 保留**。
 
