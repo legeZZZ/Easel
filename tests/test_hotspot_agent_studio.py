@@ -601,7 +601,7 @@ class AgentStudioTests(unittest.TestCase):
             self.assertNotIn(banned_word, acc["name"])
             self.assertEqual(acc["name"], "test1工作台")
 
-            # 2. Verify all 8 vertical domain cards resolve accurately (including exact user string '儿童医疗险解读、推荐')
+            # 2. Verify vertical concept cards & custom positioning resolve accurately without hijacking
             expected_tracks = [
                 ("儿童医疗险解读、推荐", "child_medical_insurance"),
                 ("父母医疗险推荐", "substandard_senior_medical"),
@@ -610,7 +610,9 @@ class AgentStudioTests(unittest.TestCase):
                 ("重疾险与意外险测评推荐", "critical_illness_accident"),
                 ("医保共济与异地就医理赔清单", "medicare_claim_errands"),
                 ("孕中险与新生儿落地医保攻略", "maternal_women_health"),
-                ("二胎宝妈记录一家四口家常熟食周计划", "seasonal_diet_lifestyle"),
+                ("二胎宝妈记录一家四口家常熟食周计划", "food_recipe_lifestyle"),
+                ("专注中老年健康养生", "custom_positioning"),
+                ("专注养老金与年金险规划", "general_insurance"),
             ]
             for pos_text, exp_id in expected_tracks:
                 self.assertEqual(agent_studio_research.match_domain_card(pos_text)["id"], exp_id, pos_text)
@@ -664,7 +666,7 @@ class AgentStudioTests(unittest.TestCase):
                 )
 
             hs_res = client.get(f"/api/v1/desk/agent-studio/hotspots?account_id={acc['id']}").raise_for_status().json()
-            self.assertGreaterEqual(len(hs_res["items"]), 4)
+            self.assertGreaterEqual(len(hs_res["items"]), 1)
             hs_titles = [it["title"] for it in hs_res["items"]]
             self.assertNotIn("冬季不锈钢炒锅怎么开锅不粘锅", hs_titles)
             matched_11697 = next((it for it in hs_res["items"] if it["topic_id"] == 11697), None)
@@ -672,7 +674,7 @@ class AgentStudioTests(unittest.TestCase):
             self.assertEqual(matched_11697["source_type"], "realtime")
             self.assertIn("手指骨折", matched_11697["news_summary"])
             self.assertTrue(matched_11697["account_bridge"])
-            self.assertTrue(any(it["source_type"] == "track_hot" for it in hs_res["items"]))
+            self.assertTrue(all(it["source_type"] == "realtime" for it in hs_res["items"]))
 
             # 4. Dual-track web_search + URL XSS sanitization ([B-2]) + research_token persistence ([B-4]) + child medical fidelity ([H-2])
             self.assertEqual(agent_studio_research.sanitize_external_url("javascript:alert(1)"), "")
@@ -937,6 +939,175 @@ class AgentStudioTests(unittest.TestCase):
                 self.assertIn("已打包 2/4 张配图", txt_content)
                 self.assertIn("作者首评", txt_content)
                 self.assertIn("AI 生成/辅助生成", txt_content)
+
+    def test_v5_zero_preset_poisoning_for_senior_wellness_and_custom_accounts(self):
+        """Regression guard for all 5 preset-poisoning vectors discovered on test2 ('专注中老年健康养生')."""
+        # Vector 1 & 2: No forced '家常食养' label, no '45°餐桌/熟食周计划' guardrail, no '百万医疗' hijack on annuity
+        self.assertEqual(agent_studio_research.extract_positioning_core("我是阿衡，专注中老年健康养生"), "中老年健康养生")
+        self.assertFalse(agent_studio_research.is_insurance_positioning("专注中老年防癌抗衰与日常养生"))
+        senior_card = agent_studio_research.match_domain_card("专注中老年健康养生")
+        self.assertEqual(senior_card["id"], "custom_positioning")
+        self.assertEqual(senior_card["label"], "")
+        self.assertFalse(senior_card["is_insurance"])
+        self.assertFalse(senior_card["is_food_recipe"])
+        joined_guardrails = " ".join(senior_card["guardrails"])
+        for poisoned_term in ("45°餐桌", "熟食", "周计划", "集中采购", "打工人", "外卖"):
+            self.assertNotIn(poisoned_term, joined_guardrails)
+
+        annuity_card = agent_studio_research.match_domain_card("专注养老金与年金险规划")
+        self.assertEqual(annuity_card["id"], "general_insurance")
+        self.assertEqual(annuity_card["label"], "")
+        self.assertTrue(annuity_card["is_insurance"])
+
+        # Vector 5: Visual layout routing strictly distinguishes non-recipe wellness vs explicit recipe accounts
+        self.assertFalse(agent_studio.is_food_lifestyle_track("专注中老年健康养生"))
+        self.assertFalse(
+            agent_studio.is_food_lifestyle_track("专注中老年健康养生", {"track_id": "seasonal_diet_lifestyle"})
+        )
+        self.assertTrue(agent_studio.is_food_lifestyle_track("二胎宝妈记录一家四口家常熟食周计划"))
+
+        with self._activate_member("test2_senior", "test2", "agent", org="上海") as client:
+            acc = client.post(
+                "/api/v1/desk/publishing-accounts",
+                json={
+                    "platform": "xiaohongshu",
+                    "name": "test2",
+                    "platform_account": "test2_senior_wellness",
+                    "positioning": "专注中老年健康养生",
+                },
+            ).raise_for_status().json()
+
+            # Vector 4: /ideas passes zero reference_seed_examples/domain_track and never pads LLM output with cooking seeds
+            captured_idea_payloads: list[dict] = []
+
+            def fake_ideas_llm(sys_prompt: str, payload: dict, **kwargs):
+                captured_idea_payloads.append(payload)
+                return (
+                    {
+                        "ideas": [
+                            {"title": "60岁后晨起最伤血管的3个猛动作，醒来先缓3分钟", "why_fit": "直击中老年晨起护心脑刚需"},
+                            {"title": "中老年控糖别光戒白米饭！这3种伪粗粮升糖更快", "why_fit": "长辈日常饮食误区高收藏"},
+                            {"title": "夜里总在凌晨3点醒？适合中老年的4个温和助眠习惯", "why_fit": "精准回应中老年睡眠痛点"},
+                            {"title": "老人腿脚发软别盲目暴走1万步，护膝养肌记住这3招", "why_fit": "防摔护骨实操清单易转发"},
+                        ]
+                    },
+                    "glm-4.7",
+                )
+
+            with (
+                patch.dict(os.environ, {"ZHIPU_API_KEY": "fake-key"}),
+                patch("easel.trends.agent_studio.call_llm_json", side_effect=fake_ideas_llm),
+            ):
+                ideas_res = client.get(f"/api/v1/desk/agent-studio/ideas?account_id={acc['id']}").raise_for_status().json()
+
+            self.assertEqual(len(captured_idea_payloads), 1)
+            self.assertNotIn("reference_seed_examples", captured_idea_payloads[0])
+            self.assertNotIn("domain_track", captured_idea_payloads[0])
+            self.assertEqual(len(ideas_res["items"]), 4)  # Must NOT pad 2 cooking seeds to force 6!
+            self.assertEqual(ideas_res["track_label"], "")
+
+            # Vector 3: /hotspots filters out '速来get' noise, never injects fake 'track_hot' items, and returns [] honestly when unmatched
+            snap_ts = int(time.time()) // 3600 * 3600
+            with sqlite3.connect(self.db_path) as conn:
+                conn.execute(
+                    "INSERT INTO hourly_runs(id, started_at, completed_at) VALUES (?, ?, ?)",
+                    (snap_ts, float(snap_ts), float(snap_ts + 3)),
+                )
+                conn.execute(
+                    """
+                    INSERT INTO hourly_entries(snapshot_id, platform, item_id, topic_id, rank, title, url, summary)
+                    VALUES
+                      (?, 'douyin', 'dy-noise', 88001, 2, '超日常美食教程速来get', 'https://douyin.com/1', ''),
+                      (?, 'weibo', 'wb-unrelated', 88002, 5, '9岁小学生校园运动手指骨折医药费纠纷', 'https://s.weibo.com/2', '小学生体育课碰撞受伤垫付争议')
+                    """,
+                    (snap_ts, snap_ts),
+                )
+                conn.execute(
+                    """
+                    INSERT OR REPLACE INTO desk_ai_evaluated_topics(
+                        topic_id, first_snapshot_id, last_snapshot_id, best_rank, eligible,
+                        tracks_json, category, anchor, base_angle, evaluated_at
+                    )
+                    VALUES
+                      (88001, ?, ?, 2, 1, '["health"]', '生活美食', '日常美食制作', '美食教程', ?),
+                      (88002, ?, ?, 5, 1, '["health"]', '校园意外', '小学生骨折垫付', '校园意外报销', ?)
+                    """,
+                    (snap_ts, snap_ts, float(snap_ts), snap_ts, snap_ts, float(snap_ts)),
+                )
+
+            hs_empty = client.get(f"/api/v1/desk/agent-studio/hotspots?account_id={acc['id']}").raise_for_status().json()
+            self.assertEqual(hs_empty["items"], [])
+
+            # Now insert 190 historical rank=1..2 unrelated rows across older snapshots + a rank=8 matching senior item in latest snapshot
+            with sqlite3.connect(self.db_path) as conn:
+                for idx in range(190):
+                    old_sid = snap_ts - ((idx % 10) + 1) * 3600
+                    conn.execute(
+                        "INSERT OR IGNORE INTO hourly_runs(id, started_at, completed_at) VALUES (?, ?, ?)",
+                        (old_sid, float(old_sid), float(old_sid + 2)),
+                    )
+                    conn.execute(
+                        """
+                        INSERT INTO hourly_entries(snapshot_id, platform, item_id, topic_id, rank, title, url, summary)
+                        VALUES (?, 'weibo', ?, ?, ?, ?, 'https://s.weibo.com/x', '')
+                        """,
+                        (old_sid, f"old-noise-{idx}", 90000 + idx, (idx % 2) + 1, f"无关娱乐赛事热搜话题{idx}"),
+                    )
+                conn.execute(
+                    """
+                    INSERT INTO hourly_entries(snapshot_id, platform, item_id, topic_id, rank, title, url, summary)
+                    VALUES (?, 'toutiao', 'tt-senior', 88003, 8, '寒潮降温提醒中老年人晨练避开低温时段防心脑血管意外', 'https://toutiao.com/3', '强冷空气来袭早晚温差大，提醒60岁以上中老年人推迟清晨出门晨练时间并注意头颈保暖。')
+                    """,
+                    (snap_ts,),
+                )
+            hs_matched = client.get(
+                f"/api/v1/desk/agent-studio/hotspots?account_id={acc['id']}&refresh=1"
+            ).raise_for_status().json()
+            self.assertEqual(len(hs_matched["items"]), 1)
+            self.assertEqual(hs_matched["items"][0]["topic_id"], 88003)
+            self.assertEqual(hs_matched["items"][0]["source_type"], "realtime")
+
+            # When LLM explicitly screens out all candidates (returns {"matches": []}), offline keyword fallback MUST NOT override it!
+            time.sleep(0.01)
+            with (
+                patch.dict(os.environ, {"ZHIPU_API_KEY": "fake-key"}),
+                patch("easel.trends.agent_studio.REFRESH_COOLDOWN_SECONDS", 0.0),
+                patch("easel.trends.agent_studio.call_llm_json", return_value=({"matches": []}, "glm-4.7")),
+            ):
+                hs_llm_empty = client.get(
+                    f"/api/v1/desk/agent-studio/hotspots?account_id={acc['id']}&refresh=1"
+                ).raise_for_status().json()
+                self.assertEqual(hs_llm_empty["items"], [])
+
+            # Offline angles & post for '专注中老年健康养生' must use split_vs/alert_closeup + info_blocks and ZERO bento/takeout/office-worker text
+            ang_res = client.post(
+                "/api/v1/desk/agent-studio/angles",
+                json={
+                    "publishing_account_id": acc["id"],
+                    "source_kind": "question",
+                    "source_input": "入冬降温后中老年人早上起床和出门散步要注意哪3件事？",
+                },
+            ).raise_for_status().json()
+            self.assertFalse(ang_res["research_brief"]["is_food_recipe_account"])
+            for ang in ang_res["angles"]:
+                self.assertIn(ang["cover_layout"], ("split_vs", "alert_closeup"))
+
+            post_res = client.post(
+                "/api/v1/desk/agent-studio/posts",
+                json={
+                    "publishing_account_id": acc["id"],
+                    "source_kind": "question",
+                    "source_input": "入冬降温后中老年人早上起床和出门散步要注意哪3件事？",
+                    "research_token": ang_res["research_token"],
+                    "selected_angle": ang_res["angles"][0],
+                    "selected_title": ang_res["angles"][0]["draft_title"],
+                },
+            ).raise_for_status().json()
+            self.assertIn(post_res["cards"][0]["card_layout"], ("split_vs", "alert_closeup"))
+            self.assertNotIn("美食食养首图", post_res["cards"][0]["image_prompt"])
+            full_blob = agent_studio.json.dumps(post_res, ensure_ascii=False)
+            for poisoned_word in ("打工人", "外卖盒", "冷冻肉", "便当", "砂锅"):
+                self.assertNotIn(poisoned_word, full_blob)
 
     def test_codebase_hygiene_zero_banned_labels_zero_inner_html_and_fk_clean(self):
         root = Path(__file__).resolve().parents[1]

@@ -1,17 +1,16 @@
-"""Dual-track live web research, 8-vertical domain guardrails, and Lingxi topic seed loader for Agent Studio V3.
+"""Dual-track live web research and concept-triggered factual guardrails for Agent Studio.
 
 Strictly uses Python 3.12 stdlib only (zero new third-party dependencies) and never holds SQLite locks during I/O.
+Zero hardcoded persona hijacking: account_positioning is always the sole primary anchor.
 """
 from __future__ import annotations
 
 from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
-import html
 import json
 import logging
 import os
-from pathlib import Path
 import re
 import ssl
 import threading
@@ -26,7 +25,6 @@ LOGGER = logging.getLogger(__name__)
 
 DEFAULT_ZHIPU_WEB_SEARCH_URL = "https://open.bigmodel.cn/api/paas/v4/web_search"
 ENV_LABEL_CLEAN_RE = re.compile(r"(?:\u5185\u7f51|\u5916\u7f51|intranet|dmz)", re.IGNORECASE)
-HTML_TAG_RE = re.compile(r"<[^>]+>")
 
 # 5 Permanent 1-sentence persona reference examples shown above the account positioning input
 PERSONA_REFERENCE_EXAMPLES: list[dict[str, str]] = [
@@ -47,256 +45,118 @@ PERSONA_REFERENCE_EXAMPLES: list[dict[str, str]] = [
         "text": "一线服务家庭客户，用大白话整理医保共济、异地就医备案与医疗险理赔材料清单",
     },
     {
-        "tag": "家常食养健康",
-        "text": "二胎宝妈，常记录一家四口不折腾的家常熟食周计划与换季日常健康习惯",
+        "tag": "中老年健康养生",
+        "text": "专注50-75岁中老年日常健康养生、慢病生活调理与换季防病避坑科普",
     },
 ]
 
-# 8 Vertical Domain Calibration & Anti-Hallucination Cards + High-Engagement Seed Topics
-DOMAIN_TRACK_CARDS: list[dict] = [
+INSURANCE_POSITIONING_RE = re.compile(
+    r"(?:医疗险|重疾|意外险|少儿险|儿童险|防癌险|防癌医疗|惠民保|百万医疗|中高端医疗|特需|学平险|孕中险|长护险|护理险|年金险|增额终身寿|寿险|家财险|医保|共济|理赔|报销|核保|健康告知|投保|续保|免赔|保单|健康险|养老险|商业险|保障规划|保障避坑|保险)"
+)
+
+# Strictly true ONLY when the user explicitly positions the account around cooking / recipes / bentos / meals.
+# General wellness/senior health/fitness/sleep accounts MUST NOT be routed into food_macro / recipe_dual!
+FOOD_RECIPE_POSITIONING_RE = re.compile(
+    r"(?:食谱|菜谱|做饭|带饭|便当|家常菜|熟食|煲汤|汤煲|美食|厨房|烹饪|减脂餐|控糖餐|一日三餐|周食谱)"
+)
+
+# Objective Factual Anti-Hallucination Rules:
+# Triggered ONLY when the account positioning or topic explicitly involves these factual/regulatory concepts.
+# Contains ZERO fake hot topics and ZERO forced cooking/bento/office-worker templates.
+CONCEPT_FACT_CARDS: list[dict] = [
     {
         "id": "child_medical_insurance",
         "label": "少儿医疗险与儿童就医保障",
         "is_insurance": True,
         "keywords": ("儿童", "少儿", "宝宝", "孩子", "新生儿", "婴幼儿", "小学生", "儿科", "学平险", "未成年", "门诊险", "宝妈"),
-        "must_also_match_insurance_unless_explicit": ("儿童医疗", "少儿医疗", "少儿险", "少儿保", "宝宝保", "学平险", "门诊险", "儿童保"),
-        "search_hint": "少儿医疗险 学平险 门诊住院 报销条款 免赔额",
+        "strong_keywords": ("儿童医疗", "少儿医疗", "少儿险", "少儿保", "宝宝保", "学平险", "门诊险", "儿童保"),
+        "search_terms": "少儿医疗险 学平险 门诊住院 报销条款 免赔额",
         "guardrails": [
-            "分清4层少儿医疗保障分工：①少儿居民医保（基础保底，无健康告知）；②学平险（百元级，侧重校园意外门急诊与小额住院）；③0免赔小额门急诊/住院医疗险（填补感冒发烧肺炎自费小额缺口，注意单次免赔与赔付比例）；④保证续保长期百万医疗险/少儿中高端特需医疗险（应对大额住院、院外外购药及公立特需部/国际部免排队）。",
-            "少儿医疗险挑选4把核心标尺：①续保稳定性（优先保证续保20年长期医疗，防停售或理赔后无法续保）；②免赔额算法（0免赔/阶梯免赔/家庭共享1万免赔 vs 固定1万免赔）；③外购药与院外特药清单是否写进主险或保证续保责任；④就诊医院范围（二级及以上公立普通部 vs 含特需部/国际部直付）。",
-            "儿童常见健康告知与理赔边界：早产/低出生体重、新生儿病理性黄疸、卵圆孔未闭、热性惊厥、腺样体肥大、近期支气管肺炎住院史需逐项核对智能核保条件；疾病住院通常有30-90天等待期，意外摔伤/骨折医疗通常无等待期；涉及校园第三方侵权受伤时，可讲清意外医疗/学平险报销与责任方赔偿遵循医疗费用补偿原则（不重复获利，具体以条款为准）。",
-        ],
-        "seed_ideas": [
-            {"title": "少儿医保+学平险都有了，为什么住院还差一份长期少儿医疗险？", "why_fit": "帮家长一眼看懂医保、学平险与商业医疗险各自管哪段花费"},
-            {"title": "孩子换季总跑儿科门诊，少儿门诊险真能省钱吗？算清保费和免赔额再买", "why_fit": "高频门诊账单精算，新手爸妈极易收藏对账"},
-            {"title": "给宝宝挑长期百万医疗险别只看便宜，保证续保和外购药这4条漏看最吃亏", "why_fit": "直击选购核心条款标尺，体现专业解读功底"},
-            {"title": "儿科排队3小时太崩溃？带特需部的少儿中高端医疗险到底值不值得配", "why_fit": "切中流感季儿科排队痛点，客观对比普通部与特需版预算"},
-            {"title": "早产、黄疸或卵圆孔未闭的宝宝，挑少儿医疗险健康告知重点看哪几项？", "why_fit": "非标体宝宝家长刚需痛点，评论区极易提问互动"},
-            {"title": "孩子在校运动意外磕碰骨折，学平险和少儿意外医疗险怎么报销不吃亏？", "why_fit": "校园意外高频场景，讲清急诊发票留存与报销顺序"},
-            {"title": "孩子住院出院前，哪4张单据一定要当场核对留好？理赔少跑一趟清单", "why_fit": "高收藏办事工具卡，家长随手存手机备用"},
-            {"title": "0免赔百万医疗险和1万免赔版保费差多少？哪类孩子更适合上0免赔", "why_fit": "热门0免赔医疗险测评切口，帮家长按预算做减法"},
-        ],
-        "track_hot_topics": [
-            {
-                "title": "小红书「少儿医疗险」近7日互动超2.5万：0免赔医疗险与门诊险到底怎么搭不踩坑？",
-                "anchor": "家长集中纠结小额门诊险保费贵、百万医疗1万免赔够不着，急需清晰搭配账单",
-                "account_bridge": "直接用一张花费分段图对比「少儿医保 + 百元意外/学平险 + 0免赔或长期百万医疗」三套预算方案，帮家长按孩子体质对号入座。",
-            },
-            {
-                "title": "家长热议「儿科排长队与特需门诊报销」：儿童中高端医疗险一年多花多少钱才值？",
-                "anchor": "换季儿科就诊高峰下，公立特需部免排队直付成为高关注对比点",
-                "account_bridge": "算清普通百万医疗险与含公立特需部少儿中高端医疗险的保费差价、免赔条件与适用年龄段，给出不盲目跟风的选购标准。",
-            },
-            {
-                "title": "少儿医疗险理赔求问高赞帖热议：孩子出院结算漏拿哪份材料最容易卡壳补件？",
-                "anchor": "灵犀话题榜显示少儿理赔求问帖互动超6000评，病历与费用清单核对是最高频痛点",
-                "account_bridge": "整理孩子门急诊与住院出院前必核的4样原件清单（发票、费用明细、出院小结、外购药处方凭证），做成家长必存核对卡。",
-            },
+            "分清4层少儿医疗保障分工：①少儿居民医保（基础保底，无健康告知）；②学平险（百元级，侧重校园意外门急诊与小额住院）；③0免赔小额门急诊/住院医疗险（填补小额自费缺口，注意单次免赔与赔付比例）；④保证续保长期百万医疗险/少儿中高端特需医疗险（应对大额住院、院外外购药及公立特需部/国际部免排队）。",
+            "少儿医疗险挑选4把核心标尺：①续保稳定性（优先保证续保20年长期医疗）；②免赔额算法（0免赔/阶梯免赔/家庭共享1万免赔 vs 固定1万免赔）；③院外外购药与特药清单是否写进主险或保证续保责任；④就诊医院范围（二级及以上公立普通部 vs 含特需部/国际部直付）。",
+            "儿童常见健康告知与理赔边界：早产/低出生体重、病理性黄疸、卵圆孔未闭、热性惊厥、腺样体肥大等需核对智能核保条件；疾病住院通常有30-90天等待期，意外摔伤/骨折医疗通常无等待期；第三方侵权受伤报销遵循医疗费用补偿原则（不重复获利，具体以保单条款为准）。",
         ],
     },
     {
         "id": "substandard_senior_medical",
-        "label": "带病体核保与父母中老年医疗保障",
+        "label": "带病体核保与父母医疗保障",
         "is_insurance": True,
         "keywords": ("结节", "三高", "高血压", "糖尿病", "慢病", "带病", "非标体", "核保", "健康告知", "父母", "老人", "老年", "防癌", "惠民保", "爸妈", "高龄"),
-        "must_also_match_insurance_unless_explicit": ("防癌", "惠民保", "核保", "健康告知", "父母", "爸妈", "老人", "结节", "三高", "慢病", "带病"),
-        "search_hint": "结节三高 带病体 父母防癌医疗险 惠民保 健康告知 核保规则",
+        "strong_keywords": ("防癌险", "防癌医疗", "惠民保", "核保", "健康告知", "父母医疗", "父母保", "老人险", "带病投保"),
+        "search_terms": "结节三高 带病体 防癌医疗险 惠民保 健康告知 核保规则",
         "guardrails": [
-            "中老年与非标体医疗险3层递进选法：①身体达标或轻度异常可走智能核保（标体或除外承保）的，优先保证续保长期百万医疗险；②因三高、冠心病或年龄超限买不了普通百万医疗的，退选终身/长期防癌医疗险（专保原位癌与恶性肿瘤住院及特药）或慢病版百万医疗；③高龄（70岁+）或严重既往症兜底必配当地政府指导惠民保。",
-            "健康告知核心铁律：遵循内地保险法“有限告知（有问必答、不问不答）”，核对近1-2年体检异常、2年内住院/手术史与长期服药史；优先用线上智能核保测试结论（不留人工拒保记录）；乳腺/甲状腺结节重点看TI-RADS/BI-RADS分级（1-2级通常标体机会大，3级常除外承保，4级及以上多延期/拒保，具体以产品核保规则为准）。",
-            "父母意外险配套提醒：50-75岁老人摔倒骨折高发，除防癌/惠民保外，搭配意外险重点看「意外医疗0免赔、不限社保目录（含进口骨科自费钢板钉子）」及意外骨折津贴，不买返还型高溢价意外险。",
-        ],
-        "seed_ideas": [
-            {"title": "体检出甲状腺/乳腺结节还能买百万医疗险吗？先看报告上这1个分级数字", "why_fit": "年轻人和宝妈体检最高频疑问，看分级对号入座极易收藏"},
-            {"title": "给55-70岁有高血压的爸妈配医疗险，防癌医疗险和惠民保怎么选不花冤枉钱？", "why_fit": "独生子女给父母配保障头号难题，清晰阶梯对比"},
-            {"title": "买医疗险做健康告知最忌讳哪2件事？记住「有问必答」防日后理赔扯皮", "why_fit": "直击拒赔焦虑核心，建立专业靠谱信任感"},
-            {"title": "几十块的惠民保和几百块的百万医疗险差在哪？哪3类家人一定要留着惠民保", "why_fit": "每年惠民保参保季全民刚需对比题"},
-            {"title": "老人摔倒骨折住院花几万，买父母意外险漏看「不限社保」这4个字亏大了", "why_fit": "骨科进口耗材自费痛点具体直观，子女转发率高"},
-            {"title": "吃着降压药还能投保哪些医疗险？慢病版医疗险挑选看清这3个条件", "why_fit": "三高人群精准选题，解决“买不了”痛点"},
-        ],
-        "track_hot_topics": [
-            {
-                "title": "小红书「父母保障配置」单篇收藏超7.2万：50-70岁父母预算3000内怎么配齐医疗与意外？",
-                "anchor": "子女怕被高价重疾险割韭菜，急需按父母年龄与三高情况分层的实在搭配表",
-                "account_bridge": "按「身体健康 vs 有三高结节 vs 70岁以上高龄」三种情况列出医疗险/防癌险/惠民保+意外险的减法清单。",
-            },
-            {
-                "title": "「保险公司拒赔怎么办」话题互动2.2万：90%医疗险理赔纠纷都栽在投保前健康告知这一步",
-                "anchor": "大量读者分不清体检小毛病哪些要告知、哪些不用告知",
-                "account_bridge": "用一张自查表讲清健康告知常问的「2年内住院、1年内体检异常、慢性病史」3条红线与智能核保正确用法。",
-            },
+            "中老年与非标体医疗险3层递进选法：①身体达标或轻度异常可过智能核保的，优先保证续保长期百万医疗险；②因三高、慢病或年龄限制买不了普通百万医疗的，可对比长期防癌医疗险或慢病版医疗险；③高龄或严重既往症兜底可配当地惠民保。",
+            "健康告知客观原则：遵循内地保险法“有限告知（有问必答、不问不答）”，重点核对近1-2年体检异常、2年内住院/手术史与长期服药史；优先使用线上智能核保测试结论。",
+            "中老年意外险核对重点：关注意外医疗是否0免赔、是否不限社保目录（如骨科自费耗材能否覆盖）及投保年龄上限，具体以条款为准。",
         ],
     },
     {
         "id": "million_medical_family",
-        "label": "百万医疗险测评与家庭医疗保障规划",
+        "label": "百万医疗险与家庭医疗保障",
         "is_insurance": True,
         "keywords": ("百万医疗", "长期医疗", "续保", "免赔额", "外购药", "特药", "DRG", "全家保", "三口之家", "家庭保障"),
-        "must_also_match_insurance_unless_explicit": ("百万医疗", "保证续保", "院外特药", "外购药", "DRG", "全家保"),
-        "search_hint": "百万医疗险 保证续保20年 院外外购药 DRG 免赔额 挑选标准",
+        "strong_keywords": ("百万医疗", "保证续保", "院外特药", "外购药", "DRG", "全家保"),
+        "search_terms": "百万医疗险 保证续保 院外外购药 DRG 免赔额 条款",
         "guardrails": [
-            "百万医疗险4大生死条款：①保证续保写进合同（如保证续保20年，期间停售、理赔过或健康变差均不影响续保）；②院外外购药械责任（DRG/DIP住院控费背景下，不仅看抗癌特药清单，还要看普通住院院外外购药械是否可报、有无清单限制）；③免赔额（1万年度免赔 vs 0免赔/无理赔递减/家庭共享免赔额）；④增值服务实用性（住院垫付/直付、重疾绿通）。",
-            "医保与商业医疗险关系：国家基本医保是所有商业医疗险的基石——有医保身份投保但就诊未先用医保结算，商业医疗险赔付比例通常会从100%打折至60%左右，务必先刷医保再报商保。",
-            "尺度1客观测评原则：默认用条款维度（续保期、免赔额、外购药范围、医院等级、家庭单折扣）教读者看懂好坏标准；仅当用户明确点名某具体产品求拆解时，客观列出其公开责任与限制条件，绝不承诺包赔。",
-        ],
-        "seed_ideas": [
-            {"title": "同样一年几百块，真·保证续保20年和1年期百万医疗险差在哪行字？", "why_fit": "一眼教读者翻合同看续保条款，收藏率极高"},
-            {"title": "医院推行DRG结算后，挑百万医疗险为什么一定要盯紧「院外外购药」这一条？", "why_fit": "紧扣当下住院自费买药痛点，专业度拉满"},
-            {"title": "一家三口一起买百万医疗险，「家庭共享1万免赔额」到底能省多少钱？", "why_fit": "三口之家配置实用算账题，通俗好懂"},
-            {"title": "抽屉里好几年前买的旧百万医疗险，要不要换成新版？先对这3条再决定", "why_fit": "老保单检视刚需，提醒切勿盲目退旧买新导致重新过等待期"},
-            {"title": "0免赔百万医疗险火遍全网，它是真香还是续保暗藏涨价坑？客观拆解", "why_fit": "直面热门品类优缺点，不吹不黑更容易涨粉"},
-            {"title": "有医保身份却没刷医保卡直接自费住院，百万医疗险为什么只赔60%？", "why_fit": "真实理赔高频踩坑点，异地未备案就诊必看提醒"},
-        ],
-        "track_hot_topics": [
-            {
-                "title": "小红书「医疗资源与医疗自由」互动6.2万：大病住院自费药怎么靠长期医疗险兜底？",
-                "anchor": "院外购药与进口自费耗材成为家庭医疗支出最大焦虑源",
-                "account_bridge": "拆解普通家庭如何用「基本医保 + 含外购药械责任的长期百万医疗险」覆盖住院内外的自费大头。",
-            },
-            {
-                "title": "「百万医疗险对比表」搜索高热：挑长期医疗险先看哪4项硬指标不被宣传词绕晕？",
-                "anchor": "读者面对几十款医疗险名词眼花缭乱，最需要一页可照着打勾的对比标尺",
-                "account_bridge": "把续保写进合同年限、院外普通外购药、家庭共享免赔、住院垫付4项硬指标做成一页对照打勾卡。",
-            },
+            "百万医疗险核心条款维度：①保证续保是否明确写进合同及年限；②院外外购药械与抗癌特药报销条件；③免赔额计算方式（个人年度免赔 vs 家庭共享免赔）；④住院垫付/直付等实用服务。",
+            "医保与商保结算衔接：以有医保身份投保百万医疗险的，就诊结算务必先刷基本医保（跨省住院提前办异地就医备案），否则商保报销比例通常会按合同打折。",
         ],
     },
     {
         "id": "high_end_medical",
-        "label": "中高端医疗险与特需/国际部直付",
+        "label": "中高端医疗险与特需直付",
         "is_insurance": True,
-        "keywords": ("高端医疗", "中高端", "特需", "国际部", "私立", "直付", "颐享", "VIP门诊"),
-        "must_also_match_insurance_unless_explicit": ("高端医疗", "中高端", "特需", "直付"),
-        "search_hint": "中高端医疗险 公立医院特需部 国际部 直付 挑选对比",
+        "keywords": ("高端医疗", "中高端", "特需", "国际部", "私立", "直付", "VIP门诊"),
+        "strong_keywords": ("高端医疗", "中高端", "特需", "直付"),
+        "search_terms": "中高端医疗险 公立医院特需部 国际部 直付 条款对比",
         "guardrails": [
-            "中高端医疗险核心差异：突破普通百万医疗险「仅限二级及以上公立医院普通部」限制，扩展至公立医院特需部、国际部、干部保健科及指定私立医院；就医无需抢普通号排长队、可住单人间，院外药限制大幅放宽。",
-            "选购3大看点：①仅保住院+特殊门诊的「中端医疗险」（千元至两三千元级，性价比高） vs 含日常门急诊直付的「高端医疗险」（万元级）；②昂贵医院清单与直付网络覆盖；③免赔额选项与既往症核保尺度。",
-        ],
-        "seed_ideas": [
-            {"title": "一年两千多就能去公立医院特需部住院？「中端医疗险」和普通百万医疗差在哪", "why_fit": "打破“特需医疗都要好几万”的认知反差，中产家庭极关注"},
-            {"title": "带娃或陪父母看病不想排队抢号，含特需部的医疗险怎么挑性价比最高？", "why_fit": "从真实就医体验切入，讲透仅住院特需 vs 含门诊特需的预算差"},
-            {"title": "医疗险里的「直付」和「垫付」差一个字体验差多远？买前看清医院清单", "why_fit": "清晰拆解就医结算方式，实用不枯燥"},
-            {"title": "外资私立医院能报吗？挑中高端医疗险最容易踩的「昂贵医院除外」坑", "why_fit": "精准避坑干货，吸引高意向读者收藏"},
-        ],
-        "track_hot_topics": [
-            {
-                "title": "「医疗资源与医疗自由」6.2万互动热议：普通中产配中端特需医疗险是不是智商税？",
-                "anchor": "千元级特需住院医疗险走红，读者最关心相比普通百万医疗到底多了哪些就医选择权",
-                "account_bridge": "客观对比普通百万医疗与中端特需医疗在床位环境、专家号源、院外进口药审批与年保费上的真实账单。",
-            },
+            "中高端医疗险关键差异：突破普通百万医疗险「仅限二级及以上公立医院普通部」限制，可扩展至公立特需部、国际部或指定私立医疗机构；重点核对仅保住院特需还是含门急诊直付、昂贵医院除外清单与免赔选项。",
         ],
     },
     {
         "id": "critical_illness_accident",
-        "label": "重疾险与意外险家庭配置避坑",
+        "label": "重疾险与意外险配置",
         "is_insurance": True,
         "keywords": ("重疾", "大病", "意外险", "伤残", "猝死", "顶梁柱", "收入补偿", "保额"),
-        "must_also_match_insurance_unless_explicit": ("重疾", "意外险", "保额", "给付"),
-        "search_hint": "重疾险 医疗险区别 意外险伤残 挑选标准 理赔条件",
+        "strong_keywords": ("重疾", "意外险", "保额", "给付"),
+        "search_terms": "重疾险 医疗险区别 意外险伤残 赔付条件",
         "guardrails": [
-            "医疗险与重疾险本质分工：医疗险是「报销型」（拿医院发票实报实销治病钱），重疾险是「给付型」（达到合同约定疾病状态直接赔一笔30-50万现金，顶替生病2-3年无法工作的收入损失、房贷与康复营养费），两者互补不冲突。",
-            "重疾险买保额重于买期限：预算有限时优先做足保额（30-50万）、不盲目选返还型挤占保额；重点看高发轻中症定义与等待期条款。意外险重点看「意外伤残按等级比例赔付 + 意外医疗0免赔不限社保」，注意中暑、高原反应、疾病猝死通常不属于传统意外责任（猝死需看是否单列突发急性病身故责任）。",
-        ],
-        "seed_ideas": [
-            {"title": "有了百万医疗险报销医药费，为什么生场大病家里还是缺一笔重疾险的钱？", "why_fit": "用误工费+康复费账单讲透医疗险与重疾险的根本区别"},
-            {"title": "年入10-30万的家庭顶梁柱配重疾险，怎么花小钱把保额做足50万不踩返还坑？", "why_fit": "工薪家庭刚需预算规划，减法思路最讨喜"},
-            {"title": "买意外险别只盯着身故保额！漏看「意外伤残」和「不限社保」关键时刻少赔大半", "why_fit": "百元意外险高频踩坑点，一页对比表秒懂"},
-            {"title": "重疾险不是确诊就赔？用大白话看懂28种高发重疾里的3类真实理赔条件", "why_fit": "回应「重疾险拒赔」热搜误解，客观专业涨信任"},
-        ],
-        "track_hot_topics": [
-            {
-                "title": "灵犀榜「重疾险拒赔」3643互动 &「意外险推荐」2.0万互动：哪些情况意外险和重疾险其实不赔？",
-                "anchor": "读者对“确诊即赔”和“凡是突发都算意外”误解极深",
-                "account_bridge": "把最容易误会的3类边界（中暑/个案猝死与意外险、重疾状态达标条件、等待期查出异常）讲成大白话避坑卡。",
-            },
+            "医疗险与重疾险客观分工：医疗险为报销型（凭医疗票据报销合规治疗费），重疾险为给付型（达到合同约定疾病或手术状态一次性给付保额，弥补康复期收入损失与家庭开支）。",
+            "意外险核对要点：符合“外来的、突发的、非本意的、非疾病的”客观定义；重点看意外伤残按等级赔付责任与意外医疗是否不限社保；中暑、高原反应、个体疾病猝死通常不属于传统意外责任（猝死需看是否单列突发急性病身故责任）。",
         ],
     },
     {
         "id": "medicare_claim_errands",
-        "label": "医保家庭共济、异地就医备案与理赔实操",
+        "label": "医保共济、异地就医备案与理赔材料",
         "is_insurance": True,
         "keywords": ("医保", "共济", "异地就医", "备案", "理赔", "报销", "单据", "出院", "长护险", "门诊统筹", "社保卡"),
-        "must_also_match_insurance_unless_explicit": ("医保", "共济", "异地", "备案", "理赔", "报销", "长护险"),
-        "search_hint": "职工医保家庭共济 异地就医备案 商业医疗险理赔材料 清单",
+        "strong_keywords": ("医保", "共济", "异地", "备案", "理赔", "报销", "长护险"),
+        "search_terms": "职工医保家庭共济 异地就医备案 医疗险理赔材料 清单",
         "guardrails": [
-            "医保家庭共济铁律（严禁写错！）：职工医保个人账户家庭共济 = 把本人医保卡个人账户里的余额授权给已参保的父母/配偶/子女支付看病买药的个人自付费用（或代缴居民医保费），【绝不是共用医保报销额度，也不会把家人的报销比例变成职工医保比例】！就诊时必须刷看病那位家人自己的医保码/社保卡！",
-            "异地就医备案要点：跨省/跨统筹区住院前先在「国家医保服务平台」App或当地医保小程序办备案（急诊抢救可按规定视同备案或出院前补办）；区分「异地长期居住人员」与「临时外出就医人员」（临时外出报销比例通常比参保地低10%-20%左右，各地规定不同，以参保地官方口径为准）。",
-            "商业医疗险出院必留4大件：①加盖财政/医疗收费章的正式发票（或电子票据原件）；②医疗费用汇总明细清单；③出院记录/出院小结（门诊看病留门急诊病历）；④相关病理/影像检查报告（如有院外购药需留医院处方及药店发票）。",
-        ],
-        "seed_ideas": [
-            {"title": "绑了医保家庭共济，带爸妈看病到底刷谁的医保卡？90%的人第一步就刷错了", "why_fit": "医保共济最高频实操误区，收藏转发极高"},
-            {"title": "带父母去外地大城市住院，出发前手机漏办「异地备案」会少报销多少？", "why_fit": "灵犀榜2.6万收藏爆款母题，3步手机操作卡读者抢着存"},
-            {"title": "住院出院当天别急着走！这4张纸当场在病案窗口核对齐，报销理赔少跑两趟", "why_fit": "陪护家属刚需清单，实用工具属性极强"},
-            {"title": "医保报完还能再用商业医疗险报一次吗？一张图理清先刷医保再申请理赔的顺序", "why_fit": "外行读者最常问的基础报销流程，清晰易懂"},
-            {"title": "老人出院后失能需要请人照护，医保长护险和商业护理险是一回事吗？", "why_fit": "养老照护新兴痛点，厘清地方试点服务与商保给付两套规则"},
-        ],
-        "track_hot_topics": [
-            {
-                "title": "小红书热门收藏榜前十占6篇：「异地就医医保备案」与「城乡居民医保3.4万互动」办事指南",
-                "anchor": "陪家人跨城看病与年底居民医保缴费期，读者最需要手机就能照着办的步骤卡",
-                "account_bridge": "做成3步办事核对卡：出门前哪查备案 → 医院收费处确认异地联网直接结算 → 出院留齐票据明细接续商业险报销。",
-            },
+            "医保家庭共济防错铁律：职工医保个人账户家庭共济 = 将本人医保个人账户余额授权给已参保的近亲属支付看病买药个人自付费用或代缴居民医保费，【绝不是共用医保报销限额，也不会改变家人的医保报销比例】，就诊时必须刷看病家人本人的医保码/社保卡。",
+            "异地就医与出院单据核对：跨省住院前先在「国家医保服务平台」或参保地官方渠道办异地就医备案；商业医疗险报销出院前留齐正式发票（电子票据）、费用汇总明细清单、出院小结（门诊留门急诊病历）及相关检查报告。",
         ],
     },
     {
         "id": "maternal_women_health",
-        "label": "孕产育儿保障与女性健康规划",
+        "label": "孕产保障与新生儿医保衔接",
         "is_insurance": True,
-        "keywords": ("孕", "产检", "生育", "新生儿", "好孕", "月子", "女性医疗", "乳腺", "HPV"),
-        "must_also_match_insurance_unless_explicit": ("孕中险", "生育险", "新生儿医保", "好孕", "母婴保"),
-        "search_hint": "生育医保报销 新生儿落地医保 孕中险 投保条件",
+        "keywords": ("孕中险", "生育险", "新生儿医保", "落地医保", "产检报销", "生育津贴", "母婴保"),
+        "strong_keywords": ("孕中险", "生育险", "新生儿医保", "落地医保", "生育津贴"),
+        "search_terms": "生育医保报销 新生儿落地医保 孕中险 投保条件",
         "guardrails": [
-            "准妈妈与新生儿保障时间轴：①孕早期（通常孕28周前且产检无重大异常）可了解孕中险（覆盖特定妊娠并发症住院及新生儿先天疾病/一出生黄疸肺炎住院）；②产前确认生育医保定点与生育津贴申领条件；③宝宝出生后90天黄金期内尽快办理「新生儿落地居民医保」（可追溯报销出生之日起合规住院医疗费，各地细则以当地医保局为准），满28天健康达标再配齐少儿商业长期医疗险。",
-        ],
-        "seed_ideas": [
-            {"title": "宝宝出生后90天内一定要办完这1件事！新生儿落地医保和商业少儿险衔接时间表", "why_fit": "准爸妈必存时间轴，错过90天追溯期真金白银吃亏"},
-            {"title": "怀孕后还能买医疗险吗？普通百万医疗险和「孕中险」保的根本不是一回事", "why_fit": "准妈妈高频盲区：普通医疗险通常免责生育与妊娠并发症"},
-            {"title": "产检和生娃怎么用好生育险？建档前先核对这3项，津贴和报销不漏领", "why_fit": "职场准妈妈高收藏办事清单"},
-        ],
-        "track_hot_topics": [
-            {
-                "title": "准爸妈热议「新生儿一出生住进保温箱怎么报销」：落地医保与母婴医疗险衔接攻略",
-                "anchor": "新生儿黄疸、早产住院动辄上万，产前产后怎么办手续最省钱",
-                "account_bridge": "按「孕28周前 → 出生90天内办落地医保追溯报销 → 满月后配长期少儿医疗」画清三步省心路线。",
-            },
-        ],
-    },
-    {
-        "id": "seasonal_diet_lifestyle",
-        "label": "家常食养、身体小信号与日常健康生活",
-        "is_insurance": False,
-        "keywords": ("食养", "做饭", "带饭", "便当", "汤", "家常", "饮食", "控糖", "抗炎", "减脂", "睡眠", "作息", "养生", "运动", "拉伸", "手脚冰凉", "胀气"),
-        "must_also_match_insurance_unless_explicit": (),
-        "search_hint": "家常食养 营养搭配 生活作息调理 实用做法",
-        "guardrails": [
-            "大健康纯图文高留存铁律（经15账号实测验证）：无边框45°餐桌全画幅中式家常熟食特写 + 省心周计划/集中采购克重清单，收藏与转粉率远高于生食材抠图海报和纯文字备忘录。",
-            "严守非医疗生活定位：专注日常三餐搭配、厨房技巧与作息微调，绝不点名任何医院、科室、主任医师或开处方词（防无医疗资质账号搜索0收录），也绝不生硬拐去推销商业保险。",
-        ],
-        "seed_ideas": [
-            {"title": "天冷下班不想切菜折腾？这5道15分钟热乎家常砂锅菜连吃一周不重样", "why_fit": "烟火气熟食周清单，打工人和宝妈极高收藏率"},
-            {"title": "早起10分钟搞定5天打工人热乎带饭便当，周末一次买齐食材省心省钱", "why_fit": "带采购清单的实操食谱，主页转粉率高"},
-            {"title": "冷冻肉直接泡水化冻又腥又柴？厨房2招15分钟快速解冻，肉嫩不流血水", "why_fit": "家家户户天天碰到的反常识厨房细节，评论区极易互动"},
-            {"title": "吃完饭总觉得肚子胀气不舒服？日常三餐这4样少碰、换这4样温热家常菜试试", "why_fit": "具体身体小感受+家常替换表，看完马上用得上"},
-            {"title": "冬天手脚冰凉别只会多喝热水，3道菜市场随手买齐的暖身家常汤煲", "why_fit": "应季高频痛点，45°热汤特写点击率稳"},
-            {"title": "明明睡够8小时白天还是哈欠连天？改掉睡前这3个假休息习惯精神头好太多", "why_fit": "上班族高共鸣作息自查题，评论区易对号入座"},
-        ],
-        "track_hot_topics": [
-            {
-                "title": "入冬降温热议「打工人快手暖身晚餐」：不点重油外卖，15分钟一锅端家常热菜清单",
-                "anchor": "寒潮降温下热乎熟食与砂锅煲搜索收藏暴涨",
-                "account_bridge": "结合日常家常食养人设，按「荤素一锅出 + 采购简单 + 15分钟上桌」整理3~5道热乎晚餐搭配。",
-            },
-            {
-                "title": "办公室久坐族热议「午饭后犯困胀气怎么调三餐」：主食和蔬菜顺序换一下差别有多大",
-                "anchor": "普通上班族更容易接受不挨饿、不吃冷草的中式热食顺序调整",
-                "account_bridge": "用左右餐盘对比展示「先吃一碗温热绿叶菜与去皮鸡腿鱼虾、最后吃半碗杂粮饭」的饱腹不犯困搭法。",
-            },
+            "孕产与新生儿保障衔接：普通商业医疗险通常将生育及妊娠并发症列为免责，孕期专项保障需看孕中险投保周数与核保要求；新生儿出生后黄金窗口期（通常90天内，以当地医保局规定为准）尽快办理新生儿落地居民医保，可按规定追溯报销出生起合规住院费用。",
         ],
     },
 ]
 
-INSURANCE_POSITIONING_RE = re.compile(
-    r"(?:医疗险|重疾|意外险|少儿险|儿童险|防癌|惠民保|百万医疗|中高端医疗|特需|学平险|孕中险|长护险|护理险|医保|共济|理赔|报销|核保|健康告知|投保|续保|免赔|保单|健康险|养老险|商业险|保障规划|保障避坑|保险)"
-)
+GENERAL_INSURANCE_GUARDRAILS: list[str] = [
+    "客观专业解读原则（尺度1）：用户未主动点名具体商业保险商品名时，用险种品类组合与核心合同条款维度做客观对比，不硬塞商品名、不承诺包赔、不留微信号等导流联系方式；具体保障责任与理赔以实际保单合同及当地规定为准。",
+]
+
+GENERAL_HEALTH_NON_MEDICAL_GUARDRAILS: list[str] = [
+    "非医疗健康科普合规红线：聚焦目标人群的日常健康习惯、认知误区纠偏、身体信号自查与生活调理清单，不替代临床医疗诊断；严禁点名具体医院、科室名称、医生头衔或开具药方处方词（防止无医疗资质账号触发平台搜索未收录），且绝不生硬推销商业保险。",
+]
 
 
 def clean_env_labels(text: str) -> str:
@@ -339,89 +199,132 @@ def is_insurance_positioning(positioning: str) -> bool:
     return bool(INSURANCE_POSITIONING_RE.search(positioning or ""))
 
 
-def match_domain_card(positioning: str, topic_hint: str = "") -> dict:
-    """Match the most specific vertical domain guardrail card based on account positioning first."""
+def is_food_recipe_positioning(positioning: str) -> bool:
     pos = (positioning or "").strip()
+    if not pos or is_insurance_positioning(pos):
+        return False
+    return bool(FOOD_RECIPE_POSITIONING_RE.search(pos))
+
+
+def extract_positioning_core(positioning: str, max_len: int = 24) -> str:
+    """Extract concise subject phrase from user's 1-sentence positioning for targeted search & offline fallbacks."""
+    cleaned = clean_env_labels((positioning or "").strip())
+    if not cleaned:
+        return "日常实用科普"
+    # Strip leading "<身份自称>，专注/记录/分享..." BEFORE comma-splitting so "<身份>，专注<核心方向>" keeps the specialty!
+    without_lead = re.sub(
+        r"^(?:[^，,。；;！!\n]{1,14}[，,]\s*)?(?:常记录|专门分享|常分享|专注|专聊|专讲|聚焦|深耕|常聊|分享|记录|主讲|拆解)\s*",
+        "",
+        cleaned,
+    ).strip()
+    target_text = without_lead or cleaned
+    first_seg = re.split(r"[，,。；;！!\n]", target_text)[0].strip()
+    core = first_seg or target_text
+    return core[:max_len]
+
+
+def build_offline_positioning_ideas(positioning: str, matched_id: str = "") -> list[dict[str, str]]:
+    """Deterministic offline fallback ONLY used when LLM API key is unconfigured (e.g., local unit tests)."""
+    pos = clean_env_labels((positioning or "").strip())
+    core = extract_positioning_core(pos, 14)
+
+    if matched_id == "child_medical_insurance":
+        return [
+            {"title": "少儿医保+学平险都有了，为什么住院还差一份长期少儿医疗险？", "why_fit": "帮家长看懂医保、学平险与商业医疗险各自管哪段花费"},
+            {"title": "带娃看病总跑门诊，0免赔少儿门急诊险先算清保费与免赔再买", "why_fit": "高频门诊账单精算，新手爸妈极易收藏对账"},
+            {"title": "给宝宝挑长期百万医疗险别只看便宜，保证续保和外购药这4条最关键", "why_fit": "直击选购核心条款标尺，体现专业解读功底"},
+            {"title": "带娃看诊排队3小时太崩溃？含特需部的少儿中高端医疗险值不值得配", "why_fit": "客观对比普通部与特需版预算差异"},
+            {"title": "早产、黄疸或卵圆孔未闭的宝宝，挑少儿医疗险健康告知重点看哪几项？", "why_fit": "非标体宝宝家长刚需痛点，评论区易提问互动"},
+            {"title": "孩子在校运动意外磕碰骨折，学平险和少儿意外医疗险怎么报销不吃亏？", "why_fit": "校园意外高频场景，讲清票据留存与报销顺序"},
+        ]
+
+    if is_insurance_positioning(pos):
+        return [
+            {"title": f"围绕「{core}」最容易踩的3个挑选误区，买前先对这张表", "why_fit": "一页看懂核心条款硬指标，读者收藏率高"},
+            {"title": f"同样配{core}，一年花几百和花几千到底差在哪几条合同责任？", "why_fit": "清晰预算分段对比，帮读者把钱花在刀刃上"},
+            {"title": f"办{core}报销或投保前最容易漏掉哪一步？先核对这4样关键信息", "why_fit": "高实用办事核对卡，减少理赔与投保卡壳"},
+            {"title": f"体检有小异常还能配{core}吗？记住健康告知「有问必答」原则", "why_fit": "回应读者最担心的拒赔与核保顾虑"},
+            {"title": f"先刷医保还是直接报商保？一张图理清{core}报销先后衔接顺序", "why_fit": "外行读者最常问的实操流程，好懂易转发"},
+            {"title": f"手头几年前配的旧保单要不要调整？对照{core}这3条标尺再决定", "why_fit": "存量保单检视刚需，提醒避免盲目退旧买新"},
+        ]
+
+    return [
+        {"title": f"围绕「{core}」90%的人都容易做反的3个老习惯，快对照自查", "why_fit": "反常识认知纠偏，目标读者极易停顿对号入座"},
+        {"title": f"坚持{core}不用瞎花钱买偏方！做好日常这3件小事比啥都实在", "why_fit": "去伪存真做减法，接地气好执行易收藏"},
+        {"title": f"换季最怕身体出小状况？一份适合长期坚持的{core}自查清单", "why_fit": "贴合换季防护刚需，方便读者存手机随时看"},
+        {"title": f"身体出现哪3个小信号说明该调整作息了？{core}实用对照卡", "why_fit": "具体身体感受切入，评论区容易接话交流"},
+        {"title": f"家里人总信网上流传的养生土办法？把{core}真相一页讲清楚", "why_fit": "家庭高频转发辟谣题，利他价值强"},
+        {"title": f"每天只要10分钟就能坚持下来的{core}关键动作与避坑要点", "why_fit": "低门槛可执行清单，读完马上用得上"},
+    ]
+
+
+def match_domain_card(positioning: str, topic_hint: str = "") -> dict:
+    """Resolve ONLY genuinely matching factual guardrails without hijacking non-matching or non-recipe accounts."""
+    pos = clean_env_labels((positioning or "").strip())
     ins_account = is_insurance_positioning(pos)
+    food_recipe = is_food_recipe_positioning(pos)
+    combined_hint = f"{pos} {(topic_hint or '').strip()}"
 
-    best_card = None
-    best_score = -1
+    best_card: dict | None = None
+    best_score = 0
 
-    for card in DOMAIN_TRACK_CARDS:
-        if ins_account and not card["is_insurance"]:
-            continue
-        if not ins_account and card["is_insurance"]:
-            # Pure lifestyle/health account stays on lifestyle card unless positioning itself is empty & topic_hint is explicitly insurance
-            if pos:
-                continue
-        score = 0
-        for kw in card["keywords"]:
-            if kw in pos:
-                score += 4
-            elif topic_hint and kw in topic_hint:
-                score += 1
-        for strong_kw in card.get("must_also_match_insurance_unless_explicit", ()):
-            if strong_kw in pos:
-                score += 6
-        if score > best_score:
-            best_score = score
-            best_card = card
+    if ins_account or (not pos and is_insurance_positioning(topic_hint)):
+        for card in CONCEPT_FACT_CARDS:
+            score = 0
+            for kw in card["keywords"]:
+                if kw in pos:
+                    score += 4
+                elif topic_hint and kw in topic_hint:
+                    score += 1
+            for skw in card.get("strong_keywords", ()):
+                if skw in pos:
+                    score += 6
+                elif topic_hint and skw in topic_hint:
+                    score += 2
+            if score > best_score:
+                best_score = score
+                best_card = card
 
-    if best_card is not None and best_score > 0:
-        return best_card
+    if best_card is not None and best_score >= 4:
+        guardrails = list(best_card["guardrails"])
+        # Append Medicare pooling guardrail if topic also touches Medicare/claims
+        if best_card["id"] != "medicare_claim_errands" and any(
+            k in combined_hint for k in ("医保共济", "异地就医", "异地备案")
+        ):
+            med_card = next(c for c in CONCEPT_FACT_CARDS if c["id"] == "medicare_claim_errands")
+            guardrails.append(med_card["guardrails"][0])
+        return {
+            "id": best_card["id"],
+            "label": best_card["label"],
+            "is_insurance": True,
+            "is_food_recipe": False,
+            "search_hint": best_card["search_terms"],
+            "guardrails": guardrails[:4],
+            "seed_ideas": build_offline_positioning_ideas(pos, best_card["id"]),
+        }
+
     if ins_account:
-        return next(c for c in DOMAIN_TRACK_CARDS if c["id"] == "million_medical_family")
-    return next(c for c in DOMAIN_TRACK_CARDS if c["id"] == "seasonal_diet_lifestyle")
+        core = extract_positioning_core(pos, 20)
+        return {
+            "id": "general_insurance",
+            "label": "",
+            "is_insurance": True,
+            "is_food_recipe": False,
+            "search_hint": f"{core} 条款规定 选购避坑",
+            "guardrails": list(GENERAL_INSURANCE_GUARDRAILS),
+            "seed_ideas": build_offline_positioning_ideas(pos, "general_insurance"),
+        }
 
-
-_LINGXI_CACHE_LOCK = threading.Lock()
-_LINGXI_CACHED_ITEMS: list[dict] | None = None
-
-
-def load_lingxi_seed_topics() -> list[dict]:
-    """Fail-soft loader for optional Lingxi report JSON files on production disk (returns [] in local/CI)."""
-    global _LINGXI_CACHED_ITEMS
-    with _LINGXI_CACHE_LOCK:
-        if _LINGXI_CACHED_ITEMS is not None:
-            return list(_LINGXI_CACHED_ITEMS)
-
-        lingxi_dir = Path(__file__).resolve().parent / "lingxi_data"
-        extracted: list[dict] = []
-        try:
-            ideas_path = lingxi_dir / "ideas.json"
-            if ideas_path.is_file():
-                data = json.loads(ideas_path.read_text(encoding="utf-8"))
-                for plan in (data.get("plans") or [])[:8]:
-                    if not isinstance(plan, dict):
-                        continue
-                    title = clean_env_labels(str(plan.get("title") or "").strip())
-                    action = clean_env_labels(str(plan.get("action") or "").strip())
-                    stage = clean_env_labels(str(plan.get("stage") or "灵犀高互动选题").strip())
-                    if title:
-                        extracted.append({
-                            "title": title,
-                            "anchor": action[:80] or "小红书近期高收藏实证保险办事母题",
-                            "category": stage,
-                        })
-            topics_path = lingxi_dir / "topics.json"
-            if topics_path.is_file():
-                tdata = json.loads(topics_path.read_text(encoding="utf-8"))
-                for note in (tdata.get("notes") or [])[:12]:
-                    if not isinstance(note, dict):
-                        continue
-                    ntitle = clean_env_labels(html.unescape(HTML_TAG_RE.sub("", str(note.get("title") or ""))).strip())
-                    cat = clean_env_labels(str(note.get("category") or note.get("topic") or "近期热议").strip())
-                    if len(ntitle) >= 6:
-                        extracted.append({
-                            "title": ntitle[:48],
-                            "anchor": f"小红书「{cat}」近期高互动读者关切问题",
-                            "category": cat,
-                        })
-        except (OSError, ValueError, TypeError):
-            extracted = []
-
-        _LINGXI_CACHED_ITEMS = extracted
-        return list(extracted)
+    core = extract_positioning_core(pos, 20)
+    return {
+        "id": "food_recipe_lifestyle" if food_recipe else "custom_positioning",
+        "label": "",
+        "is_insurance": False,
+        "is_food_recipe": food_recipe,
+        "search_hint": f"{core} 科学依据 实用避坑要点",
+        "guardrails": list(GENERAL_HEALTH_NON_MEDICAL_GUARDRAILS),
+        "seed_ideas": build_offline_positioning_ideas(pos, ""),
+    }
 
 
 # Bounded TTL Cache for live Zhipu web_search queries (avoids duplicate network calls across Step 1 -> Step 2)
@@ -541,7 +444,7 @@ def run_dual_track_research(
     db_news_summary: str = "",
     db_anchor: str = "",
 ) -> dict:
-    """Run ~1s concurrent dual-track research: Track 1 (event facts) + Track 2 (account domain rules) + Guardrail Card."""
+    """Run ~1s concurrent dual-track research: Track 1 (event facts) + Track 2 (user positioning domain facts)."""
     subject_raw = (target_topic.strip() if source_kind == "imitate" and target_topic.strip() else topic_text).strip()
     subject_line = re.split(r"[\r\n]+", subject_raw)[0][:68].strip()
     card = match_domain_card(positioning, f"{subject_line} {db_news_summary[:120]}")
@@ -551,13 +454,11 @@ def run_dual_track_research(
 
     if web_search_enabled() and subject_line:
         q_event = subject_line[:65]
-        # Build targeted Track-2 query bridging topic keywords with the account's professional domain
         short_subj = re.split(r"[，。！？!?：:；;]", subject_line)[0][:26].strip()
         q_domain = f"{short_subj} {card['search_hint']}"[:68].strip()
 
         if source_kind == "imitate" and not target_topic.strip():
-            # Only Track-2 domain search needed when migrating reference structure without a news event
-            domain_hits = zhipu_web_search(f"{positioning[:28]} {card['search_hint']}", count=3)
+            domain_hits = zhipu_web_search(card["search_hint"][:65], count=3)
         elif q_event == q_domain:
             event_hits = zhipu_web_search(q_event, count=4)
         else:
@@ -572,7 +473,7 @@ def run_dual_track_research(
     if clean_db_sum:
         summary_points.append(f"热榜原文脉络：{clean_db_sum[:260]}")
     elif db_anchor:
-        summary_points.append(f"话题核心痛点：{clean_env_labels(db_anchor)[:140]}")
+        summary_points.append(f"话题核心脉络：{clean_env_labels(db_anchor)[:140]}")
 
     for h in event_hits[:3]:
         if h["content"]:
@@ -583,7 +484,7 @@ def run_dual_track_research(
 
     for h in domain_hits[:2]:
         if h["content"]:
-            prefix = f"【规则检索·{h['media']}】" if h["media"] else "【规则检索】"
+            prefix = f"【专业检索·{h['media']}】" if h["media"] else "【专业检索】"
             snippet = h["content"][:200]
             if not any(snippet[:28] in existing for existing in summary_points):
                 summary_points.append(f"{prefix}{snippet}")
@@ -607,6 +508,7 @@ def run_dual_track_research(
         "track_id": card["id"],
         "track_label": card["label"],
         "is_insurance_account": bool(card["is_insurance"]),
+        "is_food_recipe_account": bool(card["is_food_recipe"]),
         "web_searched": bool(event_hits or domain_hits),
         "event_facts": summary_points[:4],
         "domain_guardrails": list(card["guardrails"]),
@@ -694,7 +596,8 @@ class SingleflightTTLCache:
                 self._data[key] = (time.time(), val)
                 self._data.move_to_end(key)
                 while len(self._data) > self._max:
-                    self._data.popitem(last=False)
+                    _data_pop = self._data.popitem(last=False)
+                    del _data_pop
             return val
         finally:
             with self._lock:

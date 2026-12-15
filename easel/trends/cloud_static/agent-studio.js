@@ -651,12 +651,12 @@ const agentStudio = (() => {
     headRow.append(
       el(
         'span',
-        brief.web_searched ? '🌐 已实时联网核实原文与规则' : '📚 已匹配本赛道专业口径依据',
+        brief.web_searched ? '🌐 已实时联网核实原文与专业依据' : '📚 已按账号一句话人设挂载合规口径',
         'as-badge'
       )
     );
     if (brief.track_label) {
-      headRow.append(el('span', `账号专业赛道：${brief.track_label}`, 'as-badge neutral'));
+      headRow.append(el('span', `细分口径参考：${brief.track_label}`, 'as-badge neutral'));
     }
     box.append(headRow);
 
@@ -687,7 +687,10 @@ const agentStudio = (() => {
 
     if (Array.isArray(brief.domain_guardrails) && brief.domain_guardrails.length) {
       const det = el('details');
-      const sum = el('summary', `查看已挂载的「${brief.track_label || '本赛道'}」专业防错标尺（${brief.domain_guardrails.length}条）`);
+      const sumText = brief.track_label
+        ? `查看本次遵循的「${brief.track_label}」专业防错标尺（${brief.domain_guardrails.length}条）`
+        : `查看本次遵循的合规与专业防错口径（${brief.domain_guardrails.length}条）`;
+      const sum = el('summary', sumText);
       sum.style.fontSize = '12px';
       sum.style.fontWeight = '600';
       sum.style.color = '#0f766e';
@@ -1149,7 +1152,7 @@ const agentStudio = (() => {
       ideaHead.append(
         el(
           'span',
-          `💡 结合「${acc.name}」为你定制的选题方向${ideasTrackLabel ? `（${ideasTrackLabel}）` : ''}：`
+          `💡 已围绕「${acc.name}」一句话人设为你定制选题方向：`
         )
       );
       const refreshIdeasBtn = el('button', ideasLoading ? '正在定制推荐…' : '🔄 换一批推荐', 'as-btn sm');
@@ -1189,7 +1192,7 @@ const agentStudio = (() => {
       hsToolbar.append(
         el(
           'span',
-          `🔥 已结合「${acc.name}」人设与热搜新闻原文筛出可切入话题${hotspotsTrackLabel ? `（${hotspotsTrackLabel}）` : ''}：`
+          `🔥 已结合「${acc.name}」一句话人设与实时热榜原文筛出可切入话题：`
         )
       );
       const refreshHsBtn = el('button', hotspotsLoading ? '正在筛查热榜原文…' : '🔄 重新匹配热点', 'as-btn sm');
@@ -1201,7 +1204,15 @@ const agentStudio = (() => {
 
       const hsGrid = el('div', undefined, 'as-hotspot-grid');
       if (hotspotsLoading && !hotspots.length) {
-        hsGrid.append(el('p', '正在读取实时热榜原文摘要并筛选适合你账号的话题…', 'as-header-sub'));
+        hsGrid.append(el('p', '正在读取实时热榜原文摘要并筛选真正契合你账号人设的话题…', 'as-header-sub'));
+      } else if (!hotspots.length) {
+        hsGrid.append(
+          el(
+            'p',
+            '当前实时热榜暂无与你账号一句话人设高度契合的新闻事件（系统严格宁缺毋滥，绝不硬塞无关假热点凑数）。可点「重新匹配热点」或切换到「💡 写我的想法 / 客户常问」直接创作。',
+            'as-header-sub'
+          )
+        );
       } else {
         for (const hs of hotspots) {
           const item = el('button', undefined, 'as-hotspot-item');
