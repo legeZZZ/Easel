@@ -592,7 +592,7 @@ const agentStudio = (() => {
     const panelBtns = Array.from(document.querySelectorAll('#as-angles-panel button'));
     for (const b of panelBtns) b.disabled = true;
     if (triggerBtn) {
-      triggerBtn.textContent = '正在专项核实该切口依据、协同定稿全篇并由视觉总监定制 4 页专属画面（约 22~35 秒）…';
+      triggerBtn.textContent = '正在专项核实该切口依据、协同定稿全篇并由视觉总监定制 4 页专属画面（约 15~25 秒）…';
     }
     setStatus(`已锁定《${finalTitle}》，正在针对该切口专项联网查证机理/条款依据，协同定稿四页文案并由视觉总监定制专属画面…`);
 

@@ -10,7 +10,7 @@ from urllib.error import HTTPError
 from urllib.request import Request as UrlRequest, urlopen
 
 DEFAULT_GLM_URL = "https://open.bigmodel.cn/api/paas/v4/chat/completions"
-DEFAULT_GLM_MODEL = "glm-4.7"
+DEFAULT_GLM_MODEL = "glm-5.3-flash"
 FALLBACK_GLM_MODEL = "glm-4.5-air"
 FENCE_RE = re.compile(r"^```(?:json)?\s*|\s*```$", re.IGNORECASE)
 _LLM_OBSERVER: Callable[[dict], None] | None = None
@@ -268,9 +268,12 @@ def _call_zhipu_once(
     timeout: int,
     json_mode: bool,
     thinking: bool = False,
+    reasoning_effort: str | None = None,
 ) -> tuple[str, str]:
-    is_reasoning_glm = model.lower().startswith(("glm-4.5", "glm-4.6", "glm-4.7", "glm-5"))
-    # Zhipu glm-4-plus caps max_tokens strictly at 4095 (HTTP 400 code 1210 if >4095)
+    m_low = model.lower()
+    is_glm5 = m_low.startswith("glm-5")
+    is_reasoning_glm = is_glm5 or m_low.startswith(("glm-4.5", "glm-4.6", "glm-4.7"))
+    # Legacy glm-4-plus caps max_tokens strictly at 4095 (HTTP 400 code 1210 if >4095); GLM-4.5+/GLM-5+ support 96K~128K
     eff_max_tokens = max_tokens if is_reasoning_glm else min(max_tokens, 4095)
     payload: dict = {
         "model": model,
@@ -281,7 +284,11 @@ def _call_zhipu_once(
         "max_tokens": eff_max_tokens,
         "temperature": 0.35 if json_mode else 0.5,
     }
-    if is_reasoning_glm:
+    if is_glm5:
+        # Per Zhipu GLM-5.3-Flash / GLM-5 spec: thinking.type ONLY supports "enabled"; control budget via reasoning_effort
+        payload["thinking"] = {"type": "enabled"}
+        payload["reasoning_effort"] = reasoning_effort or ("medium" if thinking else "low")
+    elif is_reasoning_glm:
         payload["thinking"] = {"type": "enabled" if thinking else "disabled"}
     if json_mode:
         payload["response_format"] = {"type": "json_object"}
@@ -367,6 +374,7 @@ def call_llm_text(
     timeout: int = 35,
     json_mode: bool = False,
     thinking: bool = False,
+    reasoning_effort: str | None = None,
     allow_model_fallback: bool = True,
     purpose: str = "general",
 ) -> tuple[str, str]:
@@ -383,7 +391,8 @@ def call_llm_text(
             try:
                 text, used_model = _call_zhipu_once(
                     cfg["url"], cfg["api_key"], cfg["model"], system_prompt, user_text,
-                    max_tokens=max_tokens, timeout=timeout, json_mode=json_mode, thinking=thinking,
+                    max_tokens=max_tokens, timeout=timeout, json_mode=json_mode,
+                    thinking=thinking, reasoning_effort=reasoning_effort,
                 )
                 return text, used_model
             except ContentSafetyFilterError:
@@ -395,7 +404,8 @@ def call_llm_text(
                     used_model = FALLBACK_GLM_MODEL
                     text, used_model = _call_zhipu_once(
                         cfg["url"], cfg["api_key"], FALLBACK_GLM_MODEL, system_prompt, user_text,
-                        max_tokens=min(max_tokens, 4095), timeout=min(timeout, 32), json_mode=json_mode, thinking=False,
+                        max_tokens=min(max_tokens, 4095), timeout=min(timeout, 32), json_mode=json_mode,
+                        thinking=False, reasoning_effort="low",
                     )
                     return text, used_model
                 status = "error"
@@ -433,11 +443,12 @@ def call_llm_json(
     timeout: int = 35,
     purpose: str = "general",
     thinking: bool = False,
+    reasoning_effort: str | None = None,
     allow_model_fallback: bool = True,
     required_keys: tuple[str, ...] = (),
     validator: Callable[[dict], None] | None = None,
 ) -> tuple[dict, str]:
-    # Fast single-shot bounded mode (e.g. Stage-3 VisualDirector <=14s with deterministic local fallback)
+    # Fast single-shot bounded mode (e.g. Stage-3 VisualDirector with deterministic local fallback)
     if not allow_model_fallback and not thinking:
         text, used_model = call_llm_text(
             system_prompt,
@@ -446,6 +457,7 @@ def call_llm_json(
             timeout=timeout,
             json_mode=True,
             thinking=False,
+            reasoning_effort=reasoning_effort or "low",
             allow_model_fallback=False,
             purpose=purpose,
         )
@@ -463,20 +475,21 @@ def call_llm_json(
             timeout=timeout,
             json_mode=True,
             thinking=False,
+            reasoning_effort=reasoning_effort or "low",
             allow_model_fallback=allow_model_fallback,
             purpose=purpose,
         )
         return extract_first_json_object(text), used_model
 
-    # Two-stage bounded pipeline (<85s worst-case ceiling):
-    # Stage 0: primary glm-4.7 (with thinking=True if requested, no nested fallback so truncation immediately triggers Stage 1)
-    # Stage 1: primary glm-4.7 fast direct JSON (thinking=False, <=3800 tokens, <=30s timeout) with glm-4-plus safety fallback
+    # Two-stage bounded pipeline:
+    # Stage 0: primary glm-5.3-flash (medium effort when thinking=True, low effort when thinking=False)
+    # Stage 1: fast low-effort retry (<=4600 tokens, <=30s timeout) with glm-4.5-air safety fallback
     last_err: LLMError | None = None
     stages = (
-        (thinking, max_tokens, timeout, False),
-        (False, min(max_tokens, 3800), min(timeout, 30), allow_model_fallback),
+        (thinking, reasoning_effort or ("medium" if thinking else "low"), max_tokens, timeout, False),
+        (False, "low", min(max_tokens, 4600), min(timeout, 30), allow_model_fallback),
     )
-    for idx, (use_thinking, tok_budget, stage_timeout, allow_fb) in enumerate(stages):
+    for idx, (use_thinking, stage_effort, tok_budget, stage_timeout, allow_fb) in enumerate(stages):
         try:
             text, used_model = call_llm_text(
                 system_prompt,
@@ -485,6 +498,7 @@ def call_llm_json(
                 timeout=stage_timeout,
                 json_mode=True,
                 thinking=use_thinking,
+                reasoning_effort=stage_effort,
                 allow_model_fallback=allow_fb,
                 purpose=purpose if idx == 0 else f"{purpose}_retry",
             )
