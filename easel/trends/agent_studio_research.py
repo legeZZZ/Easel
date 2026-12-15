@@ -397,8 +397,10 @@ def zhipu_web_search(query: str, *, count: int = 4, timeout: float = 3.8) -> lis
     if not isinstance(raw_items, list):
         return []
 
-    results: list[dict] = []
-    for item in raw_items[:count]:
+    stale_year_re = re.compile(r"^(?:199\d|200\d|201[0-8])[-年/.]")
+    fresh_results: list[dict] = []
+    older_results: list[dict] = []
+    for item in raw_items[: max(count + 2, 5)]:
         if not isinstance(item, dict):
             continue
         title = clean_env_labels(re.sub(r"\s+", " ", str(item.get("title") or "")).strip())[:90]
@@ -408,13 +410,19 @@ def zhipu_web_search(query: str, *, count: int = 4, timeout: float = 3.8) -> lis
         pub_date = clean_env_labels(str(item.get("publish_date") or "").strip())[:20]
         if not title and not content:
             continue
-        results.append({
+        rec = {
             "title": title or "相关报道",
             "media": media or "公开报道",
             "content": content,
             "url": safe_url,
             "publish_date": pub_date,
-        })
+        }
+        if stale_year_re.search(pub_date) or re.search(r"(?:200\d|201[0-7])年\d{1,2}月\d{1,2}日", content[:60]):
+            older_results.append(rec)
+        else:
+            fresh_results.append(rec)
+
+    results = (fresh_results + older_results)[:count]
 
     _emit_llm_telemetry({
         "purpose": "agent_studio_web_search",
@@ -511,9 +519,104 @@ def run_dual_track_research(
         "is_food_recipe_account": bool(card["is_food_recipe"]),
         "web_searched": bool(event_hits or domain_hits),
         "event_facts": summary_points[:4],
+        "angle_facts": [],
         "domain_guardrails": list(card["guardrails"]),
         "sources": sources,
     }
+
+
+def enrich_research_brief_for_angle(
+    base_brief: dict,
+    *,
+    positioning: str,
+    confirmed_title: str,
+    angle_headline: str = "",
+    angle_inner_value: str = "",
+    topic_text: str = "",
+) -> dict:
+    """Step-2 targeted deep research (~0.9s): fetch authoritative mechanism/steps/clause facts for the user's confirmed angle."""
+    enriched = {
+        "track_id": str(base_brief.get("track_id") or ""),
+        "track_label": str(base_brief.get("track_label") or ""),
+        "is_insurance_account": bool(base_brief.get("is_insurance_account", is_insurance_positioning(positioning))),
+        "is_food_recipe_account": bool(base_brief.get("is_food_recipe_account", is_food_recipe_positioning(positioning))),
+        "web_searched": bool(base_brief.get("web_searched")),
+        "event_facts": list(base_brief.get("event_facts") or []),
+        "angle_facts": list(base_brief.get("angle_facts") or []),
+        "domain_guardrails": list(base_brief.get("domain_guardrails") or []),
+        "sources": [dict(s) for s in (base_brief.get("sources") or []) if isinstance(s, dict)],
+    }
+
+    angle_hint = f"{confirmed_title} {angle_headline} {angle_inner_value} {topic_text}".strip()
+    card = match_domain_card(positioning, angle_hint[:200])
+    if not enriched["track_label"] and card["label"]:
+        enriched["track_id"] = card["id"]
+        enriched["track_label"] = card["label"]
+    for g in card["guardrails"]:
+        if g not in enriched["domain_guardrails"] and len(enriched["domain_guardrails"]) < 4:
+            enriched["domain_guardrails"].append(g)
+
+    focus_title = clean_env_labels((confirmed_title or angle_headline or "").strip())
+    if not web_search_enabled() or len(focus_title) < 3:
+        return enriched
+
+    clean_head = clean_env_labels((angle_headline or "").strip())
+    head_part = clean_head if (clean_head and clean_head not in focus_title) else ""
+    inner_clean = re.sub(
+        r"^(?:首张|第1张|第一张)内页(?:直接)?(?:纠偏|拆解|回答|给出|点明|讲清|对比)?",
+        "",
+        clean_env_labels((angle_inner_value or "").strip()),
+    )
+    inner_clause = re.split(r"[；;。！!\n]", inner_clean)[0][:22].strip()
+
+    if card["is_insurance"]:
+        q_angle = f"{focus_title} {head_part} {card['search_hint']}"
+    elif card["is_food_recipe"]:
+        q_angle = f"{focus_title} {inner_clause} 食材搭配 关键步骤 避坑技巧"
+    else:
+        pos_core = extract_positioning_core(positioning, 12)
+        q_angle = f"{focus_title} {head_part} {inner_clause} {pos_core} 科学原理 正确步骤 注意事项"
+
+    q_angle = re.sub(r"\s+", " ", q_angle).strip()[:68]
+    angle_hits = zhipu_web_search(q_angle, count=3, timeout=3.8)
+    if not angle_hits:
+        return enriched
+
+    enriched["web_searched"] = True
+    new_angle_facts: list[str] = []
+    for h in angle_hits[:3]:
+        if not h["content"]:
+            continue
+        prefix = f"【锁定切口专业核实·{h['media']}】" if h["media"] else "【锁定切口专业核实】"
+        snippet = h["content"][:250]
+        if any(snippet[:26] in ex for ex in enriched["event_facts"]):
+            continue
+        if not any(snippet[:26] in ex for ex in enriched["angle_facts"] + new_angle_facts):
+            new_angle_facts.append(f"{prefix}{snippet}")
+
+    # Keep all original event_facts intact (no truncation or duplicate feeding); angle_facts is stored separately and rendered by UI
+    if not new_angle_facts and angle_hits:
+        first_c = angle_hits[0].get("content") or ""
+        if first_c:
+            prefix = f"【锁定切口专业核实·{angle_hits[0]['media']}】" if angle_hits[0].get("media") else "【锁定切口专业核实】"
+            new_angle_facts.append(f"{prefix}{first_c[:250]}")
+    enriched["angle_facts"] = (new_angle_facts + enriched["angle_facts"])[:4]
+
+    seen_urls = {s.get("url") or s.get("title") for s in enriched["sources"]}
+    for h in angle_hits:
+        key = h["url"] or h["title"]
+        if not key or key in seen_urls:
+            continue
+        seen_urls.add(key)
+        enriched["sources"].append({
+            "title": h["title"][:60],
+            "media": h["media"][:24],
+            "url": h["url"],
+        })
+        if len(enriched["sources"]) >= 6:
+            break
+
+    return enriched
 
 
 # Server-side immutable LRU store for research_brief tokens ([B-4] zero client URL/prompt tampering)

@@ -1109,6 +1109,198 @@ class AgentStudioTests(unittest.TestCase):
             for poisoned_word in ("打工人", "外卖盒", "冷冻肉", "便当", "砂锅"):
                 self.assertNotIn(poisoned_word, full_blob)
 
+    def test_v6_json_quote_repair_anti_child_swallow_step2_angle_search_and_no_midword_slice(self):
+        """Regression guard for post_id=3 defects: inner-dict swallow, silent fallback masquerade, missing angle search, and mid-sentence slicing."""
+        from easel.trends.llm_client import LLMError, extract_first_json_object
+
+        # 1. Unescaped ASCII quotes inside Chinese prose (including comma-separated `"A", "B"` and `["髋部"]`) MUST be repaired cleanly!
+        raw_with_unescaped_quotes = (
+            '{"title_options": ["长辈摔跤后别急着拉起，做错一步伤更重"], '
+            '"cards": [{"page_no": 1, "role": "cover", "headline": "摔跤别急着拉起", "desc": "重点排查["髋部"]疼痛"}], '
+            '"caption_body": "很多人以为"马上把老人扶起来", "赶紧揉一揉"是孝顺，其实生拉硬拽极易造成二次骨折错位。\n记住先问痛再查能动。", '
+            '"hashtags": ["中老年健康养生", "雪天防滑"]}'
+        )
+        repaired_obj = extract_first_json_object(raw_with_unescaped_quotes, required_keys=("cards", "caption_body"))
+        self.assertIn("cards", repaired_obj)
+        self.assertIn("马上把老人扶起来", repaired_obj["caption_body"])
+        self.assertIn("赶紧揉一揉", repaired_obj["caption_body"])
+        self.assertEqual(repaired_obj["hashtags"], ["中老年健康养生", "雪天防滑"])
+
+        # Long pipe-separated `split_vs` subtext (>32 chars) MUST preserve BOTH left and right labels without cutting at `｜`!
+        long_pair = "错误做法：一看到摔倒就心急生拉硬拽｜正确做法：先保持原姿问清髋腰剧痛处"
+        split_prompt = agent_studio.build_dreamina_card_prompt(
+            role="cover",
+            headline="摔跤别急着拉起",
+            subtext=long_pair,
+            card_layout="split_vs",
+            scene_desc="雪地左右分屏对比",
+        )
+        self.assertIn("左侧标签清晰写", split_prompt)
+        self.assertIn("右侧标签清晰写", split_prompt)
+
+        # Genuinely truncated outer JSON MUST raise LLMError instead of returning inner {"page_no": 1} dict!
+        truncated_outer = '{"title_options": ["长辈摔跤"], "cards": [{"page_no": 1, "role": "cover", "headline": "摔跤别急着拉起"}]'
+        with self.assertRaises(LLMError):
+            extract_first_json_object(truncated_outer, required_keys=("cards", "caption_body"))
+
+        # 2. Phrase protection & icon symbol sanitization (zero '先做减法更' half-sentence or '?' icon prompt)
+        full_sub = "中老年健康养生常见踩坑点，先做减法更稳妥"
+        prompt_out = agent_studio.build_dreamina_card_prompt(
+            role="content",
+            headline="摔倒后黄金60秒先排雷",
+            subtext=full_sub,
+            card_layout="info_blocks",
+            blocks=[
+                {"icon_hint": "放大镜问号?警示图标!", "title": "1. 先问剧痛部位", "desc": "保持原姿势轻声询问髋部、腰背与后脑有无剧痛"},
+                {"icon_hint": "手指微动检查扁平图标", "title": "2. 观察肢体活动", "desc": "看手指脚趾能否自主微动，排查麻木或关节变形"},
+            ],
+            bottom_bar="怀疑骨折或头晕时务必原地垫厚衣保暖，切勿心急弯腰自行架上私家车后座颠簸送去检查",
+        )
+        self.assertIn(full_sub, prompt_out)
+        self.assertNotIn("问号", prompt_out)
+        self.assertNotIn("?", prompt_out)
+        # Overlong >28-char bottom_bar trims cleanly at natural comma boundary rather than mid-word
+        self.assertIn("“怀疑骨折或头晕时务必原地垫厚衣保暖”", prompt_out)
+        self.assertNotIn("私家车后", prompt_out)
+
+        with self._activate_member("v6_senior_user", "测试员", "agent", org="上海") as client:
+            acc = client.post(
+                "/api/v1/desk/publishing-accounts",
+                json={
+                    "platform": "xiaohongshu",
+                    "name": "银发健康记",
+                    "platform_account": "yinfa_health_01",
+                    "positioning": "专注中老年健康养生",
+                },
+            ).raise_for_status().json()
+
+            # 3. Production LLM mode MUST reject corrupted child-dict/failed responses (502) instead of silently saving a Franken-post!
+            with (
+                patch.dict(os.environ, {"ZHIPU_API_KEY": "fake-key"}),
+                patch("easel.trends.agent_studio_research.web_search_enabled", return_value=False),
+                patch("easel.trends.agent_studio.call_llm_json", return_value=({"page_no": 1, "headline": "单卡残片"}, "glm-4.7")),
+            ):
+                bad_resp = client.post(
+                    "/api/v1/desk/agent-studio/posts",
+                    json={
+                        "publishing_account_id": acc["id"],
+                        "source_kind": "hotspot",
+                        "source_input": "直击湖北雪后现状",
+                        "selected_title": "长辈摔跤后别急着拉起，做错一步伤更重",
+                    },
+                )
+                self.assertEqual(bad_resp.status_code, 502)
+
+            # 4. Step-2 targeted angle deep search queries the confirmed angle (NOT just generic '直击湖北雪后现状')!
+            angle_queries: list[str] = []
+
+            def fake_angle_ws(q: str, **kwargs):
+                angle_queries.append(q)
+                return [
+                    {
+                        "title": "老人雪天摔倒5步标准化排雷操作",
+                        "media": "健康科普报",
+                        "content": "老人摔倒切忌立即生拉硬拽，易致未移位髋部股骨颈骨裂错位；应保持原姿势先查意识呼吸、问疼痛部位。",
+                        "url": "https://news.qq.com/rain/a/20261215FALL01",
+                        "publish_date": "2026-12-15",
+                    }
+                ]
+
+            valid_v6_post = {
+                "title_options": ["长辈摔跤后别急着拉起，做错一步伤更重", "雪天老人滑倒千万别一把拽起"],
+                "cards": [
+                    {
+                        "page_no": 1,
+                        "role": "cover",
+                        "card_layout": "split_vs",
+                        "headline": "摔跤别急着拉起",
+                        "subtext": "生拉硬拽起身｜先问痛查能动",
+                        "scene_desc": "雪地左右对比：左侧硬拽胳膊老人痛苦，右侧蹲身侧先询问",
+                        "bottom_bar": "看摔后处理3步 →",
+                    },
+                    {
+                        "page_no": 2,
+                        "role": "content",
+                        "card_layout": "info_blocks",
+                        "headline": "硬拽易让骨裂变错位",
+                        "subtext": "雪天穿得厚看不出伤，黄金60秒按这3步排查",
+                        "blocks": [
+                            {"icon_hint": "保持卧姿呼唤意识扁平图标", "title": "保持原姿问意识", "desc": "先轻声呼唤看能否清楚回话，排查头晕胸闷诱因"},
+                            {"icon_hint": "询问髋部腰背痛点扁平图标", "title": "重点问3处剧痛", "desc": "问大腿根髋部、腰背和后脑有无刺痛或不敢受力"},
+                            {"icon_hint": "手指脚趾轻微活动扁平图标", "title": "轻动指趾看知觉", "desc": "让长辈自己轻动手指脚趾，观察有无麻木或变形"},
+                        ],
+                        "bottom_bar": "下页看：哪3种红灯信号一步都不能挪 →",
+                    },
+                    {
+                        "page_no": 3,
+                        "role": "content",
+                        "card_layout": "info_blocks",
+                        "headline": "红绿灯分情况处理",
+                        "subtext": "看清能不能动再决定，切忌好心办坏事",
+                        "blocks": [
+                            {"icon_hint": "髋部剧痛禁止搬动扁平图标", "title": "红灯：髋腰剧痛变形", "desc": "大腿根痛或双腿长短不一，原地垫衣保暖等专业救援"},
+                            {"icon_hint": "头晕呕吐平卧侧头扁平图标", "title": "红灯：头晕恶心嗜睡", "desc": "磕到后脑或意识模糊绝对别扶坐，防脑血管二次意外"},
+                            {"icon_hint": "借椅子分步缓慢起身图标", "title": "绿灯：无痛缓借力起", "desc": "确认无剧痛眩晕，先翻身跪姿扶稳固椅凳分两段慢起"},
+                        ],
+                        "bottom_bar": "注意：怀疑骨折切勿弯腰硬塞进私家车后座",
+                    },
+                    {
+                        "page_no": 4,
+                        "role": "summary",
+                        "card_layout": "info_blocks",
+                        "headline": "顺手存：事后观察与防摔卡",
+                        "subtext": "就算当时能走，回家48小时也要盯这3点",
+                        "blocks": [
+                            {"icon_hint": "48小时日历观察肿痛图标", "title": "盯48小时迟发伤", "desc": "留意次日是否新发局部肿胀淤青、头痛犯困或步态歪"},
+                            {"icon_hint": "深齿防滑鞋底特写扁平图标", "title": "换深纹软胶防滑鞋", "desc": "雪天避开硬塑料平底鞋，选深锯齿橡胶底抓地更稳"},
+                            {"icon_hint": "企鹅小碎步手不插兜图标", "title": "走企鹅步手别插兜", "desc": "微屈膝小碎步慢走，双手放口袋外随时保持身体平衡"},
+                        ],
+                        "bottom_bar": "日常科普仅供参考，摔后不适请及时做专业拍片检查",
+                    },
+                ],
+                "caption_body": "雨雪冰冻天路面结暗冰，家里长辈穿得厚、反应慢，稍不留神滑一跤太常见了。很多子女第一反应是心疼赶紧一把拉起来，却不知道老年人骨质脆，本来只是没移位的轻微骨裂，硬拽一把反而可能错位伤到周围血管。\n\n图里把现场前60秒排雷、红绿灯判断和回家后的48小时观察清单全拆清楚了。再补一个很多人不知道的细节：万一怀疑伤了大腿根（髋部）或腰背，千万别为了赶时间把老人弯着腰硬塞进自家小轿车后座，原地拿厚羽绒服垫在身下隔绝冰面失温、等专业担架固定转运才最稳妥。\n\n主页常聊中老年日常养护与换季防病细节，先存好转给家里人备着。",
+                "hashtags": ["中老年健康养生", "雪天防滑", "老人摔倒处理", "父母健康防护"],
+                "first_comment": "雪天路滑，你们给爸妈买过最好穿防滑的冬鞋是哪种底？平时他们出门听劝吗？",
+            }
+            captured_post_llm_kwargs: list[dict] = []
+
+            def fake_post_llm(sys_prompt: str, payload: dict, **kwargs):
+                captured_post_llm_kwargs.append({"payload": payload, "kwargs": kwargs})
+                return (valid_v6_post, "glm-4.7")
+
+            with (
+                patch.dict(os.environ, {"ZHIPU_API_KEY": "fake-key"}),
+                patch("easel.trends.agent_studio_research.web_search_enabled", return_value=True),
+                patch("easel.trends.agent_studio_research.zhipu_web_search", side_effect=fake_angle_ws),
+                patch("easel.trends.agent_studio.call_llm_json", side_effect=fake_post_llm),
+            ):
+                good_post = client.post(
+                    "/api/v1/desk/agent-studio/posts",
+                    json={
+                        "publishing_account_id": acc["id"],
+                        "source_kind": "hotspot",
+                        "source_input": "直击湖北雪后现状",
+                        "selected_title": "长辈摔跤后别急着拉起，做错一步伤更重",
+                        "selected_angle": {
+                            "id": "angle_3",
+                            "hook_type": "做法正误对比",
+                            "draft_title": "长辈摔跤后别急着拉起，做错一步伤更重",
+                            "cover_layout": "split_vs",
+                            "cover_headline": "摔跤别急着拉起",
+                            "cover_subtext": "生拉硬拽起身｜先问痛查能动",
+                            "cover_cta": "看摔后处理3步 →",
+                            "cover_scene": "雪地左右对比：左侧硬拽胳膊老人痛苦，右侧蹲身侧先询问",
+                            "inner_value": "首张内页纠偏生拉硬拽误区并给黄金60秒3步排查",
+                        },
+                    },
+                ).raise_for_status().json()
+
+            # Verify Step 2 searched the confirmed angle specifically AND enabled thinking=True!
+            self.assertTrue(any("长辈摔跤后别急着拉起" in q for q in angle_queries), angle_queries)
+            self.assertTrue(captured_post_llm_kwargs[0]["kwargs"].get("thinking"))
+            self.assertTrue(good_post["research_brief"]["angle_facts"])
+            self.assertIn("髋部股骨颈", good_post["research_brief"]["angle_facts"][0])
+
     def test_codebase_hygiene_zero_banned_labels_zero_inner_html_and_fk_clean(self):
         root = Path(__file__).resolve().parents[1]
         targets = [

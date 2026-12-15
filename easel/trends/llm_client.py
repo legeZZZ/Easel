@@ -71,22 +71,187 @@ def llm_enabled_for_desk() -> bool:
     return bool(os.getenv("XAI_API_KEY", "").strip() and os.getenv("HOTSPOT_XAI_MODEL", "").strip())
 
 
-def extract_first_json_object(raw_text: str) -> dict:
+def _repair_unescaped_json_quotes(raw_text: str) -> str:
+    """Repair common LLM JSON defects: raw control newlines and unescaped ASCII double quotes inside Chinese strings."""
+    out: list[str] = []
+    stack: list[str] = []
+    expecting_key = False
+    in_string = False
+    escape = False
+    n = len(raw_text)
+
+    def _next_non_ws(start: int) -> tuple[str, int]:
+        j = start
+        while j < n and raw_text[j] in (" ", "\t", "\r", "\n"):
+            j += 1
+        return (raw_text[j] if j < n else "", j)
+
+    def _looks_like_json_object_key(quote_idx: int) -> bool:
+        """Verify whether raw_text[quote_idx] starts a clean `"key":` token rather than prose `, "word"`."""
+        j = quote_idx + 1
+        esc = False
+        while j < n:
+            c = raw_text[j]
+            if esc:
+                esc = False
+                j += 1
+                continue
+            if c == "\\":
+                esc = True
+                j += 1
+                continue
+            if c in ("\r", "\n"):
+                return False
+            if c == '"':
+                after_key, _ = _next_non_ws(j + 1)
+                return after_key == ":"
+            j += 1
+        return False
+
+    inner_quote_open = False
+    for i, ch in enumerate(raw_text):
+        if not in_string:
+            out.append(ch)
+            if ch == '"':
+                in_string = True
+                inner_quote_open = False
+            elif ch == "{":
+                stack.append("{")
+                expecting_key = True
+            elif ch == "[":
+                stack.append("[")
+            elif ch == "}":
+                if stack and stack[-1] == "{":
+                    stack.pop()
+                expecting_key = False
+            elif ch == "]":
+                if stack and stack[-1] == "[":
+                    stack.pop()
+            elif ch == ":" and stack and stack[-1] == "{":
+                expecting_key = False
+            elif ch == "," and stack and stack[-1] == "{":
+                expecting_key = True
+            continue
+
+        if escape:
+            out.append(ch)
+            escape = False
+            continue
+        if ch == "\\":
+            out.append(ch)
+            escape = True
+            continue
+        if ch == "\n":
+            out.append("\\n")
+            continue
+        if ch == "\r":
+            out.append("\\r")
+            continue
+        if ch == "\t":
+            out.append("\\t")
+            continue
+        if ch != '"':
+            out.append(ch)
+            continue
+
+        nxt, nxt_idx = _next_non_ws(i + 1)
+        is_key_slot = bool(stack and stack[-1] == "{" and expecting_key)
+        if is_key_slot:
+            if nxt == ":":
+                out.append('"')
+                in_string = False
+                inner_quote_open = False
+            else:
+                out.append('\\"')
+                inner_quote_open = not inner_quote_open
+            continue
+
+        # Value string closing quote checks (must match current container top on '}' / ']' AND be followed by valid JSON delimiter)
+        after_close, _ = _next_non_ws(nxt_idx + 1) if nxt in ("}", "]") else ("", nxt_idx)
+        valid_close_follow = after_close in (",", "}", "]", "")
+        if nxt == "" or (
+            valid_close_follow
+            and ((nxt == "}" and (not stack or stack[-1] == "{")) or (nxt == "]" and (not stack or stack[-1] == "[")))
+        ):
+            out.append('"')
+            in_string = False
+            inner_quote_open = False
+            continue
+        if nxt == ",":
+            after_comma, after_comma_idx = _next_non_ws(nxt_idx + 1)
+            if stack and stack[-1] == "{":
+                if after_comma == "}" or (after_comma == '"' and _looks_like_json_object_key(after_comma_idx)):
+                    out.append('"')
+                    in_string = False
+                    inner_quote_open = False
+                else:
+                    out.append('\\"')
+                    inner_quote_open = not inner_quote_open
+            else:
+                # Inside array or root: if an inner quote is open and next token is '"', stay inside string unless clearly array element
+                if not inner_quote_open and (
+                    after_comma in ('"', "{", "[", "]", "-", "t", "f", "n") or after_comma.isdigit()
+                ):
+                    out.append('"')
+                    in_string = False
+                    inner_quote_open = False
+                else:
+                    out.append('\\"')
+                    inner_quote_open = not inner_quote_open
+            continue
+
+        out.append('\\"')
+        inner_quote_open = not inner_quote_open
+
+    return "".join(out)
+
+
+def extract_first_json_object(
+    raw_text: str,
+    *,
+    required_keys: tuple[str, ...] = (),
+) -> dict:
     cleaned = FENCE_RE.sub("", raw_text.strip()).strip()
-    decoder = json.JSONDecoder()
-    pos = 0
+    if not cleaned:
+        raise LLMError("模型未返回有效 JSON 对象")
+
+    def _matches_required(obj: object) -> bool:
+        if not isinstance(obj, dict):
+            return False
+        return all(k in obj for k in required_keys)
+
+    # Step 1 & 2: Full-object parse (raw then quote-repaired) so outer object defects NEVER fall through to an inner child dict!
+    first_brace = cleaned.find("{")
+    last_brace = cleaned.rfind("}")
     last_err: Exception | None = None
-    while True:
-        idx = cleaned.find("{", pos)
-        if idx < 0:
-            break
-        try:
-            obj, _ = decoder.raw_decode(cleaned, idx)
-            if isinstance(obj, dict):
-                return obj
-        except json.JSONDecodeError as err:
-            last_err = err
-        pos = idx + 1
+    if first_brace >= 0 and last_brace > first_brace:
+        outer_slice = cleaned[first_brace : last_brace + 1]
+        for candidate in (outer_slice, _repair_unescaped_json_quotes(outer_slice)):
+            try:
+                parsed = json.loads(candidate)
+                if _matches_required(parsed):
+                    return parsed
+            except json.JSONDecodeError as err:
+                last_err = err
+
+    # Step 3: Prefix-prose fallback (e.g. '说明{备注}: {"items": [1]}'), still strictly enforcing required_keys
+    decoder = json.JSONDecoder()
+    for source in (cleaned, _repair_unescaped_json_quotes(cleaned)):
+        pos = 0
+        while True:
+            idx = source.find("{", pos)
+            if idx < 0:
+                break
+            try:
+                obj, _ = decoder.raw_decode(source, idx)
+                if _matches_required(obj):
+                    return obj
+            except json.JSONDecodeError as err:
+                last_err = err
+            pos = idx + 1
+
+    if required_keys:
+        raise LLMError(f"模型返回 JSON 缺少必需顶层字段 {required_keys}")
     if last_err is not None:
         raise LLMError(f"JSON 解析失败: {last_err}") from last_err
     raise LLMError("模型未返回有效 JSON 对象")
@@ -102,18 +267,22 @@ def _call_zhipu_once(
     max_tokens: int,
     timeout: int,
     json_mode: bool,
+    thinking: bool = False,
 ) -> tuple[str, str]:
+    is_reasoning_glm = model.lower().startswith(("glm-4.5", "glm-4.6", "glm-4.7", "glm-5"))
+    # Zhipu glm-4-plus caps max_tokens strictly at 4095 (HTTP 400 code 1210 if >4095)
+    eff_max_tokens = max_tokens if is_reasoning_glm else min(max_tokens, 4095)
     payload: dict = {
         "model": model,
         "messages": [
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": user_text},
         ],
-        "max_tokens": max_tokens,
+        "max_tokens": eff_max_tokens,
         "temperature": 0.35 if json_mode else 0.5,
     }
-    if model.lower().startswith(("glm-4.5", "glm-4.6", "glm-4.7", "glm-5")):
-        payload["thinking"] = {"type": "disabled"}
+    if is_reasoning_glm:
+        payload["thinking"] = {"type": "enabled" if thinking else "disabled"}
     if json_mode:
         payload["response_format"] = {"type": "json_object"}
 
@@ -197,6 +366,8 @@ def call_llm_text(
     max_tokens: int = 2400,
     timeout: int = 35,
     json_mode: bool = False,
+    thinking: bool = False,
+    allow_model_fallback: bool = True,
     purpose: str = "general",
 ) -> tuple[str, str]:
     cfg = llm_config()
@@ -212,7 +383,7 @@ def call_llm_text(
             try:
                 text, used_model = _call_zhipu_once(
                     cfg["url"], cfg["api_key"], cfg["model"], system_prompt, user_text,
-                    max_tokens=max_tokens, timeout=timeout, json_mode=json_mode,
+                    max_tokens=max_tokens, timeout=timeout, json_mode=json_mode, thinking=thinking,
                 )
                 return text, used_model
             except ContentSafetyFilterError:
@@ -220,11 +391,11 @@ def call_llm_text(
                 err_code = "1301"
                 raise
             except LLMError:
-                if cfg["model"] != FALLBACK_GLM_MODEL:
+                if allow_model_fallback and cfg["model"] != FALLBACK_GLM_MODEL:
                     used_model = FALLBACK_GLM_MODEL
                     text, used_model = _call_zhipu_once(
                         cfg["url"], cfg["api_key"], FALLBACK_GLM_MODEL, system_prompt, user_text,
-                        max_tokens=max_tokens, timeout=timeout, json_mode=json_mode,
+                        max_tokens=min(max_tokens, 4095), timeout=min(timeout, 32), json_mode=json_mode, thinking=False,
                     )
                     return text, used_model
                 status = "error"
@@ -261,8 +432,51 @@ def call_llm_json(
     max_tokens: int = 2600,
     timeout: int = 35,
     purpose: str = "general",
+    thinking: bool = False,
+    required_keys: tuple[str, ...] = (),
+    validator: Callable[[dict], None] | None = None,
 ) -> tuple[dict, str]:
-    text, used_model = call_llm_text(
-        system_prompt, user_payload, max_tokens=max_tokens, timeout=timeout, json_mode=True, purpose=purpose,
+    has_retry_policy = bool(thinking or required_keys or validator is not None)
+    if not has_retry_policy:
+        text, used_model = call_llm_text(
+            system_prompt,
+            user_payload,
+            max_tokens=max_tokens,
+            timeout=timeout,
+            json_mode=True,
+            thinking=False,
+            allow_model_fallback=True,
+            purpose=purpose,
+        )
+        return extract_first_json_object(text), used_model
+
+    # Two-stage bounded pipeline (<85s worst-case ceiling):
+    # Stage 0: primary glm-4.7 (with thinking=True if requested, no nested fallback so truncation immediately triggers Stage 1)
+    # Stage 1: primary glm-4.7 fast direct JSON (thinking=False, <=3800 tokens, <=30s timeout) with glm-4-plus safety fallback
+    last_err: LLMError | None = None
+    stages = (
+        (thinking, max_tokens, timeout, False),
+        (False, min(max_tokens, 3800), min(timeout, 30), True),
     )
-    return extract_first_json_object(text), used_model
+    for idx, (use_thinking, tok_budget, stage_timeout, allow_fb) in enumerate(stages):
+        try:
+            text, used_model = call_llm_text(
+                system_prompt,
+                user_payload,
+                max_tokens=tok_budget,
+                timeout=stage_timeout,
+                json_mode=True,
+                thinking=use_thinking,
+                allow_model_fallback=allow_fb,
+                purpose=purpose if idx == 0 else f"{purpose}_retry",
+            )
+            parsed = extract_first_json_object(text, required_keys=required_keys)
+            if validator is not None:
+                validator(parsed)
+            return parsed, used_model
+        except ContentSafetyFilterError:
+            raise
+        except LLMError as err:
+            last_err = err
+    assert last_err is not None
+    raise last_err

@@ -552,7 +552,7 @@ const agentStudio = (() => {
 
     anglesLoading = true;
     renderWorkspace();
-    setStatus('正在实时联网查证事件完整原文与本赛道专业口径，并构思 3 个切入角度（约 6~12 秒）…');
+    setStatus('正在实时联网查证事件原文与专业依据，并深度推演 3 个切入角度（约 12~20 秒）…');
 
     try {
       const res = await studioApi('/angles', 'POST', {
@@ -589,9 +589,9 @@ const agentStudio = (() => {
     const panelBtns = Array.from(document.querySelectorAll('#as-angles-panel button'));
     for (const b of panelBtns) b.disabled = true;
     if (triggerBtn) {
-      triggerBtn.textContent = '正在按已核实资料写全套分块图文稿并准备封面（约 12~18 秒）…';
+      triggerBtn.textContent = '正在专项核实该切口专业依据并深度推演 4 页逻辑成稿（约 18~28 秒）…';
     }
-    setStatus(`已锁定《${finalTitle}》，正在结合已核实事实与专业口径生成分块干货卡、短正文与作者首评…`);
+    setStatus(`已锁定《${finalTitle}》，正在针对该切口专项联网查证机理/条款依据，并深度推演四页递进干货卡、正文与首评…`);
 
     try {
       const anglePayload = {
@@ -644,7 +644,7 @@ const agentStudio = (() => {
 
   /* -------------------- Safe Research Brief Panel ([B-2]) -------------------- */
   function buildResearchBriefBox(brief) {
-    if (!brief || (!brief.event_facts?.length && !brief.domain_guardrails?.length)) return null;
+    if (!brief || (!brief.event_facts?.length && !brief.angle_facts?.length && !brief.domain_guardrails?.length)) return null;
     const box = el('div', undefined, 'as-research-box');
 
     const headRow = el('div', undefined, 'as-header-meta');
@@ -660,9 +660,13 @@ const agentStudio = (() => {
     }
     box.append(headRow);
 
-    if (Array.isArray(brief.event_facts) && brief.event_facts.length) {
+    const mergedFacts = [
+      ...(Array.isArray(brief.event_facts) ? brief.event_facts : []),
+      ...(Array.isArray(brief.angle_facts) ? brief.angle_facts : []),
+    ];
+    if (mergedFacts.length) {
       const ul = el('ul', undefined, 'as-research-list');
-      for (const fact of brief.event_facts) {
+      for (const fact of mergedFacts.slice(0, 6)) {
         ul.append(el('li', fact));
       }
       box.append(ul);
@@ -1534,19 +1538,19 @@ const agentStudio = (() => {
       const bodyEl = el('div', undefined, 'as-note-card-body');
 
       const headInp = el('input', undefined, 'as-input');
-      headInp.maxLength = 22;
+      headInp.maxLength = 26;
       headInp.readOnly = !isOwner;
       headInp.value = card.headline || '';
-      headInp.placeholder = card.role === 'cover' ? '封面主大字（建议 6~13 字）' : '卡片主标题（建议 6~14 字）';
+      headInp.placeholder = card.role === 'cover' ? '封面主大字（建议 6~13 字）' : '卡片主标题（建议 7~15 字）';
       headInp.title = '卡片主标题';
 
       const subInp = el('input', undefined, 'as-input');
-      subInp.maxLength = 46;
+      subInp.maxLength = 48;
       subInp.readOnly = !isOwner;
       subInp.value = card.subtext || '';
       subInp.placeholder = card.role === 'cover'
-        ? (card.card_layout === 'split_vs' ? '左右对比标签（用“｜”隔开，如：干等垫付｜自家险先报）' : '红条重点副标（6~14字）')
-        : '重点提示横条（8~18字）';
+        ? (card.card_layout === 'split_vs' ? '左右对比标签（用“｜”隔开，如：生拉硬拽起身｜先问痛查能动）' : '红条重点副标（6~15字）')
+        : '重点提示横条（10~22字完整句子）';
       subInp.title = '重点提示横条或对比标签';
 
       bodyEl.append(headInp, subInp);
@@ -1561,19 +1565,19 @@ const agentStudio = (() => {
           const bHead = el('div', undefined, 'as-block-editor-head');
           bHead.append(el('span', `要点 ${bIdx + 1}`, 'as-block-num'));
           const bTitleInp = el('input', undefined, 'as-input');
-          bTitleInp.maxLength = card.card_layout === 'recipe_dual' ? 18 : 12;
+          bTitleInp.maxLength = card.card_layout === 'recipe_dual' ? 20 : 16;
           bTitleInp.readOnly = !isOwner;
           bTitleInp.value = blk.title || '';
-          bTitleInp.placeholder = '分块小标题（4~9字）';
+          bTitleInp.placeholder = '分块小标题（4~10字）';
           bTitleInp.style.padding = '5px 8px';
           bTitleInp.style.fontSize = '12px';
           bHead.append(bTitleInp);
 
           const bDescInp = el('input', undefined, 'as-input');
-          bDescInp.maxLength = card.card_layout === 'recipe_dual' ? 42 : 28;
+          bDescInp.maxLength = card.card_layout === 'recipe_dual' ? 48 : 36;
           bDescInp.readOnly = !isOwner;
           bDescInp.value = blk.desc || '';
-          bDescInp.placeholder = '大白话干货说明（14~26字）';
+          bDescInp.placeholder = '大白话干货说明（15~26字完整句子）';
           bDescInp.style.padding = '5px 8px';
           bDescInp.style.fontSize = '12px';
 
@@ -1603,7 +1607,7 @@ const agentStudio = (() => {
       }
 
       const bottomInp = el('input', undefined, 'as-input');
-      bottomInp.maxLength = card.role === 'cover' ? 14 : 24;
+      bottomInp.maxLength = card.role === 'cover' ? 18 : 30;
       bottomInp.readOnly = !isOwner;
       bottomInp.value = card.bottom_bar || '';
       bottomInp.placeholder = card.role === 'cover' ? '右下角翻页角标（如：看3步报销顺序 →）' : '底部温馨提示条（8~20字）';
