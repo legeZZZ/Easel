@@ -15,7 +15,7 @@ import zipfile
 
 from fastapi.testclient import TestClient
 
-from easel.trends import agent_studio, agent_studio_research
+from easel.trends import agent_studio, agent_studio_research, agent_studio_visual
 from easel.trends.archive import HotspotArchive
 from easel.trends.cloud import CloudSettings, create_app
 from easel.trends.desk import DeskError, EditorialDesk
@@ -295,13 +295,14 @@ class AgentStudioTests(unittest.TestCase):
 
             self.assertEqual(created["selected_title"], user_tweaked_title)
             self.assertEqual(created["title_options"][0], user_tweaked_title)
-            self.assertEqual(created["cards"][0]["headline"], "泡水化冻又腥又柴！")
-            self.assertEqual(created["cards"][0]["subtext"], "厨房2招快解冻 · 肉嫩不流血水")
-            self.assertIn("左右对比", created["cards"][0]["scene_desc"])
+            # V7 single-source invariant: Step-1 stale cover guesses MUST NOT overwrite Stage-2 co-designed P1 cover!
+            self.assertEqual(created["cards"][0]["headline"], "模型擅自改封面字")
+            self.assertEqual(created["cards"][0]["subtext"], "擅自改副句")
             self.assertEqual(created["publishing_account_id"], acc["id"])
             self.assertEqual(created["account_name"], "阿衡不折腾")
-            self.assertIn("纵向排列", created["cards"][3]["image_prompt"])
-            self.assertIn("严禁出现任何印刷小字", created["cards"][3]["image_prompt"])
+            self.assertIn("核对", created["cards"][3]["image_prompt"])
+            self.assertIn("严禁出现任何微缩印刷小字", created["cards"][3]["image_prompt"])
+            self.assertNotIn("#", created["cards"][3]["image_prompt"])
             self.assertEqual(created["compliance_notices"], [])
 
             # Verify refine_post preserves render_text=False and guards non-list title_options/hashtags ([M-2])
@@ -825,13 +826,15 @@ class AgentStudioTests(unittest.TestCase):
             ).raise_for_status().json()
             pid = post["id"]
 
-            # 1. Insurance account routes P1 to split_vs/alert_closeup (never food_macro) and inner pages to 3-block info_blocks
-            self.assertIn(post["cards"][0]["card_layout"], ("split_vs", "alert_closeup"))
-            self.assertEqual(post["cards"][1]["card_layout"], "info_blocks")
+            # 1. Insurance account routes P1 to non-food editorial cover and P2/P3/P4 to differentiated high-save layouts with zero #Hex leakage
+            self.assertIn(post["cards"][0]["card_layout"], ("split_vs", "alert_closeup", "editorial_diagram"))
+            self.assertIn(post["cards"][1]["card_layout"], ("info_blocks", "editorial_diagram"))
+            self.assertEqual(post["cards"][2]["card_layout"], "matrix_compare")
+            self.assertEqual(post["cards"][3]["card_layout"], "checklist_card")
             self.assertEqual(len(post["cards"][1]["blocks"]), 3)
-            self.assertIn("#F6F3EB", post["cards"][1]["image_prompt"])
-            self.assertIn("白底圆角卡", post["cards"][1]["image_prompt"])
-            self.assertIn("小图标内部严禁出现任何文字", post["cards"][1]["image_prompt"])
+            self.assertNotIn("#F6F3EB", post["cards"][1]["image_prompt"])
+            self.assertIn("要点卡", post["cards"][1]["image_prompt"])
+            self.assertIn("严禁任何文字字母", post["cards"][1]["image_prompt"])
 
             # 2. Compliance scan catches risky medical/promise words hidden inside blocks[*].desc or bottom_bar ([B-2])
             edited_cards = []
@@ -1301,11 +1304,401 @@ class AgentStudioTests(unittest.TestCase):
             self.assertTrue(good_post["research_brief"]["angle_facts"])
             self.assertIn("髋部股骨颈", good_post["research_brief"]["angle_facts"][0])
 
+    def test_v7_four_stage_visual_director_multi_concept_fusion_and_3phase_redraw(self):
+        """End-to-end architectural regression test for the test1 ('专注中高端医疗险' + '甲状腺结节') mismatch root causes."""
+        long_thyroid_topic = (
+            "美国新版甲状腺癌指南遭154位中国专家质疑，体检查出 1 厘米以下的可疑甲状腺结节，到底要不要做穿刺？"
+        )
+        # 1. Stage 1: Zero comma-truncation (2-clause & 3-clause) + Multi-concept word-boundary fusion
+        extracted = agent_studio_research.extract_topic_core_entities(long_thyroid_topic)
+        self.assertIn("甲状腺结节", extracted)
+        self.assertIn("甲状腺结节", agent_studio._extract_topic_subject(long_thyroid_topic))
+        three_clause = "某地老人清晨雪后出门买菜，被好心路人一把生拉硬拽扶起，最终查出髋部股骨颈错位骨折"
+        self.assertIn("股骨颈错位骨折", agent_studio_research.extract_topic_core_entities(three_clause))
+
+        fused_card = agent_studio_research.match_domain_card("专注中高端医疗险", long_thyroid_topic)
+        self.assertEqual(fused_card["id"], "high_end_medical")
+        self.assertLessEqual(len(fused_card["search_hint"]), 38)
+        self.assertIn("核保规则", fused_card["search_hint"])
+        self.assertTrue(any("TI-RADS" in g for g in fused_card["guardrails"]), fused_card["guardrails"])
+        self.assertGreaterEqual(len(fused_card["guardrails"]), 4)
+
+        # 2. Stage 4 VisualPromptAuditor: strips #Hex, px, dual-color '浅蓝或暖黄', hallway queues, hospital signboards,
+        # normalizes ASCII quotes, exempts negative cliché clauses ('严禁画扁平卡通小人'), catches truncated tail copy,
+        # rejects unquoted bare copy, and locks ANTI_GIBBERISH_SUFFIX <= 1900 chars.
+        sample_cover = {
+            "page_no": 1,
+            "role": "cover",
+            "card_layout": "split_vs",
+            "headline": "结节投保中高端医疗怎么选？",
+            "subtext": "1至3级智核直通｜4级人工核保评估",
+            "visual_concept": "浅橡木桌面左右对决：左侧为带分级色条的超声检查单折页，右侧为盖有标体与除外双色印签的中高端医疗核保结论卡",
+            "bottom_bar": "看3档核保对照 →",
+            "render_text": True,
+        }
+        # Valid 2-line split prompt with ASCII quotes + negative cliché reminder + #Hex/px/dual-color/signboard -> preserved & cleaned!
+        dirty_director_prompt = (
+            "小红书3比4竖版封面，背景#F6F3EB配48px大字（浅蓝或暖黄高亮），远景三甲医院大楼虚化（严禁画扁平卡通小人与门诊走廊排队）。"
+            '上方双行标题第一行"结节投保中高端"，第二行"医疗怎么选？"。'
+            "桌面左右摆放超声分级色块单据与核保结论卡，左签“1至3级智核直通”，右签“4级人工核保评估”，"
+            "右下角深色胶囊“看3档核保对照 →”。" + ("补充光影质感细节，" * 80)
+        )
+        audited = agent_studio_visual.audit_and_finalize_card_prompt(
+            dirty_director_prompt,
+            card=sample_cover,
+            page_no=1,
+            total_cards=4,
+            post_title="有甲状腺结节买中高端医疗险？核保细节必看",
+        )
+        self.assertLessEqual(len(audited), 1900)
+        self.assertTrue(audited.endswith(agent_studio_visual.ANTI_GIBBERISH_SUFFIX))
+        self.assertNotIn("#F6F3EB", audited)
+        self.assertNotIn("48px", audited)
+        self.assertNotIn("浅蓝或暖黄", audited)
+        self.assertNotIn("三甲医院大楼", audited)
+        self.assertNotIn('"', audited)
+        self.assertIn("“结节投保中高端”", audited)
+        self.assertIn("“医疗怎么选？”", audited)
+        self.assertNotIn("“结节投保中高端医疗怎么选？”", audited)  # Zero double-title ghosting!
+
+        # Overlong prompt (>1800 chars BEFORE bottom_bar) where truncation cuts bottom_bar MUST rebuild cleanly ([High-1])!
+        tail_cut_prompt = (
+            "小红书3比4竖版封面，上方排“结节投保中高端医疗怎么选？”，左签“1至3级智核直通”，右签“4级人工核保评估”。"
+            + ("细腻自然光影与纸张肌理描述，" * 145)
+            + "右下角深色胶囊“看3档核保对照 →”。"
+        )
+        rebuilt_from_tail_cut = agent_studio_visual.audit_and_finalize_card_prompt(
+            tail_cut_prompt,
+            card=sample_cover,
+            page_no=1,
+            total_cards=4,
+        )
+        self.assertIn("“看3档核保对照 →”", rebuilt_from_tail_cut)
+
+        # Bare unquoted copy (0 quotes) MUST NOT slip through ([High-2]) -> triggers editorial rebuild with proper `“...”`!
+        unquoted_bare_prompt = (
+            "小红书3比4竖版封面，上方排结节投保中高端医疗怎么选，左签1至3级智核直通，右签4级人工核保评估，"
+            "桌面摆放单据对照，右下角写看3档核保对照。"
+        )
+        rebuilt_from_unquoted = agent_studio_visual.audit_and_finalize_card_prompt(
+            unquoted_bare_prompt,
+            card=sample_cover,
+            page_no=1,
+            total_cards=4,
+        )
+        self.assertIn("“1至3级智核直通”", rebuilt_from_unquoted)
+
+        # Positive cliché stock prompt ('门诊走廊排队') triggers automatic deterministic editorial rebuild!
+        cliche_prompt = (
+            "上方排“结节投保中高端医疗怎么选？”，左签“1至3级智核直通”，右签“4级人工核保评估”，"
+            "下方左侧画门诊走廊排队人群，右侧画白大褂医生微笑看诊，右下角“看3档核保对照 →”。"
+        )
+        rebuilt_from_cliche = agent_studio_visual.audit_and_finalize_card_prompt(
+            cliche_prompt,
+            card=sample_cover,
+            page_no=1,
+            total_cards=4,
+        )
+        self.assertNotIn("门诊走廊排队", rebuilt_from_cliche)
+        self.assertNotIn("白大褂医生微笑", rebuilt_from_cliche)
+        self.assertIn("超声检查单折页", rebuilt_from_cliche)
+
+        # render_text=False produces pure text-free background prompt
+        no_text_card = dict(sample_cover, render_text=False)
+        no_text_prompt = agent_studio_visual.audit_and_finalize_card_prompt("", card=no_text_card, page_no=1, total_cards=4)
+        self.assertIn("严禁出现任何排版文字", no_text_prompt)
+
+        # [Blocker-1] Real `llm_client.call_llm_json` signature integration test (mocking ONLY `call_llm_text`, NOT `call_llm_json`!)
+        raw_text_calls: list[dict] = []
+
+        def fake_low_level_llm_text(sys_prompt: str, user_payload, **kw):
+            raw_text_calls.append(kw)
+            return (
+                agent_studio.json.dumps(
+                    {
+                        "suite_style_spec": {
+                            "archetype": "desk_document_editorial",
+                            "palette_desc": "温润暖杏米白纸底与浅橡木桌面微距",
+                            "typography_desc": "深墨黑粗黑体配单色暖琥珀黄高亮",
+                        },
+                        "card_prompts": [
+                            {
+                                "page_no": 1,
+                                "card_layout": "split_vs",
+                                "visual_concept": "超声分级单据与核保结论签对照",
+                                "image_prompt": (
+                                    "小红书3比4竖版封面，上方排“结节投保中高端医疗怎么选？”，"
+                                    "左签“1至3级智核直通”，右签“4级人工核保评估”，右下角“看3档核保对照 →”，"
+                                    "桌面左右呈现超声分级色块单据与核保结论签微距对照。"
+                                ),
+                            }
+                        ],
+                    },
+                    ensure_ascii=False,
+                ),
+                "glm-4.7",
+            )
+
+        with patch("easel.trends.llm_client.call_llm_text", side_effect=fake_low_level_llm_text):
+            real_style, real_cards = agent_studio_visual.direct_suite_visual_prompts(
+                [dict(sample_cover)],
+                positioning="专注中高端医疗险",
+                post_title="有甲状腺结节买中高端医疗险？核保细节必看",
+                is_insurance=True,
+                llm_enabled=True,
+                llm_caller=agent_studio.call_llm_json,
+            )
+        self.assertEqual(len(raw_text_calls), 1)
+        self.assertFalse(raw_text_calls[0]["allow_model_fallback"])
+        self.assertFalse(raw_text_calls[0]["thinking"])
+        self.assertTrue(real_cards[0]["prompt_llm_sig"])
+        self.assertEqual(real_style["archetype"], "desk_document_editorial")
+
+        # 3. Full API pipeline: Stage 1 -> Stage 2 -> Stage 3 VisualDirector -> Zero-LLM PUT -> 3-Phase Lock-Free Redraw
+        with self._activate_member("v7_test1_owner", "陈瞒", "agent", org="上海") as client:
+            acc = client.post(
+                "/api/v1/desk/publishing-accounts",
+                json={
+                    "platform": "xiaohongshu",
+                    "name": "test1",
+                    "platform_account": "test1_highend_med",
+                    "positioning": "专注中高端医疗险",
+                },
+            ).raise_for_status().json()
+
+            stage2_post_reply = {
+                "title_options": ["体检查出甲状腺结节，买中高端医疗险看这3档"],
+                "cards": [
+                    {
+                        "page_no": 1,
+                        "role": "cover",
+                        "card_layout": "split_vs",
+                        "headline": "结节投保怎么过核保？",
+                        "subtext": "1至3级智核过｜4级人工看穿刺",
+                        "visual_concept": "暖光橡木桌面左右近景对照：左侧为带绿黄红分级色条的超声报告折页，右侧为中高端医疗险标体与除外核保结论签",
+                        "bottom_bar": "看3档核保对照 →",
+                    },
+                    {
+                        "page_no": 2,
+                        "role": "content",
+                        "card_layout": "editorial_diagram",
+                        "headline": "核保不看穿刺争议看分级",
+                        "subtext": "商保风控只认近半年超声TI-RADS等级与边界特征",
+                        "visual_concept": "超声1至4级几何风险刻度条与放大镜聚焦毫米刻度尺特写",
+                        "blocks": [
+                            {"icon_hint": "超声分级几何色阶标尺符号", "title": "先看TI-RADS分级", "desc": "报告写明1至3级且边界清晰，多数产品可走线上智能核保"},
+                            {"icon_hint": "毫米几何卡尺刻度符号", "title": "再看大小与钙化", "desc": "关注是否小于1厘米、有无点状强回声钙化与血流异常信号"},
+                            {"icon_hint": "双通道分流箭头几何符号", "title": "勿盲目穿刺留记录", "desc": "未达穿刺指征先核对核保尺度，避免近期新发手术住院延期"},
+                        ],
+                        "bottom_bar": "下页看：1至4级对号入座核保结果表 →",
+                    },
+                    {
+                        "page_no": 3,
+                        "role": "content",
+                        "card_layout": "matrix_compare",
+                        "headline": "结节投保中高端3档对照",
+                        "subtext": "翻开手头最近一次超声报告直接对号入座",
+                        "visual_concept": "松石绿、琥珀黄、珊瑚红三行左窄右宽清晰对照矩阵表格",
+                        "blocks": [
+                            {"icon_hint": "松石绿圆环安心符号", "title": "1-2级囊性良性", "desc": "多数中高端医疗险智能核保可标体承保，特需直付不受限"},
+                            {"icon_hint": "琥珀黄刻度留意符号", "title": "3级且无高危描述", "desc": "常见甲状腺疾病除外承保，部分核保宽松产品人工可争标体"},
+                            {"icon_hint": "珊瑚红盾牌审慎符号", "title": "4级及以上或伴钙化", "desc": "智核通常拒保或延期，需提交半年复查或穿刺良性走人工核保"},
+                        ],
+                        "bottom_bar": "既往症免责条款：投保前已查出结节注意除外边界",
+                    },
+                    {
+                        "page_no": 4,
+                        "role": "summary",
+                        "card_layout": "checklist_card",
+                        "headline": "顺手存：投保前必备3样",
+                        "subtext": "递交中高端医疗险人工核保前一次备齐不返工",
+                        "visual_concept": "带翠绿勾选方框的一页纸清爽编辑备忘手账清单",
+                        "blocks": [
+                            {"icon_hint": "勾选报告折页线性符号", "title": "近6个月超声原件", "desc": "拍全超声图文描述与TI-RADS明确分级，勿只拍体检汇总页"},
+                            {"icon_hint": "勾选甲功化验单线性符号", "title": "同步附上甲功五项", "desc": "TSH与抗体指标全部正常能显著提升人工核保通过概率"},
+                            {"icon_hint": "勾选多司预核保线性符号", "title": "优先走无痕智能核保", "desc": "线上智核不留拒保底档，多对比含特需直付责任的长期版本"},
+                        ],
+                        "bottom_bar": "日常科普仅供参考，具体核保结论以保司条款与正式审核为准",
+                    },
+                ],
+                "caption_body": "最近关于1厘米以下甲状腺结节要不要穿刺的专家讨论很热，不少打算配中高端医疗险的朋友翻出体检单都在问：不去穿刺会不会买不了医疗险？\n\n图里把1到4级对应的核保路径整理成了一页对照表，再补两个挑中高端医疗险很实用的经验：\n• 中高端医疗险最大的优势不仅是公立特需部/国际部直付不用排队，部分高端版本在人工核保尺度或既往症责任上也比普通版更灵活；\n• 如果体检汇总只写了“甲状腺结节”没写TI-RADS几级，先去开具明确分级的专项超声复查单再投保，往往比直接裸投划算得多。\n\n主页常聊中高端医疗险条款对比与体检异常核保实操，先把对照表存好备查。",
+                "hashtags": ["中高端医疗险", "甲状腺结节核保", "带病投保避坑", "特需医疗直付"],
+                "first_comment": "翻开你或家人最近的体检单，甲状腺超声写的是TI-RADS几级？有没有遇到过智能核保卡壳？",
+            }
+            stage3_director_reply = {
+                "suite_style_spec": {
+                    "archetype": "desk_document_editorial",
+                    "palette_desc": "温润暖杏米白编辑质感纸底与浅橡木桌面微距，柔和45度窗边自然光",
+                    "typography_desc": "深墨黑端正粗黑体主标题，配单色暖琥珀金荧光笔刷重点强调",
+                },
+                "card_prompts": [
+                    {
+                        "page_no": 1,
+                        "card_layout": "split_vs",
+                        "visual_concept": "浅橡木桌面左右对决：左侧超声分级色条报告单，右侧中高端医疗核保结论卡",
+                        "image_prompt": (
+                            "小红书3比4竖版高点击实物对照封面，温润暖杏米白编辑纸底。上方百分之二十四紧凑排双行深墨粗黑体："
+                            "第一行“结节投保”，第二行“怎么过核保？”（仅在核保二字下垫一抹暖琥珀金荧光笔刷）。"
+                            "下方百分之七十六细白线分隔左右桌面45度微距实拍：左侧为带绿黄红几何色阶条的超声检查报告单折页与银色放大镜，"
+                            "右侧为质感厚实的深青色中高端医疗保障卡夹与盖有通过印签的核保结论卡（纸面仅几何色块示意）。"
+                            "左右上方悬浮白底圆角胶囊签，左侧“1至3级智核过”，右侧“4级人工看穿刺”，右下角深炭黑胶囊“看3档核保对照 →”。"
+                        ),
+                    }
+                ],
+            }
+
+            llm_calls: list[str] = []
+
+            def fake_multi_stage_llm(sys_prompt: str, payload: dict, **kwargs):
+                purpose = kwargs.get("purpose", "")
+                llm_calls.append(purpose)
+                if purpose == "agent_studio_post":
+                    return (stage2_post_reply, "glm-4.7")
+                if purpose == "agent_studio_visual_director":
+                    return (stage3_director_reply, "glm-4.7")
+                if purpose == "agent_studio_visual_single":
+                    t_card = payload["target_card"]
+                    return (
+                        {
+                            "page_no": payload["page_no"],
+                            "card_layout": t_card["card_layout"],
+                            "visual_concept": payload.get("user_custom_scene") or "定制重绘单据对照画面",
+                            "image_prompt": (
+                                f"小红书3比4竖版定制重绘封面，上方排“{t_card['headline']}”，"
+                                f"对比签“{t_card['subtext']}”，右下角“{t_card['bottom_bar']}”，"
+                                f"画面呈现：{payload.get('user_custom_scene') or '定制单据微距对照'}。"
+                            ),
+                        },
+                        "glm-4.7",
+                    )
+                raise AssertionError(f"Unexpected LLM purpose: {purpose}")
+
+            # Pass a stale Step-1 selected_angle containing the old buggy '普通部排队等｜特需部快直付' cover fields
+            stale_step1_angle = {
+                "id": "angle_1",
+                "hook_type": "核保分级标尺",
+                "draft_title": "有甲状腺结节买中高端医疗险？核保细节必看",
+                "core_thesis": "紧扣1厘米以下甲状腺结节超声TI-RADS 1-3级与4级分界，拆清中高端医疗险智核与人核路径",
+                "cover_headline": "旧阶段盲猜废标题",
+                "cover_subtext": "普通部排队等｜特需部快直付",
+                "cover_scene": "门诊走廊排队 vs 特需诊室白大褂医生微笑看诊",
+                "inner_value": "P2拆TI-RADS分级机理，P3给1-4级三档核保矩阵，P4给投保前3样材料清单",
+            }
+            with (
+                patch.dict(os.environ, {"ZHIPU_API_KEY": "fake-key"}),
+                patch("easel.trends.agent_studio_research.web_search_enabled", return_value=False),
+                patch("easel.trends.agent_studio.call_llm_json", side_effect=fake_multi_stage_llm),
+            ):
+                created = client.post(
+                    "/api/v1/desk/agent-studio/posts",
+                    json={
+                        "publishing_account_id": acc["id"],
+                        "source_kind": "hotspot",
+                        "source_input": long_thyroid_topic,
+                        "selected_angle": stale_step1_angle,
+                        "selected_title": stale_step1_angle["draft_title"],
+                    },
+                ).raise_for_status().json()
+
+            self.assertEqual(llm_calls, ["agent_studio_post", "agent_studio_visual_director"])
+            self.assertEqual(created["suite_style_spec"]["archetype"], "desk_document_editorial")
+            # P1 MUST come from Stage-2 + Stage-3 single-source truth, NEVER overwritten by stale '普通部排队等'!
+            self.assertEqual(created["cards"][0]["headline"], "结节投保怎么过核保？")
+            self.assertEqual(created["cards"][0]["subtext"], "1至3级智核过｜4级人工看穿刺")
+            self.assertNotIn("普通部排队等", created["cards"][0]["image_prompt"])
+            self.assertIn("超声检查报告单折页", created["cards"][0]["image_prompt"])
+            self.assertEqual(created["cards"][2]["card_layout"], "matrix_compare")
+            self.assertEqual(created["cards"][3]["card_layout"], "checklist_card")
+            self.assertGreaterEqual(len(created["research_brief"]["domain_guardrails"]), 4)
+            self.assertTrue(any("TI-RADS" in g for g in created["research_brief"]["domain_guardrails"]))
+
+            # PUT /posts/{id} MUST make ZERO LLM calls, keep unchanged P1 VisualDirector prompt, and refresh edited P2 prompt!
+            llm_calls.clear()
+            pid = created["id"]
+            p1_director_prompt = created["cards"][0]["image_prompt"]
+            put_cards = [
+                {
+                    "page_no": c["page_no"],
+                    "role": c["role"],
+                    "card_layout": c["card_layout"],
+                    "headline": "核保核心只盯超声分级" if c["page_no"] == 2 else c["headline"],
+                    "subtext": c["subtext"],
+                    "scene_desc": c["scene_desc"],
+                    "blocks": c["blocks"] if c["role"] != "cover" else None,
+                    "bottom_bar": c["bottom_bar"],
+                }
+                for c in created["cards"]
+            ]
+            with (
+                patch.dict(os.environ, {"ZHIPU_API_KEY": "fake-key"}),
+                patch("easel.trends.agent_studio.call_llm_json", side_effect=fake_multi_stage_llm),
+            ):
+                saved = client.put(
+                    f"/api/v1/desk/agent-studio/posts/{pid}",
+                    json={
+                        "selected_title": created["selected_title"],
+                        "title_options": created["title_options"],
+                        "cards": put_cards,
+                        "caption_body": created["caption_body"],
+                        "hashtags": created["hashtags"],
+                        "first_comment": created["first_comment"],
+                    },
+                ).raise_for_status().json()
+            self.assertEqual(llm_calls, [])  # Strictly zero LLM calls inside PUT!
+            self.assertEqual(saved["cards"][0]["image_prompt"], p1_director_prompt)
+            self.assertIn("“核保核心只盯超声分级”", saved["cards"][1]["image_prompt"])
+
+            # 3-Phase submit_card_image: unchanged P1 skips LLM; edited P1 triggers single-card VisualDirector outside DB lock
+            submitted_prompts: list[str] = []
+
+            def fake_dreamina_submit(prompt: str, size: str = "1080x1440") -> str:
+                submitted_prompts.append(prompt)
+                return f"task-v7-{len(submitted_prompts)}"
+
+            with (
+                patch.dict(os.environ, {"ZHIPU_API_KEY": "fake-key"}),
+                patch("easel.trends.agent_studio.call_llm_json", side_effect=fake_multi_stage_llm),
+                patch("easel.trends.agent_studio.submit_dreamina_image_upstream", side_effect=fake_dreamina_submit),
+            ):
+                # Unchanged P1 -> 0 LLM calls, uses Stage-3 VisualDirector prompt directly
+                client.post(f"/api/v1/desk/agent-studio/posts/{pid}/cards/1/image", json={"force_regenerate": True}).raise_for_status()
+                self.assertEqual(llm_calls, [])
+                self.assertEqual(submitted_prompts[-1], p1_director_prompt)
+
+                # Edited P1 scene + headline -> triggers single-card VisualDirector in Phase 2 without clobbering P2..P4!
+                redraw_res = client.post(
+                    f"/api/v1/desk/agent-studio/posts/{pid}/cards/1/image",
+                    json={
+                        "headline": "甲状腺结节投保必看",
+                        "scene_desc": "木桌左侧放超声报告色阶条，右侧放特需直付核保通过卡",
+                        "force_regenerate": True,
+                    },
+                ).raise_for_status().json()
+                self.assertEqual(llm_calls, ["agent_studio_visual_single"])
+                self.assertIn("“甲状腺结节投保必看”", submitted_prompts[-1])
+                self.assertIn("特需直付核保通过卡", redraw_res["card"]["visual_concept"])
+
+                # Explicit empty scene_desc="" clears old carrier so VisualDirector generates fresh carrier ([Medium-1])
+                cleared_res = client.post(
+                    f"/api/v1/desk/agent-studio/posts/{pid}/cards/1/image",
+                    json={
+                        "headline": "结节核保新标尺",
+                        "scene_desc": "",
+                        "force_regenerate": True,
+                    },
+                ).raise_for_status().json()
+                self.assertEqual(cleared_res["card"]["visual_concept"], "定制重绘单据对照画面")
+
+            # Verify sibling P2 edited headline was NOT overwritten by P1's Phase-3 commit
+            after_p1_redraw = client.get(f"/api/v1/desk/agent-studio/posts/{pid}").raise_for_status().json()
+            self.assertEqual(after_p1_redraw["cards"][1]["headline"], "核保核心只盯超声分级")
+
     def test_codebase_hygiene_zero_banned_labels_zero_inner_html_and_fk_clean(self):
         root = Path(__file__).resolve().parents[1]
         targets = [
             root / "easel/trends/agent_studio.py",
             root / "easel/trends/agent_studio_research.py",
+            root / "easel/trends/agent_studio_visual.py",
             root / "easel/trends/publishing_accounts.py",
             root / "easel/trends/cloud_static/agent-studio.js",
             root / "easel/trends/cloud_static/agent-studio.css",

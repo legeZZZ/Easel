@@ -433,9 +433,27 @@ def call_llm_json(
     timeout: int = 35,
     purpose: str = "general",
     thinking: bool = False,
+    allow_model_fallback: bool = True,
     required_keys: tuple[str, ...] = (),
     validator: Callable[[dict], None] | None = None,
 ) -> tuple[dict, str]:
+    # Fast single-shot bounded mode (e.g. Stage-3 VisualDirector <=14s with deterministic local fallback)
+    if not allow_model_fallback and not thinking:
+        text, used_model = call_llm_text(
+            system_prompt,
+            user_payload,
+            max_tokens=max_tokens,
+            timeout=timeout,
+            json_mode=True,
+            thinking=False,
+            allow_model_fallback=False,
+            purpose=purpose,
+        )
+        parsed = extract_first_json_object(text, required_keys=required_keys)
+        if validator is not None:
+            validator(parsed)
+        return parsed, used_model
+
     has_retry_policy = bool(thinking or required_keys or validator is not None)
     if not has_retry_policy:
         text, used_model = call_llm_text(
@@ -445,7 +463,7 @@ def call_llm_json(
             timeout=timeout,
             json_mode=True,
             thinking=False,
-            allow_model_fallback=True,
+            allow_model_fallback=allow_model_fallback,
             purpose=purpose,
         )
         return extract_first_json_object(text), used_model
@@ -456,7 +474,7 @@ def call_llm_json(
     last_err: LLMError | None = None
     stages = (
         (thinking, max_tokens, timeout, False),
-        (False, min(max_tokens, 3800), min(timeout, 30), True),
+        (False, min(max_tokens, 3800), min(timeout, 30), allow_model_fallback),
     )
     for idx, (use_thinking, tok_budget, stage_timeout, allow_fb) in enumerate(stages):
         try:

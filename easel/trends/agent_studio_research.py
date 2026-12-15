@@ -81,13 +81,17 @@ CONCEPT_FACT_CARDS: list[dict] = [
         "id": "substandard_senior_medical",
         "label": "带病体核保与父母医疗保障",
         "is_insurance": True,
-        "keywords": ("结节", "三高", "高血压", "糖尿病", "慢病", "带病", "非标体", "核保", "健康告知", "父母", "老人", "老年", "防癌", "惠民保", "爸妈", "高龄"),
-        "strong_keywords": ("防癌险", "防癌医疗", "惠民保", "核保", "健康告知", "父母医疗", "父母保", "老人险", "带病投保"),
-        "search_terms": "结节三高 带病体 防癌医疗险 惠民保 健康告知 核保规则",
+        "keywords": (
+            "结节", "囊肿", "息肉", "甲状腺", "乳腺", "肺结节", "穿刺", "乙肝",
+            "三高", "高血压", "糖尿病", "慢病", "带病", "非标体", "核保", "健康告知",
+            "除外", "拒保", "标体", "父母", "老人", "老年", "防癌", "惠民保", "爸妈", "高龄",
+        ),
+        "strong_keywords": ("防癌险", "防癌医疗", "惠民保", "核保", "健康告知", "父母医疗", "父母保", "老人险", "带病投保", "甲状腺结节", "肺结节", "乳腺结节"),
+        "search_terms": "结节三高 健康告知 核保规则 除外标体",
         "guardrails": [
-            "中老年与非标体医疗险3层递进选法：①身体达标或轻度异常可过智能核保的，优先保证续保长期百万医疗险；②因三高、慢病或年龄限制买不了普通百万医疗的，可对比长期防癌医疗险或慢病版医疗险；③高龄或严重既往症兜底可配当地惠民保。",
-            "健康告知客观原则：遵循内地保险法“有限告知（有问必答、不问不答）”，重点核对近1-2年体检异常、2年内住院/手术史与长期服药史；优先使用线上智能核保测试结论。",
-            "中老年意外险核对重点：关注意外医疗是否0免赔、是否不限社保目录（如骨科自费耗材能否覆盖）及投保年龄上限，具体以条款为准。",
+            "体检结节与异常分级核保客观标尺：商业医疗险核保重点看超声 TI-RADS/BI-RADS 分级、大小边界及是否手术；通常1-2级标体或除外机会较大，3级未手术在普通百万医疗多为除外承保、在中高端医疗险（保额更高且覆盖特需/国际部）核保往往更严可能除外或延期，4级及以上未手术多延期或拒保（勿盲目硬投留拒保记录），已手术且病理良性满复查期有机会冲标体（具体以产品核保结论为准）。",
+            "中老年与非标体医疗险3层递进选法：①身体达标或轻度异常可过核保的，优先保证续保长期医疗险；②因三高、慢病或年龄买不了普通医疗险的，对比长期防癌医疗险或慢病版医疗险；③高龄或既往症兜底配当地惠民保。",
+            "健康告知客观原则：遵循内地保险法“有限告知（有问必答、不问不答）”，重点核对近1-2年体检异常、2年内住院/手术史与长期服药史；优先走无痕智能核保或预核保。",
         ],
     },
     {
@@ -258,60 +262,173 @@ def build_offline_positioning_ideas(positioning: str, matched_id: str = "") -> l
     ]
 
 
+def _compact_cjk_spacing(text: str) -> str:
+    compact = re.sub(r"(?<=[\u4e00-\u9fff\d])\s+(?=[\u4e00-\u9fff\d])", "", text)
+    return re.sub(r"\s+", " ", compact).strip()
+
+
+def extract_topic_core_entities(text: str, max_len: int = 34) -> str:
+    """Extract multi-clause core entities from long hotlist titles WITHOUT chopping off post-comma medical/insurance nouns ([H-5])."""
+    cleaned = _compact_cjk_spacing(clean_env_labels((text or "").strip()))
+    if not cleaned:
+        return ""
+    first_line = re.split(r"[\r\n]+", cleaned)[0].strip()
+    if len(first_line) <= max_len:
+        return first_line
+
+    clauses = [c.strip() for c in re.split(r"[，,。！？!?：:；;]+", first_line) if len(c.strip()) >= 3]
+    if not clauses:
+        return first_line[:max_len]
+
+    rhetorical_tail_re = re.compile(r"^(?:到底|究竟|为何|为什么|怎么看|如何看待|哪些环节|是不是|要不要|能不能|应该怎么)")
+    substantive: list[str] = []
+    tail_action = ""
+    for idx, cl in enumerate(clauses):
+        if idx > 0 and rhetorical_tail_re.search(cl):
+            stripped_tail = rhetorical_tail_re.sub("", cl).lstrip("做去买配选看办")
+            if len(stripped_tail) >= 2 and not tail_action:
+                tail_action = stripped_tail[:6]
+            if len(substantive) >= 2:
+                continue
+        substantive.append(cl)
+        if len(substantive) >= 3:
+            break
+
+    if len(substantive) == 1:
+        return substantive[0][:max_len]
+
+    # Strip verbose commentary tails on clause 1 (e.g. '遭154位中国专家质疑' / '引发网友热议') to save budget for core entities
+    c1_raw = re.sub(r"(?:遭\d+[^，,]{0,10}(?:质疑|反对)|引发[^，,]{0,8}(?:热议|争议|关注))$", "", substantive[0]).strip() or substantive[0]
+
+    if len(substantive) >= 3:
+        c3_raw = substantive[2]
+        c3_budget = min(len(c3_raw), max(8, max_len // 3))
+        c3 = c3_raw if len(c3_raw) <= c3_budget else c3_raw[-c3_budget:].lstrip("的了着与和及")
+        rem_for_12 = max(12, max_len - len(c3) - 1)
+        c2_raw = substantive[1]
+        c2_budget = min(len(c2_raw), max(7, rem_for_12 // 2))
+        c2 = c2_raw if len(c2_raw) <= c2_budget else c2_raw[-c2_budget:].lstrip("的了着与和及")
+        c1_budget = max(5, rem_for_12 - len(c2) - 1)
+        c1 = c1_raw[:c1_budget].strip()
+        joined = f"{c1} {c2} {c3}".strip()
+        return joined[:max_len]
+
+    c2_raw = substantive[1]
+    # Reserve at least half budget for clause 2 and anchor from its tail so Chinese head-final nouns ('...甲状腺结节') never get clipped!
+    c2_budget = min(len(c2_raw), max(12, (max_len * 3) // 5))
+    c2 = c2_raw if len(c2_raw) <= c2_budget else c2_raw[-c2_budget:].lstrip("的了着与和及")
+    c1_budget = max(6, max_len - len(c2) - 1)
+    c1 = c1_raw[:c1_budget].strip()
+    joined = f"{c1} {c2}".strip()
+    if tail_action and (len(joined) + 1 + len(tail_action)) <= max_len and tail_action not in joined:
+        joined = f"{joined} {tail_action}"
+    return joined[:max_len]
+
+
 def match_domain_card(positioning: str, topic_hint: str = "") -> dict:
-    """Resolve ONLY genuinely matching factual guardrails without hijacking non-matching or non-recipe accounts."""
+    """Resolve primary account domain card + fuse secondary topic-triggered factual cards ([H-6], zero non-matching hijack)."""
     pos = clean_env_labels((positioning or "").strip())
+    hint = clean_env_labels((topic_hint or "").strip())
     ins_account = is_insurance_positioning(pos)
     food_recipe = is_food_recipe_positioning(pos)
-    combined_hint = f"{pos} {(topic_hint or '').strip()}"
+    combined_hint = f"{pos} {hint}".strip()
 
     best_card: dict | None = None
     best_score = 0
+    secondary_cards: list[tuple[int, dict]] = []
 
-    if ins_account or (not pos and is_insurance_positioning(topic_hint)):
+    if ins_account or (not pos and is_insurance_positioning(hint)):
         for card in CONCEPT_FACT_CARDS:
             score = 0
+            topic_score = 0
             for kw in card["keywords"]:
                 if kw in pos:
                     score += 4
-                elif topic_hint and kw in topic_hint:
+                elif hint and kw in hint:
                     score += 1
+                if hint and kw in hint:
+                    topic_score += 2
             for skw in card.get("strong_keywords", ()):
                 if skw in pos:
                     score += 6
-                elif topic_hint and skw in topic_hint:
+                elif hint and skw in hint:
                     score += 2
+                if hint and skw in hint:
+                    topic_score += 3
             if score > best_score:
                 best_score = score
                 best_card = card
+            if topic_score >= 2:
+                secondary_cards.append((topic_score, card))
 
     if best_card is not None and best_score >= 4:
         guardrails = list(best_card["guardrails"])
+        primary_terms = best_card["search_terms"]
+        fused_search_hint = primary_terms
+
+        # Fuse top topic-specific secondary concept card(s) so e.g. '专注中高端医疗险' + '甲状腺结节' gets BOTH sets of facts!
+        secondary_cards.sort(key=lambda item: item[0], reverse=True)
+        fused_sec_terms: list[str] = []
+        for _, sec_card in secondary_cards:
+            if sec_card["id"] == best_card["id"]:
+                continue
+            for g in sec_card["guardrails"]:
+                if g not in guardrails and len(guardrails) < 6:
+                    guardrails.append(g)
+            if not fused_sec_terms:
+                sec_words: list[str] = []
+                for w in sec_card["search_terms"].split():
+                    if sum(len(x) for x in sec_words) + len(sec_words) + len(w) <= 18:
+                        sec_words.append(w)
+                if sec_words:
+                    fused_sec_terms.append(" ".join(sec_words))
+
+        if fused_sec_terms:
+            prim_words: list[str] = []
+            prim_cap = max(12, 35 - len(fused_sec_terms[0]))
+            for w in primary_terms.split():
+                if sum(len(x) for x in prim_words) + len(prim_words) + len(w) <= prim_cap:
+                    prim_words.append(w)
+            compact_primary = " ".join(prim_words) or primary_terms[:14].strip()
+            fused_search_hint = f"{compact_primary} {fused_sec_terms[0]}".strip()[:36]
+
         # Append Medicare pooling guardrail if topic also touches Medicare/claims
         if best_card["id"] != "medicare_claim_errands" and any(
             k in combined_hint for k in ("医保共济", "异地就医", "异地备案")
         ):
             med_card = next(c for c in CONCEPT_FACT_CARDS if c["id"] == "medicare_claim_errands")
-            guardrails.append(med_card["guardrails"][0])
+            if med_card["guardrails"][0] not in guardrails and len(guardrails) < 6:
+                guardrails.append(med_card["guardrails"][0])
+
         return {
             "id": best_card["id"],
             "label": best_card["label"],
             "is_insurance": True,
             "is_food_recipe": False,
-            "search_hint": best_card["search_terms"],
-            "guardrails": guardrails[:4],
+            "search_hint": fused_search_hint,
+            "guardrails": guardrails[:6],
             "seed_ideas": build_offline_positioning_ideas(pos, best_card["id"]),
         }
 
     if ins_account:
-        core = extract_positioning_core(pos, 20)
+        core = extract_positioning_core(pos, 18)
+        guardrails = list(GENERAL_INSURANCE_GUARDRAILS)
+        sec_hint = ""
+        secondary_cards.sort(key=lambda item: item[0], reverse=True)
+        for _, sec_card in secondary_cards[:2]:
+            for g in sec_card["guardrails"]:
+                if g not in guardrails and len(guardrails) < 6:
+                    guardrails.append(g)
+            if not sec_hint:
+                sec_hint = sec_card["search_terms"][:18].strip()
+        s_hint = f"{core} {sec_hint}".strip()[:36] if sec_hint else f"{core} 条款规定 选购避坑"
         return {
             "id": "general_insurance",
             "label": "",
             "is_insurance": True,
             "is_food_recipe": False,
-            "search_hint": f"{core} 条款规定 选购避坑",
-            "guardrails": list(GENERAL_INSURANCE_GUARDRAILS),
+            "search_hint": s_hint,
+            "guardrails": guardrails[:6],
             "seed_ideas": build_offline_positioning_ideas(pos, "general_insurance"),
         }
 
@@ -462,7 +579,7 @@ def run_dual_track_research(
 
     if web_search_enabled() and subject_line:
         q_event = subject_line[:65]
-        short_subj = re.split(r"[，。！？!?：:；;]", subject_line)[0][:26].strip()
+        short_subj = extract_topic_core_entities(subject_line, max_len=32)
         q_domain = f"{short_subj} {card['search_hint']}"[:68].strip()
 
         if source_kind == "imitate" and not target_topic.strip():
@@ -553,7 +670,7 @@ def enrich_research_brief_for_angle(
         enriched["track_id"] = card["id"]
         enriched["track_label"] = card["label"]
     for g in card["guardrails"]:
-        if g not in enriched["domain_guardrails"] and len(enriched["domain_guardrails"]) < 4:
+        if g not in enriched["domain_guardrails"] and len(enriched["domain_guardrails"]) < 6:
             enriched["domain_guardrails"].append(g)
 
     focus_title = clean_env_labels((confirmed_title or angle_headline or "").strip())

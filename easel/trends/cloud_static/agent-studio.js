@@ -14,10 +14,13 @@ const agentStudio = (() => {
     summary: '一页收藏清单',
   };
   const LAYOUT_LABELS = {
-    split_vs: '左右VS对比封面',
+    split_vs: '左右对照封面',
     alert_closeup: '红条痛点封面',
+    editorial_diagram: '杂志机理图解卡',
     food_macro: '家常熟食封面',
     info_blocks: '分块干货卡',
+    matrix_compare: '红黄绿对照矩阵表',
+    checklist_card: '一页勾选核对单',
     recipe_dual: '双菜谱步骤卡',
   };
 
@@ -589,15 +592,16 @@ const agentStudio = (() => {
     const panelBtns = Array.from(document.querySelectorAll('#as-angles-panel button'));
     for (const b of panelBtns) b.disabled = true;
     if (triggerBtn) {
-      triggerBtn.textContent = '正在专项核实该切口专业依据并深度推演 4 页逻辑成稿（约 18~28 秒）…';
+      triggerBtn.textContent = '正在专项核实该切口依据、协同定稿全篇并由视觉总监定制 4 页专属画面（约 22~35 秒）…';
     }
-    setStatus(`已锁定《${finalTitle}》，正在针对该切口专项联网查证机理/条款依据，并深度推演四页递进干货卡、正文与首评…`);
+    setStatus(`已锁定《${finalTitle}》，正在针对该切口专项联网查证机理/条款依据，协同定稿四页文案并由视觉总监定制专属画面…`);
 
     try {
       const anglePayload = {
         id: angleItem.id || 'angle_1',
         hook_type: angleItem.hook_type || '',
         draft_title: finalTitle,
+        core_thesis: angleItem.core_thesis || angleItem.inner_value || '',
         cover_layout: angleItem.cover_layout || '',
         cover_headline: angleItem.cover_headline || '',
         cover_subtext: angleItem.cover_subtext || '',
@@ -719,8 +723,8 @@ const agentStudio = (() => {
     const head = el('div', undefined, 'as-card-head');
     const hLeft = el('div');
     hLeft.append(
-      el('h2', '第一步确认：核对原文事实 → 挑 1 个贴合你账号本行的切入角度'),
-      el('p', '系统已按内容自动匹配高点击对比/痛点封面版式；标题可顺手微调，点选后立刻生成全套分块干货卡与封面。')
+      el('h2', '第一步确认：核对原文事实 → 挑 1 个贴合你账号本行的切入主线'),
+      el('p', '标题可顺手微调；拍板切口后，系统将专项查证深层依据、协同定稿全篇文案，并由视觉总监统一设计封面与内页专属画面。')
     );
     const regenBtn = el('button', anglesLoading ? '重新调研构思中…' : '🔄 换一批切入角度', 'as-btn sm');
     regenBtn.type = 'button';
@@ -743,9 +747,6 @@ const agentStudio = (() => {
         el('span', `方案 ${idx + 1}`, 'as-badge neutral'),
         el('span', ang.hook_type || '差异化切口', 'as-badge orange')
       );
-      if (ang.cover_layout && LAYOUT_LABELS[ang.cover_layout]) {
-        badgeRow.append(el('span', LAYOUT_LABELS[ang.cover_layout], 'as-badge'));
-      }
       top.append(badgeRow);
 
       const titleField = el('div', undefined, 'as-field-block');
@@ -758,13 +759,15 @@ const agentStudio = (() => {
       titleField.append(titleLbl, titleInp);
       top.append(titleField);
 
-      const coverBox = el('div', undefined, 'as-angle-cover-box');
-      coverBox.append(
-        el('div', `封面大字：${ang.cover_headline || ''}`, 'as-angle-cover-head'),
-        el('div', `${ang.cover_layout === 'split_vs' ? '左右对比签' : '重点副标条'}：${ang.cover_subtext || ''}`, 'as-angle-cover-sub'),
-        el('div', `🖼️ 封面构图：${ang.cover_scene || ''}${ang.cover_cta ? `（角标：${ang.cover_cta}）` : ''}`, 'as-angle-cover-scene')
-      );
-      top.append(coverBox);
+      const thesisText = (ang.core_thesis || ang.inner_value || '').trim();
+      if (thesisText) {
+        const thesisBox = el('div', undefined, 'as-angle-cover-box');
+        thesisBox.append(
+          el('div', '🎯 核心切入主线', 'as-angle-cover-sub'),
+          el('div', thesisText, 'as-angle-cover-scene')
+        );
+        top.append(thesisBox);
+      }
 
       const qList = el('ul', undefined, 'as-angle-qlist');
       const qItems = [
@@ -804,7 +807,7 @@ const agentStudio = (() => {
     for (const row of refs.blockInputs) {
       const t = row.titleInput.value.trim();
       const d = row.descInput.value.trim();
-      const icon = row.iconHint || '简洁扁平彩色示意小图标';
+      const icon = row.iconHint || '极简现代几何线性符号';
       if (t || d) {
         out.push({ icon_hint: icon, title: t || d.slice(0, 8), desc: d });
       }
@@ -913,7 +916,7 @@ const agentStudio = (() => {
       card_layout: card.card_layout || null,
       headline: refs?.headInput ? refs.headInput.value.trim() : card.headline,
       subtext: refs?.subInput ? refs.subInput.value.trim() : card.subtext,
-      scene_desc: refs?.sceneInput ? refs.sceneInput.value.trim() : card.scene_desc,
+      scene_desc: refs?.sceneInput ? refs.sceneInput.value.trim() : (card.scene_desc || ''),
       blocks: card.role !== 'cover' && editedBlocks.length ? editedBlocks : null,
       bottom_bar: refs?.bottomInput ? refs.bottomInput.value.trim() : (card.bottom_bar || ''),
       render_text: true,
@@ -922,7 +925,8 @@ const agentStudio = (() => {
 
     card.headline = payload.headline || card.headline;
     card.subtext = payload.subtext;
-    card.scene_desc = payload.scene_desc || card.scene_desc;
+    card.scene_desc = payload.scene_desc;
+    card.visual_concept = payload.scene_desc;
     if (payload.blocks) card.blocks = payload.blocks;
     card.bottom_bar = payload.bottom_bar;
     card.image_status = 'processing';
@@ -992,7 +996,7 @@ const agentStudio = (() => {
         card_layout: c.card_layout || null,
         headline: refs?.headInput ? refs.headInput.value.trim() || c.headline : c.headline,
         subtext: refs?.subInput ? refs.subInput.value.trim() : c.subtext,
-        scene_desc: refs?.sceneInput ? refs.sceneInput.value.trim() || c.scene_desc : c.scene_desc,
+        scene_desc: refs?.sceneInput ? refs.sceneInput.value.trim() : (c.scene_desc || ''),
         blocks: c.role !== 'cover' && editedBlocks.length ? editedBlocks : null,
         bottom_bar: refs?.bottomInput ? refs.bottomInput.value.trim() : (c.bottom_bar || ''),
         render_text: true,
@@ -1397,12 +1401,13 @@ const agentStudio = (() => {
     const persistedResearchNode = buildResearchBriefBox(post.research_brief);
     if (persistedResearchNode) stack.append(persistedResearchNode);
 
-    if (post.selected_angle && post.selected_angle.who_stops) {
+      if (post.selected_angle && (post.selected_angle.core_thesis || post.selected_angle.who_stops)) {
       const angInfo = el('div', undefined, 'as-publish-reminder');
+      const thesisPart = post.selected_angle.core_thesis ? ` 主线：${post.selected_angle.core_thesis} ｜` : '';
       angInfo.append(
         el('strong', `🎯 本篇锁定切口（${post.selected_angle.hook_type || '选题三问核验'}）：`),
         document.createTextNode(
-          ` ① 谁会停：${post.selected_angle.who_stops} ｜ ② 内页兑现：${post.selected_angle.inner_value || ''} ｜ ③ 评论接话：${post.selected_angle.who_replies || ''}`
+          `${thesisPart} ① 谁会停：${post.selected_angle.who_stops || ''} ｜ ② 内页兑现：${post.selected_angle.inner_value || ''} ｜ ③ 评论接话：${post.selected_angle.who_replies || ''}`
         )
       );
       stack.append(angInfo);
@@ -1529,7 +1534,7 @@ const agentStudio = (() => {
       const layoutTag = LAYOUT_LABELS[card.card_layout] || ROLE_LABELS[card.role] || '图文卡';
       const pageLabel = card.page_no === 1
         ? `P1 · ${layoutTag}`
-        : `P${card.page_no} · ${card.role === 'summary' ? '一页收藏清单' : layoutTag}`;
+        : `P${card.page_no} · ${layoutTag}`;
       cHead.append(el('span', pageLabel));
       const statusBadge = el('span', '', 'as-badge neutral');
       cHead.append(statusBadge);
@@ -1590,21 +1595,24 @@ const agentStudio = (() => {
           });
         });
         bodyEl.append(blocksWrap);
-      } else {
-        const sceneDetails = el('details');
-        const sceneSum = el('summary', card.role === 'cover' ? '查看 / 微调封面对比构图描述' : '查看 / 微调画面描述');
-        sceneSum.style.fontSize = '12px';
-        sceneSum.style.color = '#64748b';
-        sceneSum.style.cursor = 'pointer';
-        sceneInp = el('textarea', undefined, 'as-textarea');
-        sceneInp.rows = 2;
-        sceneInp.maxLength = 220;
-        sceneInp.readOnly = !isOwner;
-        sceneInp.style.marginTop = '6px';
-        sceneInp.value = card.scene_desc || '';
-        sceneDetails.append(sceneSum, sceneInp);
-        bodyEl.append(sceneDetails);
       }
+
+      const sceneDetails = el('details');
+      const sceneSum = el(
+        'summary',
+        card.role === 'cover' ? '查看 / 微调封面专属视觉载体描述' : '查看 / 微调本页视觉载体描述'
+      );
+      sceneSum.style.fontSize = '12px';
+      sceneSum.style.color = '#64748b';
+      sceneSum.style.cursor = 'pointer';
+      sceneInp = el('textarea', undefined, 'as-textarea');
+      sceneInp.rows = 2;
+      sceneInp.maxLength = 220;
+      sceneInp.readOnly = !isOwner;
+      sceneInp.style.marginTop = '6px';
+      sceneInp.value = card.visual_concept || card.scene_desc || '';
+      sceneDetails.append(sceneSum, sceneInp);
+      bodyEl.append(sceneDetails);
 
       const bottomInp = el('input', undefined, 'as-input');
       bottomInp.maxLength = card.role === 'cover' ? 18 : 30;
