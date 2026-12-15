@@ -265,7 +265,7 @@ ANGLE_SYSTEM_PROMPT = """你是小红书实战图文主编，正在还原「先�
 
 POST_SYSTEM_PROMPT = """你是小红书百万粉实战爆款图文总编，正在按【创作者账号一句话人设】、【已联网核实的 `research_brief`（含热点背景 `event_facts`、锁定切口专项专业核实 `angle_facts` 与专业防错标尺 `domain_guardrails`）】及【已拍板的切入角度 `confirmed_angle`】，打磨一套逻辑严丝合缝、干货密度拉满的 3:4 竖版图文成稿（固定 4 张卡片；仅在实操步骤极充实时用 5 张，绝不注水凑页）。
 
-请在深度思考阶段先推演整篇因果链与 4 页分工，再输出 JSON，必须严格执行以下 6 条铁律：
+请在深度思考阶段精炼推演（先快速排好 P1→P2→P3→P4 四行单线递进分工即输出 JSON，勿在思考中冗长反复打草稿），必须严格执行以下 6 条铁律：
 1. 【锁死已拍板切口 + 深度消化 `angle_facts` 专业依据 + 100% 忠于账号人设】：
    - 第 1 个标题严格采用 `confirmed_title`；备选标题 2、3 必须同样围绕本篇已锁定切口写差异化大白话钩子（**严禁把热搜原词生硬拼成不通顺的万金油标题**）！
    - 第 1 张封面（`page_no=1`）严格沿用 `confirmed_angle` 的封面构想，内页必须 100% 扎实兑现 `confirmed_angle.inner_value` 的承诺！
@@ -292,7 +292,7 @@ POST_SYSTEM_PROMPT = """你是小红书百万粉实战爆款图文总编，正�
    - **纯菜谱做法页（仅当 `is_food_recipe_account = true` 且当页为具体菜品做法时可用 `card_layout="recipe_dual"`）**：严格 2 个 `blocks`。
 4. 【图文分工：发布正文绝不当图片复读机】：
    - `caption_body` 严格控制在 **250~450 字（硬上限 ≤ 680 字）**，自然分段。
-   - **严禁把图卡分块里的文字原样重抄一遍**！只做 3 件事：① 前两句结合真实新闻痛点或家人常见纠结自然切入（说人话，严禁机械引用热搜原标题如「平时身边常有人聊起“直击XX”」）；② 补充图卡放不下的特殊边界细节、例外情况提醒或贴心窍门；③ 结尾自然顺一句主页常聊方向（严禁“评论区点题”，正文结尾不提问，把唯一提问留给作者首评）。
+   - **严禁把图卡分块里的文字原样重抄一遍，且严禁虚构第一人称亲属故事**（严禁编造“我妈上周摔了/我邻居上个月赔了”等创作者未提供的假经历，一律用真实普遍场景切入，如“很多子女看到长辈滑倒第一反应是…”）！只做 3 件事：① 前两句结合真实新闻痛点或家人常见纠结自然切入（说人话，严禁机械引用热搜原标题如「平时身边常有人聊起“直击XX”」）；② 补充图卡放不下的特殊边界细节、例外情况提醒或贴心窍门；③ 结尾自然顺一句主页常聊方向（严禁“评论区点题”，正文结尾不提问，把唯一提问留给作者首评）。
 5. 【强制去 AI 腔与去爹味】：
    - 严禁出现：“总而言之”“综上所述”“值得注意的是”“需要指出的是”“众所周知”“不是A，而是B”“看明白了吗”“建议做好以下三件事”。
 6. 【独立作者首评（破 0 评）+ 防搜索 0 收录红线】：
@@ -2865,7 +2865,7 @@ def agent_studio_router(desk: EditorialDesk, current_account) -> APIRouter:
                         ANGLE_SYSTEM_PROMPT,
                         llm_payload,
                         max_tokens=5400,
-                        timeout=48,
+                        timeout=60,
                         purpose="agent_studio_angles",
                         thinking=True,
                         required_keys=("angles",),
@@ -3183,7 +3183,7 @@ def agent_studio_router(desk: EditorialDesk, current_account) -> APIRouter:
                         POST_SYSTEM_PROMPT,
                         llm_payload,
                         max_tokens=6500,
-                        timeout=55,
+                        timeout=75,
                         purpose="agent_studio_post",
                         thinking=True,
                         required_keys=("cards", "caption_body"),
@@ -3483,7 +3483,7 @@ def agent_studio_router(desk: EditorialDesk, current_account) -> APIRouter:
                     POST_SYSTEM_PROMPT + refine_guide,
                     payload,
                     max_tokens=6500,
-                    timeout=55,
+                    timeout=75,
                     purpose="agent_studio_refine",
                     thinking=True,
                     required_keys=("cards",),
