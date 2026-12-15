@@ -11,7 +11,7 @@ from urllib.request import Request as UrlRequest, urlopen
 
 DEFAULT_GLM_URL = "https://open.bigmodel.cn/api/paas/v4/chat/completions"
 DEFAULT_GLM_MODEL = "glm-4.7"
-FALLBACK_GLM_MODEL = "glm-4-plus"
+FALLBACK_GLM_MODEL = "glm-4.5-air"
 FENCE_RE = re.compile(r"^```(?:json)?\s*|\s*```$", re.IGNORECASE)
 _LLM_OBSERVER: Callable[[dict], None] | None = None
 
