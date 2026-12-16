@@ -1,4 +1,4 @@
-/* Hotspot Briefing & Daily Huddle View Styles */
+/* Hotspot Briefing & Zero-Latency Daily Huddle View Styles */
 .briefing-mode-bar {
   display: flex;
   flex-wrap: wrap;
@@ -78,7 +78,7 @@
   font-size: .76rem;
 }
 
-/* Left event cards */
+/* Open AI-generated Dynamic Tag Palettes (8 high-contrast, low-saturation palettes mapped by hash) */
 .briefing-item-top {
   display: flex;
   flex-wrap: wrap;
@@ -97,14 +97,14 @@
   font-weight: 700;
 }
 
-.tag-theme[data-theme="weather_safety"] { background: #e8f1fd; color: #1b4d91; border-color: #c5dbf9; }
-.tag-theme[data-theme="clinical_alert"] { background: #fdecec; color: #9a2424; border-color: #f5c6c6; }
-.tag-theme[data-theme="diet_rumor"] { background: #fef4e6; color: #8c4a08; border-color: #f6dab3; }
-.tag-theme[data-theme="policy_insurance"] { background: #eaeefc; color: #2b3f96; border-color: #c7d1f6; }
-.tag-theme[data-theme="chronic_checkup"] { background: #e6f6f0; color: #155c44; border-color: #bce6d7; }
-.tag-theme[data-theme="daily_accident"] { background: #fff0e6; color: #963b12; border-color: #f5cdb6; }
-.tag-theme[data-theme="work_mental"] { background: #f2ecfb; color: #543188; border-color: #dac9f4; }
-.tag-theme[data-theme="ai_tech"] { background: #eef2f6; color: #2c4057; border-color: #cbd6e2; }
+.tag-theme[data-palette="0"] { background: #e6f3f5; color: #0c505a; border-color: #bddde2; }
+.tag-theme[data-palette="1"] { background: #e8f0fd; color: #1b4b8f; border-color: #c4d9f8; }
+.tag-theme[data-palette="2"] { background: #fef3e5; color: #874707; border-color: #f4d7b0; }
+.tag-theme[data-palette="3"] { background: #e6f6ef; color: #135941; border-color: #bbe5d4; }
+.tag-theme[data-palette="4"] { background: #fdecec; color: #962323; border-color: #f4c4c4; }
+.tag-theme[data-palette="5"] { background: #f1ecfb; color: #522f86; border-color: #d8c7f3; }
+.tag-theme[data-palette="6"] { background: #eaeefc; color: #2a3d91; border-color: #c6d0f5; }
+.tag-theme[data-palette="7"] { background: #fff0e6; color: #913911; border-color: #f3cbb4; }
 
 .tag-merged {
   background: #f2f5f8;
@@ -135,10 +135,6 @@
   line-height: 1.45;
 }
 
-.briefing-item-oneliner.is-muted {
-  color: #6d7f91;
-}
-
 .briefing-item-meta {
   display: block;
   margin-top: 5px;
@@ -157,11 +153,11 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 8px 14px 8px 36px;
+  padding: 7px 14px 7px 36px;
   border: 0;
   background: transparent;
   color: #0f5f68;
-  font-size: .83rem;
+  font-size: .82rem;
   font-weight: 700;
   text-align: left;
 }
@@ -170,18 +166,18 @@
   background: #eaf5f6;
 }
 
-.ranked-topic.is-folded-peer {
+.ranked-topic.is-related-sub {
   background: #fbfdfe;
   padding-left: 22px;
-  border-left: 3px solid #8ec3c8;
+  border-left: 3px solid #7fbec4;
 }
 
-.ranked-topic.is-folded-peer:hover,
-.ranked-topic.is-folded-peer[aria-pressed="true"] {
+.ranked-topic.is-related-sub:hover,
+.ranked-topic.is-related-sub[aria-pressed="true"] {
   background: #eaf6f7;
 }
 
-/* Right pane: News Background & Huddle Flow */
+/* Right pane: Zero-wait News Background & Huddle Flow */
 .briefing-detail-head {
   display: flex;
   align-items: flex-start;
@@ -250,14 +246,11 @@
   color: #155c63;
 }
 
-.briefing-status-badge[data-status="headline_only"] {
+.briefing-status-badge[data-status="headline_only"],
+.briefing-status-badge[data-status="screened_out"],
+.briefing-status-badge[data-status="safety_filtered"] {
   background: #f2f4f7;
   color: #5a6b7c;
-}
-
-.briefing-status-badge[data-status="loading"] {
-  background: #e8f1fd;
-  color: #1f5599;
 }
 
 .briefing-body-text {

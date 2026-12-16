@@ -73,7 +73,6 @@ function syncBriefingChromeForArchiveMode(isRawArchive) {
   if ($('briefing-spark-box')) $('briefing-spark-box').hidden = raw;
   if (raw) {
     if ($('briefing-detail-theme')) $('briefing-detail-theme').hidden = true;
-    if ($('briefing-refresh-btn')) $('briefing-refresh-btn').hidden = true;
     if ($('trend-disclosure')) $('trend-disclosure').open = true;
   }
 }
