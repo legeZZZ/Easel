@@ -957,14 +957,14 @@ def _run_stage2_window_clustering_lockfree(
         return reconcile_cluster_partition([], universe_ids, heat_by_tid, verified_by_tid, fallback_tag_by_tid), ""
 
     llm_items = []
-    for c in safe_for_llm[:150]:
+    for c in safe_for_llm[:75]:
         tid = int(c["topic_id"])
         prof = profiles_by_tid.get(tid, {})
         llm_items.append({
             "id": tid,
-            "title": c["title"][:52],
+            "title": c["title"][:48],
             "heat": c["heat_score"],
-            "fact": (prof.get("one_liner") or c["best_native_summary"][:44] or c["title"][:34])[:56],
+            "fact": (prof.get("one_liner") or c["best_native_summary"][:42] or c["title"][:32])[:50],
             "draft_tag": fallback_tag_by_tid[tid],
         })
 
@@ -973,9 +973,10 @@ def _run_stage2_window_clustering_lockfree(
             STAGE2_CLUSTER_PROMPT,
             {"hotspots": llm_items},
             max_tokens=4500,
-            timeout=40,
+            timeout=85,
             thinking=False,
             reasoning_effort="minimal",
+            allow_model_fallback=False,
             required_keys=("clusters",),
             purpose="hotspot_briefing_cluster",
         )
@@ -1176,10 +1177,11 @@ def run_hourly_briefing_pipeline(
         if stop is not None and stop.is_set():
             return {"snapshot_id": snap_id, "aborted": True}
 
+        # Stage 2A: Global 24h AI Event-Chain Clustering & Dynamic Open Tagging for `curated` pool (top 75 heat-ranked eligible events)
         curated_candidates = [
             t for t in ordered_topics
             if int(existing_profiles.get(int(t["topic_id"]), {}).get("curated_eligible") or 0) == 1
-        ]
+        ][:75]
         raw_top_candidates = ordered_topics[:RAW_TOP_EXEMPT_COUNT]
 
         # Idempotency Short-Circuit for 60s background polling ticks within the same hour:
@@ -1419,19 +1421,17 @@ def load_window_briefing_sql_only(
     any_curated_profiles = any(int(p.get("curated_eligible") or 0) == 1 for p in profiles_by_tid.values())
 
     # Filter active topics in this window slice
-    active_tids: set[int] = set()
-    for tid, raw_t in raw_topics_map.items():
+    eligible_ordered: list[int] = []
+    for tid, raw_t in sorted(
+        raw_topics_map.items(),
+        key=lambda kv: (-float(kv[1]["heat_score"]), -int(kv[1]["in_board"]), int(kv[1]["best_rank"]), kv[0]),
+    ):
         prof = profiles_by_tid.get(tid)
         if mode == "curated":
             if profiles_by_tid and any_curated_profiles:
                 if not prof or int(prof.get("curated_eligible") or 0) != 1:
                     continue
-                try:
-                    t_tracks = [t for t in json.loads(prof.get("tracks_json") or "[]") if t in VALID_TRACKS]
-                except Exception:
-                    t_tracks = []
-                if not t_tracks:
-                    t_tracks = ["health"]
+                t_tracks = _parse_valid_tracks(prof.get("tracks_json")) or ["health"]
                 if track_filter == "main" and not any(t in ("health", "insurance") for t in t_tracks):
                     continue
                 if track_filter in VALID_TRACKS and track_filter not in t_tracks:
@@ -1439,7 +1439,11 @@ def load_window_briefing_sql_only(
             elif prof is not None and int(prof.get("curated_eligible") or 0) == 0:
                 continue
         # [M-1] In raw_top mode, ignore track_filter so Top 30 always displays the true cross-platform panorama
-        active_tids.add(tid)
+        eligible_ordered.append(tid)
+
+    if mode == "curated" and hours <= 24:
+        eligible_ordered = eligible_ordered[:75]
+    active_tids: set[int] = set(eligible_ordered)
 
     # Project stored AI clusters onto active_tids (handles 6h/24h/72h/168h & single-platform slices cleanly)
     assigned: set[int] = set()
