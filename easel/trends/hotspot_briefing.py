@@ -8,6 +8,7 @@ Design contracts:
 """
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta, timezone
 import hashlib
 import json
@@ -76,6 +77,7 @@ CREATE INDEX IF NOT EXISTS desk_ai_window_digests_snap
 _SCHEMA_LOCK = threading.Lock()
 _SCHEMA_INITIALIZED_PATHS: set[str] = set()
 _PIPELINE_LOCK = threading.Lock()
+_WEB_SEARCH_SEM = threading.Semaphore(1)
 
 # Temporal-only freshness regexes (strictly objective date parsing to drop multi-year stale web archives)
 _DATE_YMD_RE = re.compile(
@@ -629,11 +631,12 @@ def _build_single_topic_profile_lockfree(topic: dict, *, prev_row: dict | None, 
     web_hits: list[dict] = []
     if web_search_enabled() and native_len < 80:
         best_q = max(headlines, key=lambda h: min(len(h), 40))
-        raw_hits = zhipu_web_search(best_q[:62], count=4, timeout=4.8)
-        web_hits = filter_fresh_event_snippets(raw_hits, headlines, reference_ts=now_ts)
-        if not web_hits and topic["title"] != best_q:
-            raw_hits2 = zhipu_web_search(topic["title"][:62], count=4, timeout=4.5)
-            web_hits = filter_fresh_event_snippets(raw_hits2, headlines, reference_ts=now_ts)
+        with _WEB_SEARCH_SEM:
+            raw_hits = zhipu_web_search(best_q[:62], count=4, timeout=4.8)
+            web_hits = filter_fresh_event_snippets(raw_hits, headlines, reference_ts=now_ts)
+            if not web_hits and topic["title"] != best_q:
+                raw_hits2 = zhipu_web_search(topic["title"][:62], count=4, timeout=4.5)
+                web_hits = filter_fresh_event_snippets(raw_hits2, headlines, reference_ts=now_ts)
 
     sources_out: list[dict[str, str]] = []
     seen_src: set[str] = set()
@@ -1136,36 +1139,39 @@ def run_hourly_briefing_pipeline(
         if screened_out_records:
             _save_profile_records(desk, screened_out_records)
 
-        # Stage 1: Serialized live web search + deep AI reading (prevents Coding Plan MCP concurrent drop)
+        # Stage 1: Bounded 6-worker concurrent AI profile inference with Semaphore(1)-serialized MCP web_search
         need_deep_profile.sort(key=lambda t: (-float(t["heat_score"]), -int(t["in_board"]), int(t["best_rank"])))
         profiled_count = 0
-        pending_flush: list[dict[str, Any]] = []
+        batch_size = 12
 
-        for cand in need_deep_profile:
+        for b_start in range(0, len(need_deep_profile), batch_size):
             if stop is not None and stop.is_set():
-                if pending_flush:
-                    _save_profile_records(desk, pending_flush)
                 return {"snapshot_id": snap_id, "aborted": True}
-
-            tid = int(cand["topic_id"])
-            rec = _build_single_topic_profile_lockfree(
-                cand, prev_row=existing_profiles.get(tid), now_ts=time.time()
-            )
-            pending_flush.append(rec)
-            profiled_count += 1
-            existing_profiles[tid] = {
-                **rec,
-                "tracks_json": json.dumps(rec["tracks"], ensure_ascii=False),
-                "multi_angles_json": json.dumps(rec["multi_angles"], ensure_ascii=False),
-                "sources_json": json.dumps(rec["sources"], ensure_ascii=False),
-            }
-            if len(pending_flush) >= 8:
-                _save_profile_records(desk, pending_flush)
-                pending_flush.clear()
-
-        if pending_flush:
-            _save_profile_records(desk, pending_flush)
-            pending_flush.clear()
+            batch = need_deep_profile[b_start : b_start + batch_size]
+            batch_records: list[dict[str, Any]] = []
+            with ThreadPoolExecutor(max_workers=min(6, len(batch))) as pool:
+                fut_map = {
+                    pool.submit(
+                        _build_single_topic_profile_lockfree,
+                        cand,
+                        prev_row=existing_profiles.get(int(cand["topic_id"])),
+                        now_ts=time.time(),
+                    ): cand
+                    for cand in batch
+                }
+                for fut in as_completed(fut_map):
+                    rec = fut.result()
+                    batch_records.append(rec)
+                    profiled_count += 1
+                    rtid = int(rec["topic_id"])
+                    existing_profiles[rtid] = {
+                        **rec,
+                        "tracks_json": json.dumps(rec["tracks"], ensure_ascii=False),
+                        "multi_angles_json": json.dumps(rec["multi_angles"], ensure_ascii=False),
+                        "sources_json": json.dumps(rec["sources"], ensure_ascii=False),
+                    }
+            if batch_records:
+                _save_profile_records(desk, batch_records)
 
         if stop is not None and stop.is_set():
             return {"snapshot_id": snap_id, "aborted": True}
