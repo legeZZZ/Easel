@@ -22,6 +22,7 @@ from .archive import ArchiveConflict, ArchiveWindow, HOUR, HotspotArchive, hour_
 from .desk import DeskError, EditorialDesk
 from .desk_api import SESSION_COOKIE, desk_router
 from .editorial import INSURANCE_CATEGORIES, Track, inference_track
+from .hotspot_briefing import prewarm_top_briefings
 from .hotspot_dispatch import get_dispatch_engine
 from .llm_client import llm_config
 from .monitor import TrendMonitor, monitor_sources
@@ -150,6 +151,13 @@ def create_app(settings: CloudSettings | None = None, *, schedule: bool = True) 
                         LOGGER.info("Incremental AI dispatch completed: %s", res)
                 except Exception:
                     LOGGER.exception("Incremental AI dispatch failed")
+            if not stop.is_set():
+                try:
+                    warm = await asyncio.to_thread(prewarm_top_briefings, desk, stop, limit=12)
+                    if warm.get("enriched"):
+                        LOGGER.info("Prewarmed hotspot briefings: %s", warm)
+                except Exception:
+                    LOGGER.exception("Hotspot briefing prewarm failed")
             now = time.time()
             wait = min(60, max(1, hour_id(now) + HOUR - now))
             try:

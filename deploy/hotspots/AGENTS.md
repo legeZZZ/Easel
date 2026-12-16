@@ -53,6 +53,7 @@
 | `matrix.py` | 三维矩阵知识库（IP 大类 × 内容特征 × 经营目的 → 创作路径） | `desk_matrix_configs`、`desk_matrix_assignments` |
 | `llm_client.py` | 零第三方依赖标准库大模型客户端（优先支持智谱 `glm-4.7` / `glm-4-plus` 自动回退与 `1301` 安全过滤异常识别，兼容 `xAI Grok`） | — |
 | `accounts_overview.py` | **账户数据一览表**：全团队在用小红书账号 7/30 日汇总（总账号数、发帖、曝光、观看、均 CTR、赞、评、藏、转、涨粉）、按 `Asia/Shanghai` 自然日分桶的时间轴序列、超 24h 未同步标记及账号抽屉单篇笔记 7/30 日多日观测走势 | 复用 `desk_publishing_accounts`、`desk_xhs_notes`、`desk_xhs_observations`、`desk_xhs_batches` |
+| `hotspot_briefing.py` | **热点走势午会速览与事件背景工作台**：跨平台同事件中心锚定语义归并（含省市地域与关键量词硬否决）、8 大细分题材打标与同类超 2 条防刷屏折叠、抗旧闻污染的实时报道背景核实提炼（原榜导语跨簇共享 + `web_search_prime` 近闻过滤 + 零证据硬熔断防脑补 + Singleflight 防重与每小时后台增量预热） | `desk_topic_briefings` |
 | `hotspot_dispatch.py` | **热点分配一览表（模式 A：每小时动态滚动 + 采纳锁定）**：每小时热榜抓取后自动增量执行智谱 GLM 两阶段评估（Stage 1 准入筛选并回写可验证 `inference_runs`，含 `1301` 二分隔离；Stage 2 结合各账号定位与受众生成防撞车小红书大白话标题及选题三问说明）、24h 实时在榜红线（超 24h 自动降级常青、超 7d 零热度淘汰）、7 日跨天已采纳冷却、默认聚焦健康与保险赛道（可选展开课外 AI 赛道） | `desk_topic_overrides`、`desk_account_dispatches`、`desk_ai_evaluated_topics`、`desk_ai_account_angles` |
 | `agent_studio.py` / `agent_studio_research.py` | **代理人极简图文创作台 V6（深度推理链 `thinking=True` + 第二步锁定切口专项深搜 + 四页单线递进禁复读 + JSON 状态机修复与零假模板顶包 + `1080×1440` 分块干货卡 + `.zip` 完整发布包）**：一句话人设统一在 `#publishing-accounts` 维护（创作页只读防误改）；彻底清除硬编码赛道劫持、`track_hot` 假热点补位与做饭种子污染；第一步 `/angles` 双轨联网检索，第二步 `/posts` 针对已锁定切口自动追加 `~1s` 专项深度检索（`angle_facts`）并开启 `GLM-4.7` 原生深度推理（`thinking=True`，配两阶段有界重试与 `glm-4-plus` `4095` token 钳制），强制 P1→P2→P3→P4 单线因果递进与尾页增量收藏零复读；`extract_first_json_object` 内置未转义引号状态机修复与 `required_keys` 强校验，彻底废除生产环境静默套用离线假模板顶包与中文定长腰斩切片（`split_vs` 双侧对比签独立修剪保完整）；`GET /posts/{id}/package` 流式直出 `.zip` 完整发布包 | `desk_agent_personas`、`desk_agent_posts`、`desk_dreamina_tasks` |
 
@@ -64,6 +65,7 @@
 | `PATCH /api/v1/desk/members/{id}`、`POST /api/v1/desk/members/{id}/reset-password` | 超级管理员 | 修改成员角色/超管标识/所属机构（同步级联迁移本人发布账号与图文草稿 `org`）/停用启用状态，或重置初始密码（清理 `user:` 登录限流并即时吊销活跃会话；内置防自锁与保留至少 1 名活跃超管保护） |
 | `GET /api/v1/desk/accounts-overview?days=7\|30` | `admin`（按 `org` 隔离） | 返回顶部 10 项总览 `macro`、日期轴 `dates`、超 24h 未同步数 `stale_account_count` 及各账号漏斗指标与日序列 `items` |
 | `GET /api/v1/desk/accounts-overview/{account_id}/notes?days=7\|30` | `admin`（按 `org` 隔离） | 返回指定小红书账号可见笔记明细与单篇 7/30 日累计观看走势（单日快照标记 `single_snapshot: true`） |
+| `GET /api/v1/desk/hotspot-briefing`、`POST /api/v1/desk/hotspot-briefing/{topic_id}/enrich` | `admin` | 返回去重控类后的热点事件簇列表（`mode=curated\|raw_top`、`track=main\|health\|insurance\|ai\|all`、题材统计与 `folded_peers` 同类折叠）及三段式无锁实时核实提炼的 30 秒新闻背景卡、舆论焦点与 3 视角切法参考 |
 | `GET /api/v1/desk/dispatch?day=today\|yesterday&include_extra=false\|true` | `admin`（按 `org` 隔离） | 返回当日/昨日 `hot_pool`（24h 实时红线）、`evergreen_pool`、`ai_status` 及在用发布账号的每日推荐排期 `accounts`（默认 `include_extra=false` 聚焦健康与保险赛道，隐藏课外 AI 赛道） |
 | `PUT /api/v1/desk/dispatch/topics/{topic_id}/pool` | 总部 `admin` / 超级管理员 | 请求体 `{"pool": "hot"\|"evergreen"\|"dismissed", "day": "today"\|"yesterday"}`，按日调整全局话题池分类并自动重排未锁定 `ai` 槽位 |
 | `POST /api/v1/desk/dispatch/refresh` | 总部 `admin` / 超级管理员 | 请求体 `{"day": "today"\|"yesterday", "use_grok": true}`，保留 `confirmed/drafted` 与已移出槽位，刷新未锁定 `ai` 推荐（未配置 `XAI_API_KEY` 自动降级本地规则） |
@@ -91,7 +93,7 @@
   - `#hotspot-dispatch`：热点分配一览表（`overview-boards.js`、`overview-boards.css`）
   - `#spark-studio`：火种工坊（`enterprise-hub.js`、`enterprise-hub.css`）
   - `#platform-insights`：平台洞察（`enterprise-hub.js`、`enterprise-hub.css`）
-  - `#hotspot-workspace` / 默认空 hash：热点走势与榜单筛选（`dashboard.js`、`matrix.js`）
+  - `#hotspot-workspace` / 默认空 hash：热点走势午会速览与榜单筛选（`dashboard.js`、`hotspot-briefing.js`、`hotspot-briefing.css`、`matrix.js`）
   - `#accounts-overview`：小红书紧凑表（`overview-boards.js`、`overview-boards.css`）
   - `#creator-desk`：创作与复盘（位于 `#hotspot-workspace` 下方，`desk.js`）
   - `#publishing-accounts` / `#publishing-account/{id}`：账号管理与单号同步详情（`publishing-accounts.js`、`xhs-notes.js`）
@@ -108,8 +110,9 @@
 在仓库根目录执行（需安装 `fastapi`、`pydantic`、`uvicorn`、`pytest`、`httpx` 与 `node`）：
 
 ```bash
-PYTHONPATH=. pytest tests/test_hotspot_cloud.py tests/test_hotspot_desk.py tests/test_hotspot_note_ingest.py tests/test_hotspot_douyin_ingest.py tests/test_trend_monitor.py tests/test_hotspot_overview_boards.py tests/test_hotspot_enterprise_hub.py tests/test_hotspot_agent_studio.py tests/test_hotspot_rbac_and_members.py -q
+PYTHONPATH=. pytest tests/test_hotspot_cloud.py tests/test_hotspot_desk.py tests/test_hotspot_note_ingest.py tests/test_hotspot_douyin_ingest.py tests/test_trend_monitor.py tests/test_hotspot_overview_boards.py tests/test_hotspot_enterprise_hub.py tests/test_hotspot_agent_studio.py tests/test_hotspot_rbac_and_members.py tests/test_hotspot_briefing.py -q
 node --check easel/trends/cloud_static/dashboard.js
+node --check easel/trends/cloud_static/hotspot-briefing.js
 node --check easel/trends/cloud_static/publishing-accounts.js
 node --check easel/trends/cloud_static/member-admin.js
 node --check easel/trends/cloud_static/overview-boards.js

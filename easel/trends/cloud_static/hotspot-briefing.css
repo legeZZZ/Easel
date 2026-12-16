@@ -1,0 +1,532 @@
+/* Hotspot Briefing & Daily Huddle View Styles */
+.briefing-mode-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  margin-bottom: 12px;
+}
+
+.briefing-mode-switch {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fff;
+}
+
+.briefing-mode-switch button {
+  min-height: 38px;
+  padding: 6px 14px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: #fff;
+  color: var(--muted);
+  font-weight: 700;
+  font-size: .9rem;
+}
+
+.briefing-mode-switch button:hover {
+  background: #edf5f6;
+  color: var(--ink);
+}
+
+.briefing-mode-switch button[aria-pressed="true"] {
+  background: #13283b;
+  color: #fff;
+}
+
+.briefing-theme-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--line);
+  background: #f8fbfc;
+}
+
+.briefing-theme-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid #cbd9e3;
+  background: #fff;
+  color: #274763;
+  font-size: .81rem;
+  font-weight: 650;
+}
+
+.briefing-theme-chip:hover {
+  border-color: #6ca9ae;
+  background: #f1f9f9;
+}
+
+.briefing-theme-chip[aria-pressed="true"] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+.briefing-theme-chip small {
+  opacity: .85;
+  font-weight: 500;
+  font-size: .76rem;
+}
+
+/* Left event cards */
+.briefing-item-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px 7px;
+  margin-bottom: 4px;
+}
+
+.tag-theme {
+  background: #e6f2f5;
+  color: #0e525c;
+  border: 1px solid #bfe0e5;
+  padding: 1px 7px;
+  border-radius: 5px;
+  font-size: .76rem;
+  font-weight: 700;
+}
+
+.tag-theme[data-theme="weather_safety"] { background: #e8f1fd; color: #1b4d91; border-color: #c5dbf9; }
+.tag-theme[data-theme="clinical_alert"] { background: #fdecec; color: #9a2424; border-color: #f5c6c6; }
+.tag-theme[data-theme="diet_rumor"] { background: #fef4e6; color: #8c4a08; border-color: #f6dab3; }
+.tag-theme[data-theme="policy_insurance"] { background: #eaeefc; color: #2b3f96; border-color: #c7d1f6; }
+.tag-theme[data-theme="chronic_checkup"] { background: #e6f6f0; color: #155c44; border-color: #bce6d7; }
+.tag-theme[data-theme="daily_accident"] { background: #fff0e6; color: #963b12; border-color: #f5cdb6; }
+.tag-theme[data-theme="work_mental"] { background: #f2ecfb; color: #543188; border-color: #dac9f4; }
+.tag-theme[data-theme="ai_tech"] { background: #eef2f6; color: #2c4057; border-color: #cbd6e2; }
+
+.tag-merged {
+  background: #f2f5f8;
+  color: #465b70;
+  font-size: .75rem;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-weight: 600;
+}
+
+.briefing-item-title {
+  display: block;
+  font-size: .98rem;
+  font-weight: 750;
+  line-height: 1.42;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.briefing-item-oneliner {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  margin-top: 4px;
+  color: #365068;
+  font-size: .84rem;
+  line-height: 1.45;
+}
+
+.briefing-item-oneliner.is-muted {
+  color: #6d7f91;
+}
+
+.briefing-item-meta {
+  display: block;
+  margin-top: 5px;
+  color: #5f7285;
+  font-size: .79rem;
+}
+
+.briefing-fold-row {
+  background: #f6fafb;
+  border-top: 1px dashed #d3e1e8 !important;
+}
+
+.briefing-fold-toggle {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 14px 8px 36px;
+  border: 0;
+  background: transparent;
+  color: #0f5f68;
+  font-size: .83rem;
+  font-weight: 700;
+  text-align: left;
+}
+
+.briefing-fold-toggle:hover {
+  background: #eaf5f6;
+}
+
+.ranked-topic.is-folded-peer {
+  background: #fbfdfe;
+  padding-left: 22px;
+  border-left: 3px solid #8ec3c8;
+}
+
+.ranked-topic.is-folded-peer:hover,
+.ranked-topic.is-folded-peer[aria-pressed="true"] {
+  background: #eaf6f7;
+}
+
+/* Right pane: News Background & Huddle Flow */
+.briefing-detail-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.briefing-detail-head h2 {
+  font-size: 1.22rem;
+  line-height: 1.4;
+}
+
+.briefing-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.briefing-context-card {
+  padding: 14px 16px;
+  display: grid;
+  gap: 12px;
+  border-bottom: 1px solid var(--line);
+  background: linear-gradient(180deg, #ffffff 0%, #fafdfe 100%);
+}
+
+.briefing-block {
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid #dce7ee;
+  background: #fff;
+}
+
+.briefing-block-focus {
+  background: #fffaf2;
+  border-color: #f2dec0;
+}
+
+.briefing-block-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.briefing-block-label {
+  font-size: .84rem;
+  font-weight: 800;
+  color: #154d57;
+  letter-spacing: .01em;
+}
+
+.briefing-block-focus .briefing-block-label {
+  color: #874908;
+}
+
+.briefing-status-badge {
+  font-size: .75rem;
+  font-weight: 650;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #eaf4f4;
+  color: #155c63;
+}
+
+.briefing-status-badge[data-status="headline_only"] {
+  background: #f2f4f7;
+  color: #5a6b7c;
+}
+
+.briefing-status-badge[data-status="loading"] {
+  background: #e8f1fd;
+  color: #1f5599;
+}
+
+.briefing-body-text {
+  margin: 0;
+  color: #172b3f;
+  font-size: .96rem;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+
+.briefing-sources-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed #e3ecf1;
+  font-size: .81rem;
+}
+
+.briefing-sources-row span.src-caption {
+  color: var(--muted);
+  font-weight: 650;
+}
+
+.briefing-source-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 5px;
+  background: #f1f6f9;
+  color: #1c5368;
+  text-decoration: none;
+  font-weight: 600;
+}
+
+.briefing-source-pill:hover {
+  background: #e1eff4;
+  text-decoration: underline;
+}
+
+.briefing-variants {
+  padding: 10px 12px;
+  border-radius: 9px;
+  background: #f5f9fb;
+  border: 1px solid #dde7ee;
+}
+
+.briefing-variants-title {
+  font-size: .8rem;
+  font-weight: 750;
+  color: #42586e;
+  margin-bottom: 6px;
+}
+
+.briefing-variants-list {
+  display: grid;
+  gap: 5px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.briefing-variants-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+  font-size: .85rem;
+  line-height: 1.4;
+}
+
+.briefing-variant-plat {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: #e4edf3;
+  color: #26445f;
+  font-size: .75rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+/* Collapsible multi-perspective angles for huddle training */
+.briefing-angles-section {
+  border-bottom: 1px solid var(--line);
+}
+
+.briefing-angles-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 11px 16px;
+  background: #f6fbfb;
+}
+
+.briefing-reveal-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 14px;
+  border-radius: 8px;
+  border: 1px solid #67aeb2;
+  background: #fff;
+  color: #0a5861;
+  font-weight: 750;
+  font-size: .9rem;
+}
+
+.briefing-reveal-btn:hover {
+  background: #e6f6f5;
+}
+
+.briefing-always-open {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: .82rem;
+  font-weight: 600;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.briefing-always-open input {
+  width: auto;
+  min-height: auto;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.briefing-angles-body {
+  padding: 12px 16px 16px;
+  display: grid;
+  gap: 12px;
+}
+
+.briefing-multi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr));
+  gap: 10px;
+}
+
+.briefing-role-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 11px 12px;
+  border-radius: 9px;
+  border: 1px solid #d3e2e9;
+  background: #fbfdfe;
+}
+
+.briefing-role-tag {
+  align-self: flex-start;
+  padding: 2px 8px;
+  border-radius: 5px;
+  background: #e3f3f3;
+  color: #0e5861;
+  font-size: .76rem;
+  font-weight: 750;
+}
+
+.briefing-role-card h4 {
+  margin: 0;
+  font-size: .94rem;
+  line-height: 1.42;
+  color: var(--ink);
+}
+
+.briefing-role-card p {
+  margin: 0;
+  font-size: .82rem;
+  line-height: 1.5;
+  color: #4b5f73;
+}
+
+.briefing-role-use {
+  margin-top: auto;
+  align-self: flex-start;
+  padding: 3px 8px;
+  font-size: .78rem;
+}
+
+/* Quick Spark Idea Capture */
+.briefing-spark-box {
+  padding: 12px 16px;
+  background: #f9fbfd;
+  border-bottom: 1px solid var(--line);
+}
+
+.briefing-spark-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.briefing-spark-head strong {
+  font-size: .88rem;
+  color: #163a4a;
+}
+
+.briefing-spark-head small {
+  color: var(--muted);
+  font-size: .79rem;
+}
+
+.briefing-spark-row {
+  display: grid;
+  grid-template-columns: minmax(180px, 1fr) 118px 94px auto;
+  gap: 7px;
+  align-items: center;
+}
+
+.briefing-spark-row input,
+.briefing-spark-row select {
+  min-height: 36px;
+  padding: 5px 9px;
+  font-size: .88rem;
+}
+
+.briefing-spark-row button {
+  min-height: 36px;
+  margin-top: 0;
+  white-space: nowrap;
+}
+
+.briefing-spark-feedback {
+  margin-top: 7px;
+  font-size: .83rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.briefing-spark-feedback.is-ok {
+  color: #155c44;
+  font-weight: 650;
+}
+
+.briefing-trend-fold > summary {
+  font-weight: 700;
+  font-size: .88rem;
+  padding: 4px 0;
+}
+
+.legacy-options-fold {
+  padding: 8px 0 0;
+  border-top: 1px dashed var(--line);
+}
+
+.legacy-options-fold > summary {
+  font-size: .84rem;
+  font-weight: 650;
+}
+
+@media (max-width: 720px) {
+  .briefing-spark-row {
+    grid-template-columns: 1fr 1fr;
+  }
+  .briefing-spark-row input {
+    grid-column: 1 / -1;
+  }
+}

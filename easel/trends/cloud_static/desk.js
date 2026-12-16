@@ -146,7 +146,8 @@ const editorialDesk = (() => {
   }
 
   async function syncOptions() {
-    if ($('topic-options').hidden) return;
+    const anglesBody = $('briefing-angles-body');
+    if ($('topic-options').hidden || (anglesBody && anglesBody.hidden)) return;
     const user = state.user;
     const topic = state.topic;
     const snapshot_id = displayedSnapshotId();
@@ -186,6 +187,7 @@ const editorialDesk = (() => {
   }
 
   function showTopicTab(tab, focus = false) {
+    if (!tab || !$('topic-tabs')) return;
     const options = tab.id === 'options-tab';
     for (const item of $('topic-tabs').querySelectorAll('button')) {
       item.setAttribute('aria-selected', String(item === tab));
@@ -206,7 +208,9 @@ const editorialDesk = (() => {
     $('selection-status').hidden = true;
     if (claimDialog.open) claimDialog.close();
     claimTarget = null;
-    showTopicTab($('trend-tab'));
+    if ($('topic-tabs') && $('trend-tab')) {
+      showTopicTab($('trend-tab'));
+    }
   }
 
   async function openClaim(option, source) {
@@ -674,18 +678,20 @@ const editorialDesk = (() => {
       $('username').focus();
     } catch (error) { showError(error); }
   });
-  $('topic-tabs').addEventListener('click', event => {
-    const tab = event.target.closest('[role="tab"]');
-    if (tab) showTopicTab(tab);
-  });
-  $('topic-tabs').addEventListener('keydown', event => {
-    const tab = event.target.closest('[role="tab"]');
-    if (!tab || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
-    event.preventDefault();
-    const id = event.key === 'Home' ? 'trend-tab' : event.key === 'End' ? 'options-tab'
-      : tab.id === 'trend-tab' ? 'options-tab' : 'trend-tab';
-    showTopicTab($(id), true);
-  });
+  if ($('topic-tabs')) {
+    $('topic-tabs').addEventListener('click', event => {
+      const tab = event.target.closest('[role="tab"]');
+      if (tab) showTopicTab(tab);
+    });
+    $('topic-tabs').addEventListener('keydown', event => {
+      const tab = event.target.closest('[role="tab"]');
+      if (!tab || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+      event.preventDefault();
+      const id = event.key === 'Home' ? 'trend-tab' : event.key === 'End' ? 'options-tab'
+        : tab.id === 'trend-tab' ? 'options-tab' : 'trend-tab';
+      showTopicTab($(id), true);
+    });
+  }
   for (const id of ['owner-filter', 'direction-filter', 'publication-filter']) {
     $(id).addEventListener('change', () => { void load(); });
   }

@@ -65,12 +65,31 @@ function boardKindScope() {
   return state.platform ? 'platform' : 'recommendation';
 }
 
+function syncBriefingChromeForArchiveMode(isRawArchive) {
+  const raw = Boolean(isRawArchive);
+  if ($('briefing-themes') && raw) $('briefing-themes').hidden = true;
+  if ($('briefing-context-card')) $('briefing-context-card').hidden = raw;
+  if ($('briefing-angles-section')) $('briefing-angles-section').hidden = raw;
+  if ($('briefing-spark-box')) $('briefing-spark-box').hidden = raw;
+  if (raw) {
+    if ($('briefing-detail-theme')) $('briefing-detail-theme').hidden = true;
+    if ($('briefing-refresh-btn')) $('briefing-refresh-btn').hidden = true;
+    if ($('trend-disclosure')) $('trend-disclosure').open = true;
+  }
+}
+
 async function toggleArchiveBoard() {
   const fallback = currentFallback();
   if (!fallback) return;
   if (currentArchiveBoard()) {
     state.archiveBoard = null;
+    syncBriefingChromeForArchiveMode(false);
     clearTrend();
+    if (typeof hotspotBriefing !== 'undefined' && hotspotBriefing.isActiveView()) {
+      syncSnapshotChrome();
+      void hotspotBriefing.loadAndRender({ preserveSelection: false });
+      return;
+    }
     renderBoard();
     if (!currentSpotlight()) void loadSpotlight();
     return;
@@ -96,6 +115,7 @@ async function toggleArchiveBoard() {
       });
     }
     state.archiveBoard = {key, topics};
+    syncBriefingChromeForArchiveMode(true);
     clearTrend();
     renderBoard();
   } catch (error) {
@@ -106,7 +126,7 @@ async function toggleArchiveBoard() {
 }
 
 function renderTrack() {
-  for (const button of $('tracks').querySelectorAll('button')) {
+  for (const button of $('tracks').querySelectorAll('button[data-track]')) {
     button.setAttribute('aria-pressed', String(button.dataset.track === state.track));
   }
   $('angle-filter').replaceChildren(
@@ -115,6 +135,19 @@ function renderTrack() {
   );
   $('angle-filter').value = state.angleFilter;
   $('insurance-track-intro').hidden = state.track !== 'insurance';
+}
+
+function syncSnapshotChrome() {
+  const snapshot = currentSnapshot();
+  const platforms = snapshot?.platforms || [];
+  $('last-check').textContent = snapshot
+    ? `快照时段 ${formatted(snapshot.scheduled_at)} · 采集完成 ${formatted(snapshot.captured_at)}（北京时间）`
+    : '等待首轮小时快照';
+  renderPlatforms(platforms);
+  const fallback = currentFallback();
+  const rawBoard = currentArchiveBoard();
+  $('archive-toggle').hidden = !fallback;
+  $('archive-toggle').textContent = rawBoard ? '返回事件精选' : '查看归档原榜';
 }
 
 async function api(path, method = 'GET', data) {
@@ -180,6 +213,7 @@ function unlock(visible) {
     state.spotlight.clear();
     state.pendingSpotlight.clear();
     state.archiveBoard = null;
+    syncBriefingChromeForArchiveMode(false);
     state.angleFilter = '';
     state.batchId = '';
     state.markRevision++;
@@ -197,6 +231,7 @@ function unlock(visible) {
     $('desk-cases').replaceChildren();
     $('review-notes').replaceChildren();
     $('review-notes-more').hidden = true;
+    if (typeof hotspotBriefing !== 'undefined') hotspotBriefing.reset();
     if (typeof agentStudio !== 'undefined') agentStudio.reset();
     publishingDesk.reset();
     matrixDesk.reset();
@@ -231,10 +266,17 @@ async function loadDashboard() {
     unlock(true);
     $('snapshot').replaceChildren(...data.snapshots.map(row => new Option(formatted(row.scheduled_at), row.id, false, row.id === state.snapshotId)));
     $('snapshot').disabled = !data.snapshots.length;
-    const currentTopic = state.topic;
-    renderBoard();
-    if (currentTopic && currentTopic === state.topic) void loadTrend();
-    await Promise.all([loadMarks(revision), loadStorage(revision), loadSpotlight(revision)]);
+    if (typeof hotspotBriefing !== 'undefined' && hotspotBriefing.isActiveView()) {
+      syncSnapshotChrome();
+      const trendFold = $('trend-disclosure');
+      if (state.topic && trendFold?.open) void loadTrend();
+      await Promise.all([loadMarks(revision), loadStorage(revision), hotspotBriefing.loadAndRender({ preserveSelection: true })]);
+    } else {
+      const currentTopic = state.topic;
+      renderBoard();
+      if (currentTopic && currentTopic === state.topic) void loadTrend();
+      await Promise.all([loadMarks(revision), loadStorage(revision), loadSpotlight(revision)]);
+    }
   } catch (error) {
     if (revision === state.revision || !state.user) showError(error);
   } finally {
@@ -246,6 +288,12 @@ function pickPlatform(platform) {
   if (state.platform === platform) return;
   state.platform = platform;
   state.archiveBoard = null;
+  syncBriefingChromeForArchiveMode(false);
+  if (typeof hotspotBriefing !== 'undefined' && hotspotBriefing.isActiveView()) {
+    syncSnapshotChrome();
+    void hotspotBriefing.loadAndRender({ preserveSelection: false });
+    return;
+  }
   clearTrend();
   renderBoard();
   if (!currentSpotlight()) void loadSpotlight();
@@ -324,7 +372,7 @@ function renderBoard() {
   $('angle-filter').value = state.angleFilter;
   $('unmatched-toggle').setAttribute('aria-pressed', String(unmatched));
   $('archive-toggle').hidden = !fallback;
-  $('archive-toggle').textContent = rawBoard ? '返回赛道候选' : '查看归档原榜';
+  $('archive-toggle').textContent = rawBoard ? '返回事件精选' : '查看归档原榜';
   const tags = currentSpotlight();
   const ranked = [...(tags?.values() || [])];
   renderBatches(ranked);
@@ -497,11 +545,17 @@ function clearTrend() {
   $('trend-status').textContent = '';
   $('legend').replaceChildren();
   $('point-detail').hidden = true;
+  const canvas = $('chart');
+  if (canvas) {
+    const ctx = canvas.getContext('2d');
+    if (ctx) ctx.clearRect(0, 0, canvas.width, canvas.height);
+  }
   drawChart();
 }
 
 async function loadTrend() {
-  if (!state.topic) return;
+  const requestedTopic = state.topic;
+  if (!requestedTopic) return;
   const revision = ++state.trendRevision;
   try {
     const hour = 3600000;
@@ -511,8 +565,8 @@ async function loadTrend() {
       start: new Date(end - state.hours * hour).toISOString(),
       end: new Date(end).toISOString(),
     });
-    const data = await api(`/topics/${state.topic}/trajectory?${params}`);
-    if (revision !== state.trendRevision) return;
+    const data = await api(`/topics/${requestedTopic}/trajectory?${params}`);
+    if (revision !== state.trendRevision || requestedTopic !== state.topic) return;
     state.chart = data;
     $('topic-title').textContent = data.title;
     const series = data.series.filter(item => item.points.some(point => point.rank !== null));
@@ -725,6 +779,7 @@ $('tracks').addEventListener('click', event => {
   history.replaceState(null, '', url);
   state.platform = '';
   state.archiveBoard = null;
+  syncBriefingChromeForArchiveMode(false);
   state.angleFilter = '';
   state.batchId = '';
   $('query').value = '';
@@ -739,16 +794,33 @@ $('tracks').addEventListener('click', event => {
 $('snapshot').addEventListener('change', () => {
   state.snapshotId = Number($('snapshot').value);
   state.archiveBoard = null;
+  syncBriefingChromeForArchiveMode(false);
+  if (typeof hotspotBriefing !== 'undefined' && hotspotBriefing.isActiveView()) {
+    syncSnapshotChrome();
+    void hotspotBriefing.loadAndRender({ preserveSelection: false });
+    return;
+  }
   clearTrend();
   renderBoard();
   void loadSpotlight();
 });
-$('query').addEventListener('input', renderBoard);
+$('query').addEventListener('input', () => {
+  if (typeof hotspotBriefing !== 'undefined' && hotspotBriefing.isActiveView()) {
+    hotspotBriefing.renderList({ preserveSelection: true });
+    return;
+  }
+  renderBoard();
+});
 $('range').addEventListener('click', event => {
   const hours = event.target.dataset.hours;
   if (!hours) return;
   state.hours = Number(hours);
   for (const choice of $('range').querySelectorAll('button')) choice.setAttribute('aria-pressed', String(choice.dataset.hours === hours));
+  if (typeof hotspotBriefing !== 'undefined' && hotspotBriefing.isActiveView()) {
+    void hotspotBriefing.loadAndRender({ preserveSelection: true });
+    if ($('trend-disclosure')?.open) void loadTrend();
+    return;
+  }
   renderBoard();
   void loadSpotlight();
   void loadTrend();

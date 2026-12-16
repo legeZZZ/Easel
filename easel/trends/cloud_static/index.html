@@ -5,12 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light">
   <title>AIMCN 运营工作台 · 热点雷达与矩阵看板</title>
-  <link rel="stylesheet" href="/static/dashboard.css?v=rbac-1">
+  <link rel="stylesheet" href="/static/dashboard.css?v=briefing-2">
+  <link rel="stylesheet" href="/static/hotspot-briefing.css?v=briefing-2">
   <link rel="stylesheet" href="/static/lingxi-report.css?v=1">
   <link rel="stylesheet" href="/static/overview-boards.css?v=overview-boards-4">
   <link rel="stylesheet" href="/static/enterprise-hub.css?v=enterprise-hub-2">
   <link rel="stylesheet" href="/static/agent-studio.css?v=agent-studio-4">
-  <script defer src="/static/dashboard.js?v=rbac-1"></script>
+  <script defer src="/static/dashboard.js?v=briefing-2"></script>
+  <script defer src="/static/hotspot-briefing.js?v=briefing-2"></script>
   <script defer src="/static/matrix.js?v=rbac-1"></script>
   <script defer src="/static/xhs-notes.js?v=rbac-1"></script>
   <script defer src="/static/lingxi-report.js?v=1"></script>
@@ -19,7 +21,7 @@
   <script defer src="/static/agent-studio.js?v=agent-studio-9"></script>
   <script defer src="/static/publishing-accounts.js?v=rbac-1"></script>
   <script defer src="/static/member-admin.js?v=rbac-2"></script>
-  <script defer src="/static/desk.js?v=rbac-1"></script>
+  <script defer src="/static/desk.js?v=briefing-1"></script>
 </head>
 <body>
   <header class="masthead">
@@ -87,10 +89,17 @@
       </div>
       <p id="password-saved" role="status" hidden>密码已更新。下次请使用新密码登录。</p>
       <p id="workspace-status" class="error" role="status" hidden></p>
-      <div id="tracks" class="track-switch" role="group" aria-label="选题赛道">
-        <button type="button" data-track="health" aria-pressed="true">健康赛道</button>
-        <button type="button" data-track="ai" aria-pressed="false">AI 赛道</button>
-        <button type="button" data-track="insurance" aria-pressed="false">健康保险职业人</button>
+      <div class="briefing-mode-bar">
+        <div id="briefing-mode-switch" class="briefing-mode-switch" role="group" aria-label="热点展示池">
+          <button type="button" data-mode="curated" aria-pressed="true">🔥 今日可切入事件精选</button>
+          <button type="button" data-mode="raw_top" aria-pressed="false">🌐 全网热榜 Top 30</button>
+        </div>
+        <div id="tracks" class="track-switch" role="group" aria-label="选题赛道" style="margin:0">
+          <button type="button" data-brief-track="main" aria-pressed="true">健康 + 保障主力</button>
+          <button type="button" data-brief-track="health" aria-pressed="false">仅健康生活</button>
+          <button type="button" data-brief-track="insurance" aria-pressed="false">健康保险职业人</button>
+          <button type="button" data-brief-track="ai" aria-pressed="false">AI 赛道</button>
+        </div>
       </div>
       <details id="insurance-track-intro" hidden>
         <summary>保险账号定位与写作边界</summary>
@@ -99,10 +108,10 @@
       </details>
       <div class="controls surface">
         <div><label for="snapshot">小时快照</label><select id="snapshot"></select></div>
-        <div><label for="query">搜索热点或切入点</label><input id="query" type="search" placeholder="输入热点或切入点关键词"></div>
+        <div><label for="query">搜索热点、背景或切口</label><input id="query" type="search" placeholder="输入热点事件、题材或关键词筛选"></div>
       </div>
       <div id="range" class="segments shared-range" role="group" aria-label="榜单与走势时间窗口">
-        <span>榜单与走势</span>
+        <span>时间窗口</span>
         <button data-hours="6" aria-pressed="false">6 小时</button><button data-hours="24" aria-pressed="true">24 小时</button><button data-hours="72" aria-pressed="false">3 天</button><button data-hours="168" aria-pressed="false">7 天</button>
       </div>
       <section class="surface platform-switcher" aria-label="平台筛选">
@@ -115,13 +124,14 @@
 
       <div class="main-grid">
         <section class="surface ranking" aria-labelledby="ranking-title">
-          <div class="section-head"><div><h2 id="ranking-title">跨平台热点</h2><p id="ranking-caption"></p></div><button id="archive-toggle" type="button" class="quiet" hidden>查看归档原榜</button></div>
-          <div id="board-kind" class="segments" role="group" aria-label="热点类型">
+          <div class="section-head"><div><h2 id="ranking-title">今日可切入事件精选</h2><p id="ranking-caption"></p></div><button id="archive-toggle" type="button" class="quiet" hidden>查看归档原榜</button></div>
+          <div id="briefing-themes" class="briefing-theme-bar" role="group" aria-label="细分题材筛选" hidden></div>
+          <div id="board-kind" class="segments" role="group" aria-label="热点类型" hidden>
             <button type="button" data-kind="event" aria-pressed="false">事件热点 Top 30</button>
             <button type="button" data-kind="backup" aria-pressed="false">常青与补充候选</button>
             <button type="button" data-kind="all" aria-pressed="true">全部类型</button>
           </div>
-          <div id="angle-filters" class="angle-filters">
+          <div id="angle-filters" class="angle-filters" hidden>
             <label>切入点方向<select id="angle-filter"></select></label>
             <label>推理批次<select id="inference-run"><option value="">全部批次</option></select></label>
             <div class="segments"><button id="unmatched-toggle" type="button" aria-pressed="false">未匹配 Grok</button></div>
@@ -129,29 +139,94 @@
           <ol id="ranking"></ol>
         </section>
         <section class="surface trajectory" aria-labelledby="topic-title">
-          <div class="section-head"><h2 id="topic-title">选择榜单中的话题</h2></div>
-          <div id="topic-tabs" class="topic-tabs" role="tablist" aria-label="话题详情">
-            <button id="trend-tab" type="button" role="tab" aria-selected="true" aria-controls="trend-panel">话题趋势</button>
-            <button id="options-tab" type="button" role="tab" aria-selected="false" aria-controls="topic-options" tabindex="-1">选题方向</button>
+          <div class="section-head briefing-detail-head">
+            <h2 id="topic-title">选择左侧列表中的热点事件</h2>
+            <div class="briefing-head-actions">
+              <span id="briefing-detail-theme" class="tag-theme" hidden></span>
+              <button id="briefing-refresh-btn" type="button" class="quiet" hidden>刷新背景</button>
+            </div>
           </div>
-          <div id="trend-panel" role="tabpanel" aria-labelledby="trend-tab">
-            <div class="chart-wrap"><canvas id="chart" aria-label="各平台小时排名走势"></canvas></div>
-            <div id="legend" class="legend"></div>
-            <div id="topic-sources" class="legend" aria-label="所选快照的原榜链接"></div>
-            <p id="trend-status" class="muted" role="status"></p>
-            <details id="point-detail" hidden><summary>查看逐小时数据</summary><div id="points" class="point-table"></div></details>
+
+          <div id="briefing-context-card" class="briefing-context-card">
+            <div class="briefing-block">
+              <div class="briefing-block-head">
+                <span class="briefing-block-label">📌 30 秒新闻背景（发生了什么）</span>
+                <span id="briefing-source-status" class="briefing-status-badge" data-status="pending">待选择热点</span>
+              </div>
+              <p id="briefing-what-happened" class="briefing-body-text">点选左侧任意热点，即可查看事件前因后果、网友关注槽点与多视角切入参考。</p>
+              <div id="briefing-sources-list" class="briefing-sources-row" hidden></div>
+            </div>
+
+            <div id="briefing-focus-block" class="briefing-block briefing-block-focus" hidden>
+              <div class="briefing-block-head">
+                <span class="briefing-block-label">💬 网友在吵什么 / 评论区情绪痛点</span>
+              </div>
+              <p id="briefing-public-focus" class="briefing-body-text"></p>
+            </div>
+
+            <div id="briefing-variants-block" class="briefing-variants" hidden>
+              <div class="briefing-variants-title">🔀 各平台热搜标题叫法对比（标题网感参照）</div>
+              <ul id="briefing-variants-list" class="briefing-variants-list"></ul>
+            </div>
           </div>
-          <div id="topic-options" role="tabpanel" aria-labelledby="options-tab" hidden>
-            <p id="selection-status" role="status" hidden></p>
-            <section id="topic-angles" aria-labelledby="topic-angles-heading">
-              <div class="topic-angle-header"><h3 id="topic-angles-heading">Grok 切入点</h3><span id="topic-angle-count"></span></div>
-              <div id="topic-angle-list"></div>
-            </section>
-            <section id="preset-options" aria-labelledby="options-heading">
-              <h3 id="options-heading">预设方向</h3>
-              <div id="options-list"></div>
-            </section>
-          </div>
+
+          <section id="briefing-angles-section" class="briefing-angles-section" aria-label="多视角切入参考">
+            <div class="briefing-angles-bar">
+              <button id="briefing-reveal-angles" type="button" class="briefing-reveal-btn" aria-expanded="false">👀 大家先聊 30 秒怎么切 · 点击揭晓多视角参考切口 ▾</button>
+              <label class="briefing-always-open"><input type="checkbox" id="always-open-angles"> 始终默认展开</label>
+            </div>
+            <div id="briefing-angles-body" class="briefing-angles-body" hidden>
+              <div id="briefing-multi-angles" class="briefing-multi-grid"></div>
+              <details id="legacy-options-disclosure" class="legacy-options-fold">
+                <summary>选题认领与归属矩阵（团队排期操作）</summary>
+                <div id="topic-options">
+                  <p id="selection-status" role="status" hidden></p>
+                  <section id="topic-angles" aria-labelledby="topic-angles-heading">
+                    <div class="topic-angle-header"><h3 id="topic-angles-heading">已入库切入点</h3><span id="topic-angle-count"></span></div>
+                    <div id="topic-angle-list"></div>
+                  </section>
+                  <section id="preset-options" aria-labelledby="options-heading">
+                    <h3 id="options-heading">预设方向</h3>
+                    <div id="options-list"></div>
+                  </section>
+                </div>
+              </details>
+            </div>
+          </section>
+
+          <section id="briefing-spark-box" class="briefing-spark-box" aria-label="午会灵感沉淀">
+            <div class="briefing-spark-head">
+              <strong>💡 午会碰出好切口 · 随手存入火种工坊</strong>
+              <small>自动附带当前热点标题与新闻背景</small>
+            </div>
+            <form id="briefing-spark-form" class="briefing-spark-row">
+              <input id="briefing-spark-input" name="title" maxlength="240" autocomplete="off" placeholder="输入刚才讨论出的好标题或切入灵感（回车直存）…">
+              <select id="briefing-spark-platform" name="platform" aria-label="拟发平台">
+                <option value="小红书" selected>小红书</option>
+                <option value="抖音">抖音</option>
+                <option value="微信视频号">微信视频号</option>
+                <option value="快手">快手</option>
+                <option value="全平台通用">全平台通用</option>
+              </select>
+              <select id="briefing-spark-type" name="content_type" aria-label="内容形式">
+                <option value="图文" selected>图文</option>
+                <option value="视频">视频</option>
+              </select>
+              <button id="briefing-spark-submit" type="submit" class="primary" disabled>存入火种工坊</button>
+            </form>
+            <div id="briefing-spark-feedback" class="briefing-spark-feedback" role="status" hidden></div>
+          </section>
+
+          <details id="trend-disclosure" class="briefing-trend-fold">
+            <summary>📈 查看各平台逐小时排名走势图</summary>
+            <div id="trend-panel">
+              <div class="chart-wrap"><canvas id="chart" aria-label="各平台小时排名走势"></canvas></div>
+              <div id="legend" class="legend"></div>
+              <div id="topic-sources" class="legend" aria-label="所选快照的原榜链接"></div>
+              <p id="trend-status" class="muted" role="status"></p>
+              <details id="point-detail" hidden><summary>查看逐小时数据</summary><div id="points" class="point-table"></div></details>
+            </div>
+          </details>
         </section>
       </div>
       <dialog id="claim-dialog" aria-labelledby="claim-title">

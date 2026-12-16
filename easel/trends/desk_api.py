@@ -21,6 +21,7 @@ from .agent_studio import agent_studio_router
 from .creations import generate_draft, grok_option, topic_options
 from .desk import DeskError, EditorialDesk, PASSWORD_SETUP_SECONDS, SESSION_SECONDS
 from .editorial import Track
+from .hotspot_briefing import hotspot_briefing_router
 from .hotspot_dispatch import hotspot_dispatch_router
 from .llm_client import llm_enabled_for_desk
 from .matrix import AccountMatrix, matrix_router
@@ -468,6 +469,7 @@ def desk_router(desk: EditorialDesk, read_machine, team_owner_username: str = ""
     router.include_router(publishing_accounts_router(desk, account))
     router.include_router(note_router(desk, account))
     router.include_router(accounts_overview_router(desk, admin_actor))
+    router.include_router(hotspot_briefing_router(desk, admin_actor))
     router.include_router(hotspot_dispatch_router(desk, admin_actor, hq_admin_actor))
     router.include_router(matrix_dashboard_router(desk, admin_actor))
     router.include_router(spark_studio_router(desk, admin_actor))
