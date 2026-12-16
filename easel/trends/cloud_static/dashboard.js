@@ -406,26 +406,34 @@ function renderBoard() {
     : platformTopics.filter(topic => !isEvent(topic));
   const query = $('query').value.trim().toLowerCase();
   const angleFilterOn = !rawBoard && (state.angleFilter || state.batchId);
-  const filtered = scoped.flatMap((topic, index) => {
+  const filtered = scoped.flatMap(topic => {
     const angles = matchingAngles(topic, query);
     if ((angleFilterOn && !angles.length) || (!topicTitleMatches(topic, query) && !angles.length)) return [];
-    return [[topic, index + 1, angles]];
+    return [{topic, angles}];
   });
-  const visible = limitEvents ? filtered.slice(0, 30) : filtered;
-  const historyCount = visible.filter(([topic]) => !topic.in_board).length;
-  const count = query || angleFilterOn ? `${filtered.length} 个匹配热点` : rawBoard ? `${scoped.length} 个话题`
+  // Filter members first so a matching follow-up can lead the group.
+  const groups = new Map();
+  for (const row of filtered) {
+    const key = row.topic.event_group_id ?? row.topic.topic_id;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(row);
+  }
+  const grouped = [...groups.values()];
+  const visible = limitEvents ? grouped.slice(0, 30) : grouped;
+  const historyCount = visible.filter(group => group.every(({topic}) => !topic.in_board)).length;
+  const count = grouped.length < filtered.length ? `${filtered.length} 条话题 · 聚合为 ${grouped.length} 组`
+    : query || angleFilterOn ? `${filtered.length} 个匹配热点` : rawBoard ? `${scoped.length} 个话题`
     : unmatched ? `${scoped.length} 个话题在${tracks[state.track]}赛道尚无 Grok 切入点`
     : `${scoped.length} 个${tracks[state.track]}候选`;
   const fallbackTime = fallback && (fallback.data_at || new Date(fallback.snapshot_id * 1000));
   const period = state.hours >= 72 ? `近 ${state.hours / 24} 天` : `近 ${state.hours} 小时`;
   const archivedLabel = fallback && `${rawBoard ? '沿用' : '最近归档'} ${formatted(fallbackTime)} 榜单`;
   $('ranking-caption').textContent = [archivedLabel, !rawBoard && period, tags && count,
-    visible.length < filtered.length && `显示前 ${visible.length} 条`,
+    visible.length < grouped.length && `显示前 ${visible.length} 条`,
     historyCount && `${historyCount} 个已下榜`].filter(Boolean).join(' · ');
   $('ranking-caption').title = state.platform ? '' : '微博 1.4，百度和头条 1.3，知乎 0.75，其他平台 1.0。按上榜名次和近两小时变化计分。';
-  $('ranking').replaceChildren(...visible.map(([topic, index, angles]) => {
+  function topicButton({topic, angles}, position) {
     const topicId = topic.topic_id;
-    const item = el('li');
     const button = el('button', undefined, 'ranked-topic');
     button.type = 'button';
     button.dataset.topic = String(topicId);
@@ -454,12 +462,28 @@ function renderBoard() {
     if (!state.platform) badges.append(el('span', `热度 ${topic.heat_score.toFixed(1)}`, 'tag'));
     if (badges.childElementCount) content.append(badges);
     if (angles.length) content.append(el('small', angles[0].angle, 'rank-angle-preview'));
-    button.append(el('span', String(state.platform ? topic.signals[0].rank : index), 'rank'), content);
+    button.append(el('span', String(position), 'rank'), content);
     button.addEventListener('click', () => {
       if (state.topic !== topicId) chooseTopic(topic, platforms);
       if (window.matchMedia('(max-width: 790px)').matches) $('topic-title').scrollIntoView({block: 'start'});
     });
-    item.append(button);
+    return button;
+  }
+  const expanded = new Set([...$('ranking').querySelectorAll('details[open]')].map(node => node.dataset.group));
+  $('ranking').replaceChildren(...visible.map((group, index) => {
+    const [lead, ...others] = group;
+    const item = el('li');
+    const position = state.platform ? lead.topic.signals[0].rank : index + 1;
+    item.append(topicButton(lead, position));
+    if (others.length) {
+      const details = el('details', undefined, 'event-topics');
+      details.dataset.group = String(lead.topic.event_group_id ?? lead.topic.topic_id);
+      details.open = expanded.has(details.dataset.group) || others.some(({topic}) => topic.topic_id === state.topic);
+      const sources = new Set(group.flatMap(({topic}) => topic.signals.map(signal => signal.platform)));
+      const summary = el('summary', `同一事件 · 另 ${others.length} 条话题 · 共 ${sources.size} 个平台`);
+      details.append(summary, ...others.map(row => topicButton(row, '↳')));
+      item.append(details);
+    }
     return item;
   }));
   if (!filtered.length) {
@@ -467,9 +491,10 @@ function renderBoard() {
       : unmatched ? '这份榜单没有未匹配的话题' : '这个时段暂无匹配热点';
     $('ranking').append(el('li', empty, 'empty'));
   }
-  if (tags && !visible.some(([topic]) => topic.topic_id === state.topic)) {
-    const first = visible.find(([, , angles]) => angles.length) || visible[0];
-    chooseTopic(first?.[0], platforms);
+  const members = visible.flat();
+  if (tags && !members.some(({topic}) => topic.topic_id === state.topic)) {
+    const first = members.find(({angles}) => angles.length) || members[0];
+    chooseTopic(first?.topic, platforms);
   } else {
     renderTopicSources(platforms);
     renderTopicAngles();
@@ -502,6 +527,7 @@ async function loadSpotlight(revision = state.revision) {
   try {
     const params = new URLSearchParams({track, unmatched, hours: state.hours, include_angles: 'true'});
     if (state.platform) params.set('platform', state.platform);
+    else params.set('group_events', 'true');
     const data = await api(`/spotlight/${snapshotId}?${params}`);
     if (state.user !== user) return;
     state.spotlight.set(key, new Map(data.topics.map(topic => [topic.topic_id, topic])));
@@ -537,7 +563,9 @@ function renderTopicSources(platforms) {
 
 function markSelection() {
   for (const button of $('ranking').querySelectorAll('button[data-topic]')) {
-    button.setAttribute('aria-pressed', String(Number(button.dataset.topic) === state.topic));
+    const selected = Number(button.dataset.topic) === state.topic;
+    button.setAttribute('aria-pressed', String(selected));
+    if (selected && button.closest('details')) button.closest('details').open = true;
   }
 }
 

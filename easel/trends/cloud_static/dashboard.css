@@ -68,6 +68,10 @@ input, select { width: 100%; color: var(--ink); background: #f9fcfd; border: 1px
 .ranked-topic { width: 100%; display: grid; grid-template-columns: 2ch minmax(0, 1fr); gap: 12px; cursor: pointer; padding: 11px 14px; border: 0; background: white; text-align: left; color: var(--ink); }
 .ranked-topic:hover, .ranked-topic[aria-pressed=true] { background: #eaf6f7; }
 .rank { font-variant-numeric: tabular-nums; color: var(--accent); font-weight: 750; text-align: right; }
+.event-topics { padding: 0 0 5px; border: 0; }
+.event-topics summary { padding: 6px 14px 8px calc(26px + 2ch); font-size: .86rem; font-weight: 600; }
+.event-topics .ranked-topic { padding-block: 9px; font-size: .92rem; }
+.event-topics .rank-topic-title { font-weight: 550; }
 .rank-topic-title { font-weight: 700; overflow-wrap: anywhere; }
 .ranked-topic small { display: block; color: var(--muted); font-size: .875rem; margin-top: 4px; }
 .empty { padding: 14px; }
