@@ -957,14 +957,14 @@ def _run_stage2_window_clustering_lockfree(
         return reconcile_cluster_partition([], universe_ids, heat_by_tid, verified_by_tid, fallback_tag_by_tid), ""
 
     llm_items = []
-    for c in safe_for_llm[:85]:
+    for c in safe_for_llm[:150]:
         tid = int(c["topic_id"])
         prof = profiles_by_tid.get(tid, {})
         llm_items.append({
             "id": tid,
-            "title": c["title"][:56],
+            "title": c["title"][:52],
             "heat": c["heat_score"],
-            "fact": (prof.get("one_liner") or c["best_native_summary"][:46] or c["title"][:36])[:64],
+            "fact": (prof.get("one_liner") or c["best_native_summary"][:44] or c["title"][:34])[:56],
             "draft_tag": fallback_tag_by_tid[tid],
         })
 
@@ -972,10 +972,10 @@ def _run_stage2_window_clustering_lockfree(
         parsed, used_model = call_llm_json(
             STAGE2_CLUSTER_PROMPT,
             {"hotspots": llm_items},
-            max_tokens=2600,
-            timeout=32,
-            thinking=True,
-            reasoning_effort="low",
+            max_tokens=4500,
+            timeout=40,
+            thinking=False,
+            reasoning_effort="minimal",
             required_keys=("clusters",),
             purpose="hotspot_briefing_cluster",
         )
