@@ -13,6 +13,7 @@ from math import ceil
 from pathlib import Path
 
 from .editorial import TRACK_DIRECTIONS, Track, ai_category, headline_directions, inference_track, insurance_category
+from .event_groups import annotate_event_groups
 from .monitor import MonitorSource, TrendMonitor, monitor_snapshot
 
 HOUR = 3600
@@ -282,7 +283,7 @@ class HotspotArchive:
 
     def spotlight(self, snapshot_id: int, track: Track | None = None, *, workbench: bool = False,
                   unmatched: bool = False, hours: int | None = None, platform: str | None = None,
-                  include_angles: bool = False) -> list[dict]:
+                  include_angles: bool = False, group_events: bool = False) -> list[dict]:
         active_track = track or "health"
         ranked_tracks = (active_track,) if track else ("health", "insurance")
         directions = tuple(tag for candidate in ranked_tracks for tag in TRACK_DIRECTIONS[candidate])
@@ -354,6 +355,7 @@ class HotspotArchive:
                 observed = observations.setdefault(topic_id, {}).setdefault(row["snapshot_id"], {})
                 observed.setdefault(row["platform"], row)
 
+        summaries = {}
         result = []
         for topic_id, observed in observations.items():
             last_seen = max(observed)
@@ -367,18 +369,18 @@ class HotspotArchive:
             rising = []
             momentum = 0.0
             for signal in signals:
-                platform = signal["platform"]
+                source_id = signal["platform"]
                 history = [
-                    observed.get(last_seen - offset * HOUR, {}).get(platform)
+                    observed.get(last_seen - offset * HOUR, {}).get(source_id)
                     for offset in (2, 1, 0)
                 ]
                 ranks = [point["rank"] if point is not None else None for point in history]
                 changes = [previous - next_rank for previous, next_rank in zip(ranks, ranks[1:])
                            if previous is not None and next_rank is not None]
                 if changes:
-                    momentum += PLATFORM_WEIGHTS.get(platform, 1) * sum(changes) / len(changes)
+                    momentum += PLATFORM_WEIGHTS.get(source_id, 1) * sum(changes) / len(changes)
                 if in_board and len(changes) == 2 and all(change > 0 for change in changes):
-                    rising.append({"platform": platform, "label": signal["label"], "ranks": ranks})
+                    rising.append({"platform": source_id, "label": signal["label"], "ranks": ranks})
 
             rank_points = sum(PLATFORM_WEIGHTS.get(signal["platform"], 1) * (31 - signal["rank"]) / 3
                               for signal in signals)
@@ -405,10 +407,15 @@ class HotspotArchive:
                 "signals": [{key: signal[key] for key in ("platform", "label", "rank", "title", "url")}
                             for signal in signals],
             })
+            if group_events and not platform:
+                summaries[topic_id] = max((signal["summary"] for signal in signals), key=len)
             if include_angles:
                 result[-1]["grok_angles"] = angles.get(topic_id, [])
-        return sorted(result, key=lambda topic: (-bool(topic["directions"] and not unmatched), -topic["heat_score"],
-                                                  -topic["in_board"], topic["topic_id"]))
+        result.sort(key=lambda topic: (-bool(topic["directions"] and not unmatched), -topic["heat_score"],
+                                       -topic["in_board"], topic["topic_id"]))
+        if summaries:
+            annotate_event_groups(result, summaries)
+        return result
 
     @staticmethod
     def _matched_directions(db: sqlite3.Connection, topic_ids: set[int], snapshot_id: int,

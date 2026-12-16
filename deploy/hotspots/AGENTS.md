@@ -41,6 +41,7 @@
 | --- | --- | --- |
 | `cloud.py` | FastAPI 应用工厂 `create_app`、每小时榜单抓取后台协程、Bearer 读写令牌鉴权、`/healthz` 与静态资源托管 | — |
 | `sources.py` / `monitor.py` / `archive.py` / `editorial.py` | 微博、百度、抖音、头条、知乎、小红书榜单抓取、跨平台话题归并、`health / insurance / ai` 三赛道匹配与 6h 半衰期热度评分 | `hourly_runs`、`hourly_sources`、`hourly_entries`、`inference_runs`、`inference_snapshots`、`selected_angles` |
+| `event_groups.py` | 热点走势跨平台榜单可选 `group_events=true`，基于标题、摘要及最近上榜时间标注 `event_group_id`（组内首条话题 ID）。筛选后按组展示，保留各话题的走势、原榜及切入点 | 不写库 |
 | `desk.py` / `desk_api.py` / `desk_admin.py` | **三层角色权限隔离（普通账号 `agent` / 管理员 `admin` / 超级管理员 `is_super_admin`）**、初始化账号直接开号与批量开号、密码重置、角色/机构调整（含本人发布账号与创作台草稿 `org` 级联迁移）、停用/启用会话即时吊销、一次性邀请激活、选题认领、草稿生成与编辑、发布登记、表现导入、案例审核及成员登录报表 | `desk_accounts`、`desk_sessions`、`desk_login_attempts`、`desk_activity`、`desk_choices`、`desk_choice_claims`、`desk_drafts`、`desk_publications`、`desk_metrics`、`desk_cases`、`desk_angle_notes` |
 | `publishing_accounts.py` | 团队发布账号档案（抖音、小红书、微信视频号、快手四平台名称、所属机构 `org`、当前粉丝数 `followers_count`、定位、主页链接、目标人群，含 SQLite 12 步外键安全迁移） | `desk_publishing_accounts` |
 | `orgs.py` | 总部 + 25 个分支机构标准枚举 `ORGANIZATIONS`（含深圳）、跨平台原生算法口径 `PLATFORM_META`、机构数据隔离鉴权 `effective_org_scope` 与 CSV 防公式注入 `sanitize_csv_cell` | — |
