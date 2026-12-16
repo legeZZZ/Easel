@@ -1,6 +1,7 @@
 'use strict';
 
 const hotspotBriefing = (() => {
+  const SVG_NS = 'http://www.w3.org/2000/svg';
   const statusBadges = {
     web_verified: '已核实近期报道',
     native_summary: '原榜自带导语',
@@ -9,15 +10,35 @@ const hotspotBriefing = (() => {
     safety_filtered: '原榜词条',
     degraded_retryable: '原榜线索',
   };
+  const platformColors = {
+    weibo: '#c95617',
+    baidu: '#2f54bd',
+    toutiao: '#b63130',
+    douyin: '#233853',
+    zhihu: '#1767b3',
+    xiaohongshu: '#b02e58',
+  };
+  const fallbackSeriesColors = ['#006b73', '#a14d00', '#5f43a7', '#245aa1', '#a52c59'];
+  const shortLabels = {
+    weibo: '微博',
+    baidu: '百度',
+    toutiao: '头条',
+    douyin: '抖音',
+    zhihu: '知乎',
+    xiaohongshu: '小红书',
+  };
 
-  let mode = 'curated';          // 'curated' (Grok/spotlight tracks) | 'raw_top' (raw cross-platform Top 30)
-  let briefTrack = 'main';       // 'main' (health + insurance) | 'health' | 'insurance' | 'ai'
-  let activeTheme = '';          // '' = all AI dynamic categories
+  let mode = 'curated';          // 'curated' | 'raw_top'
+  let briefTrack = 'main';       // 'main' | 'health' | 'insurance' | 'ai'
+  let activeKind = 'event';      // 'event' (时效热点事件) | 'evergreen' (常青科普话题)
+  let activeTheme = '';          // '' = all AI dynamic categories within activeKind
   const expandedClusters = new Set();
   let payload = null;
   let cardByTopicId = new Map();
   let listReqSeq = 0;
   let lastTopicSelected = null;
+  let activeDetailCard = null;
+  let hoverSlot = null;
 
   function tagPaletteIndex(tagText) {
     const str = String(tagText || '');
@@ -36,6 +57,10 @@ const hotspotBriefing = (() => {
       !isRestrictedAgent(state.user) &&
       !currentArchiveBoard()
     );
+  }
+
+  function cardKind(card) {
+    return card?.content_kind === 'evergreen' ? 'evergreen' : 'event';
   }
 
   function syncLegacyTrack(nextBriefTrack) {
@@ -78,6 +103,12 @@ const hotspotBriefing = (() => {
     return hay.includes(q);
   }
 
+  function clusterMatchesQuery(cluster, q) {
+    if (!q) return true;
+    if (matchesQuery(cluster, q)) return true;
+    return (cluster.related_items || []).some(r => matchesQuery(r, q));
+  }
+
   function renderModeAndTrackControls() {
     const modeWrap = $('briefing-mode-switch');
     if (modeWrap) {
@@ -97,24 +128,54 @@ const hotspotBriefing = (() => {
     }
   }
 
-  function renderThemeBar() {
+  function renderKindAndThemeBars(query) {
+    const items = payload?.items || [];
+    let eventCount = 0;
+    let evergreenCount = 0;
+    for (const cl of items) {
+      if (query && !clusterMatchesQuery(cl, query)) continue;
+      if (cardKind(cl) === 'evergreen') evergreenCount += 1;
+      else eventCount += 1;
+    }
+
+    const kindWrap = $('briefing-kind-switch');
+    if (kindWrap) {
+      kindWrap.hidden = false;
+      for (const btn of kindWrap.querySelectorAll('button[data-kind]')) {
+        btn.setAttribute('aria-pressed', String(btn.dataset.kind === activeKind));
+      }
+      if ($('kind-count-event')) $('kind-count-event').textContent = payload ? String(eventCount) : '';
+      if ($('kind-count-evergreen')) $('kind-count-evergreen').textContent = payload ? String(evergreenCount) : '';
+    }
+
     const bar = $('briefing-themes');
-    if (!bar) return;
-    const themes = payload?.themes || [];
+    if (!bar) return { eventCount, evergreenCount };
+
+    const kindItems = items.filter(cl => cardKind(cl) === activeKind);
+    const tagMap = new Map();
+    for (const cl of kindItems) {
+      const tg = cl.dynamic_tag || '热点速览';
+      tagMap.set(tg, (tagMap.get(tg) || 0) + 1);
+    }
+    const themes = [...tagMap.entries()]
+      .map(([theme_key, clusters]) => ({ theme_key, theme_label: theme_key, clusters }))
+      .sort((a, b) => b.clusters - a.clusters || a.theme_key.localeCompare(b.theme_key, 'zh-CN'));
+
     if (!themes.length) {
+      activeTheme = '';
       bar.hidden = true;
       bar.replaceChildren();
-      return;
+      return { eventCount, evergreenCount };
     }
     if (activeTheme && !themes.some(t => t.theme_key === activeTheme)) {
       activeTheme = '';
     }
+
     bar.hidden = false;
-    const totalClusters = payload?.total_clusters || 0;
     const allBtn = el('button', undefined, 'briefing-theme-chip');
     allBtn.type = 'button';
     allBtn.setAttribute('aria-pressed', String(!activeTheme));
-    allBtn.append(el('span', '全部分类'), el('small', String(totalClusters)));
+    allBtn.append(el('span', '全部分类'), el('small', String(kindItems.length)));
     allBtn.addEventListener('click', () => {
       if (!activeTheme) return;
       activeTheme = '';
@@ -134,6 +195,7 @@ const hotspotBriefing = (() => {
       chips.push(btn);
     }
     bar.replaceChildren(...chips);
+    return { eventCount, evergreenCount };
   }
 
   function collectDirectionLabels(card) {
@@ -156,9 +218,89 @@ const hotspotBriefing = (() => {
     return out.slice(0, 3);
   }
 
+  function buildSparklineNode(card) {
+    const pts = card.sparkline || [];
+    const totalSlots = Math.max(2, Number(payload?.trend_meta?.slots || 24));
+    if (!pts.length) return null;
+
+    const wrap = el('span', undefined, 'briefing-card-spark');
+    const svg = document.createElementNS(SVG_NS, 'svg');
+    svg.setAttribute('viewBox', '0 0 66 24');
+    svg.setAttribute('aria-hidden', 'true');
+
+    // Subtle baseline & top guide
+    for (const gy of [3, 21]) {
+      const gLine = document.createElementNS(SVG_NS, 'line');
+      gLine.setAttribute('x1', '2');
+      gLine.setAttribute('x2', '64');
+      gLine.setAttribute('y1', String(gy));
+      gLine.setAttribute('y2', String(gy));
+      gLine.setAttribute('stroke', '#e3edf2');
+      gLine.setAttribute('stroke-width', '1');
+      svg.append(gLine);
+    }
+
+    const xOf = slot => 3 + (slot / Math.max(1, totalSlots - 1)) * 60;
+    const yOf = rank => 3 + ((Math.min(30, Math.max(1, rank)) - 1) / 29) * 18;
+    const strokeColor = card.in_board ? '#0d6b73' : '#71869b';
+
+    // Split into contiguous segments (gap > 2 slots breaks line cleanly)
+    const segments = [];
+    let curSeg = [];
+    for (const [sl, rnk] of pts) {
+      if (curSeg.length && sl - curSeg[curSeg.length - 1][0] > 2) {
+        segments.push(curSeg);
+        curSeg = [];
+      }
+      curSeg.push([sl, rnk]);
+    }
+    if (curSeg.length) segments.push(curSeg);
+
+    for (const seg of segments) {
+      if (seg.length === 1) {
+        const dot = document.createElementNS(SVG_NS, 'circle');
+        dot.setAttribute('cx', xOf(seg[0][0]).toFixed(1));
+        dot.setAttribute('cy', yOf(seg[0][1]).toFixed(1));
+        dot.setAttribute('r', '2');
+        dot.setAttribute('fill', strokeColor);
+        svg.append(dot);
+      } else {
+        const poly = document.createElementNS(SVG_NS, 'polyline');
+        poly.setAttribute('fill', 'none');
+        poly.setAttribute('stroke', strokeColor);
+        poly.setAttribute('stroke-width', '1.7');
+        poly.setAttribute('stroke-linecap', 'round');
+        poly.setAttribute('stroke-linejoin', 'round');
+        poly.setAttribute(
+          'points',
+          seg.map(([sl, rnk]) => `${xOf(sl).toFixed(1)},${yOf(rnk).toFixed(1)}`).join(' ')
+        );
+        svg.append(poly);
+      }
+    }
+
+    const lastPt = pts[pts.length - 1];
+    const endDot = document.createElementNS(SVG_NS, 'circle');
+    endDot.setAttribute('cx', xOf(lastPt[0]).toFixed(1));
+    endDot.setAttribute('cy', yOf(lastPt[1]).toFixed(1));
+    endDot.setAttribute('r', '2.4');
+    endDot.setAttribute('fill', strokeColor);
+    svg.append(endDot);
+
+    const bestRank = Math.min(...pts.map(p => p[1]));
+    wrap.append(svg, el('small', `最高#${bestRank}`));
+    return wrap;
+  }
+
   function buildTopicCardNode(card, displayRank, isRelatedSub = false) {
     const li = el('li');
-    const btn = el('button', undefined, isRelatedSub ? 'ranked-topic is-related-sub' : 'ranked-topic');
+    const sparkNode = buildSparklineNode(card);
+    const cls = [
+      'ranked-topic',
+      isRelatedSub ? 'is-related-sub' : '',
+      sparkNode ? 'has-spark' : '',
+    ].filter(Boolean).join(' ');
+    const btn = el('button', undefined, cls);
     btn.type = 'button';
     btn.dataset.topic = String(card.topic_id);
     const isSelected = Number(card.topic_id) === Number(state.topic);
@@ -217,6 +359,8 @@ const hotspotBriefing = (() => {
     content.append(el('span', metaParts.join(' · '), 'briefing-item-meta'));
 
     btn.append(el('span', String(displayRank), 'rank'), content);
+    if (sparkNode) btn.append(sparkNode);
+
     btn.addEventListener('click', () => {
       selectCard(card);
       if (window.matchMedia('(max-width: 790px)').matches) {
@@ -238,7 +382,9 @@ const hotspotBriefing = (() => {
   function renderList({ preserveSelection = true } = {}) {
     if (!isActiveView()) return;
     renderModeAndTrackControls();
-    renderThemeBar();
+
+    const query = ($('query')?.value || '').trim().toLowerCase();
+    const { eventCount, evergreenCount } = renderKindAndThemeBars(query);
 
     const snapshot = currentSnapshot();
     const platforms = snapshot?.platforms || [];
@@ -248,15 +394,17 @@ const hotspotBriefing = (() => {
       ? `${platformObj?.label || '单平台'} · ${modeTitle}`
       : modeTitle;
 
-    const query = ($('query')?.value || '').trim().toLowerCase();
     const items = payload?.items || [];
     const period = state.hours >= 72 ? `近 ${state.hours / 24} 天` : `近 ${state.hours} 小时`;
+    const kindName = activeKind === 'evergreen' ? '常青科普话题' : '时效热点事件';
 
     const domRows = [];
     const visibleCards = [];
     let rankCounter = 0;
+    let foldedInKind = 0;
 
     for (const cluster of items) {
+      if (cardKind(cluster) !== activeKind) continue;
       if (activeTheme && cluster.dynamic_tag !== activeTheme) continue;
       const related = cluster.related_items || [];
       const primaryMatches = matchesQuery(cluster, query);
@@ -267,6 +415,7 @@ const hotspotBriefing = (() => {
       }
 
       rankCounter += 1;
+      foldedInKind += related.length;
       const dispRank = state.platform && cluster.signals[0] ? cluster.signals[0].rank : rankCounter;
       visibleCards.push(cluster);
       domRows.push(buildTopicCardNode(cluster, dispRank, false));
@@ -307,24 +456,33 @@ const hotspotBriefing = (() => {
       }
     }
 
-    const captionParts = [period];
-    if (payload) {
-      if (query || activeTheme) {
-        captionParts.push(`${visibleCards.length} 条匹配热点`);
-      } else {
-        captionParts.push(`${items.length} 个归类热点事件`);
-        if (payload.related_folded_count > 0) {
-          captionParts.push(`已归并折叠 ${payload.related_folded_count} 条同事件重复热搜`);
-        }
-      }
+    const captionParts = [period, `${rankCounter} 个${kindName}`];
+    if (!query && !activeTheme && foldedInKind > 0) {
+      captionParts.push(`已折叠 ${foldedInKind} 条同事件重复热搜`);
     }
-    $('ranking-caption').textContent = captionParts.join(' · ');
+    $('ranking-caption').textContent = payload ? captionParts.join(' · ') : period;
 
     if (!domRows.length) {
-      const msg = !payload ? '正在读取热点快照…'
-        : query || activeTheme ? '当前筛选条件下没有匹配的热点'
-        : '该时段暂无当前赛道匹配热点';
-      $('ranking').replaceChildren(el('li', msg, 'empty'));
+      const otherKind = activeKind === 'event' ? 'evergreen' : 'event';
+      const otherCount = otherKind === 'event' ? eventCount : evergreenCount;
+      const otherLabel = otherKind === 'event' ? '🔥 时效热点事件' : '🌿 常青科普话题';
+      const emptyLi = el('li', undefined, 'empty');
+      if (!payload) {
+        emptyLi.textContent = '正在读取热点快照…';
+      } else {
+        emptyLi.append(el('div', query || activeTheme ? `当前分类下暂无匹配的${kindName}` : `当前时段暂无${kindName}`));
+        if (otherCount > 0) {
+          const swBtn = el('button', `切换到「${otherLabel}（${otherCount}）」查看 →`, 'quiet briefing-empty-switch');
+          swBtn.type = 'button';
+          swBtn.addEventListener('click', () => {
+            activeKind = otherKind;
+            activeTheme = '';
+            renderList({ preserveSelection: false });
+          });
+          emptyLi.append(swBtn);
+        }
+      }
+      $('ranking').replaceChildren(emptyLi);
     } else {
       $('ranking').replaceChildren(...domRows);
     }
@@ -341,11 +499,139 @@ const hotspotBriefing = (() => {
     }
   }
 
-  function clearCanvasBitmap() {
-    const canvas = $('chart');
-    if (!canvas) return;
+  function seriesColor(plat, idx) {
+    return platformColors[plat] || fallbackSeriesColors[idx % fallbackSeriesColors.length];
+  }
+
+  function slotLabel(slotIdx) {
+    const meta = payload?.trend_meta;
+    if (!meta || !meta.start_snap) return '';
+    const ts = (Number(meta.start_snap) + slotIdx * Number(meta.step_sec || 3600)) * 1000;
+    return formatted(new Date(ts).toISOString());
+  }
+
+  function drawInlineMiniChart() {
+    const box = $('briefing-inline-trend');
+    const canvas = $('briefing-mini-chart');
+    if (!box || !canvas || !activeDetailCard) {
+      if (box) box.hidden = true;
+      return;
+    }
+    const series = activeDetailCard.mini_series || [];
+    if (!series.length) {
+      box.hidden = true;
+      return;
+    }
+    box.hidden = false;
+
+    const periodText = state.hours >= 72 ? `近 ${state.hours / 24} 天走势` : `近 ${state.hours}h 排名走势`;
+    if ($('briefing-mini-window')) $('briefing-mini-window').textContent = periodText;
+
+    const legendEl = $('briefing-mini-legend');
+    if (legendEl) {
+      legendEl.replaceChildren(...series.slice(0, 4).map((s, idx) => {
+        const item = el('span');
+        const dot = el('i');
+        dot.style.background = seriesColor(s.platform, idx);
+        const lastRank = s.points[s.points.length - 1]?.[1];
+        const shortName = shortLabels[s.platform] || s.label.replace(/热搜|热榜/g, '') || s.platform;
+        item.append(dot, el('span', `${shortName}${lastRank ? ` #${lastRank}` : ''}`));
+        return item;
+      }));
+    }
+
+    const rect = canvas.getBoundingClientRect();
+    const width = rect.width || 218;
+    const height = rect.height || 58;
+    const ratio = window.devicePixelRatio || 1;
+    canvas.width = Math.round(width * ratio);
+    canvas.height = Math.round(height * ratio);
     const ctx = canvas.getContext('2d');
-    if (ctx) ctx.clearRect(0, 0, canvas.width, canvas.height);
+    if (!ctx) return;
+    ctx.scale(ratio, ratio);
+    ctx.clearRect(0, 0, width, height);
+
+    const totalSlots = Math.max(2, Number(payload?.trend_meta?.slots || 24));
+    const padL = 18;
+    const padR = 6;
+    const padT = 6;
+    const padB = 7;
+    const xOf = sl => padL + (sl / Math.max(1, totalSlots - 1)) * (width - padL - padR);
+    const yOf = rnk => padT + ((Math.min(30, Math.max(1, rnk)) - 1) / 29) * (height - padT - padB);
+
+    ctx.font = '10px system-ui, sans-serif';
+    for (const rnk of [1, 15, 30]) {
+      const y = yOf(rnk);
+      ctx.strokeStyle = '#e3edf2';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(padL, y);
+      ctx.lineTo(width - padR, y);
+      ctx.stroke();
+      ctx.fillStyle = '#6b8096';
+      ctx.textAlign = 'right';
+      ctx.fillText(String(rnk), padL - 3, y + 3);
+    }
+
+    if (hoverSlot !== null && hoverSlot >= 0 && hoverSlot < totalSlots) {
+      const hx = xOf(hoverSlot);
+      ctx.strokeStyle = '#9ec5ca';
+      ctx.lineWidth = 1;
+      ctx.setLineDash([2, 2]);
+      ctx.beginPath();
+      ctx.moveTo(hx, padT - 2);
+      ctx.lineTo(hx, height - padB + 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
+    series.slice(0, 4).forEach((s, idx) => {
+      const color = seriesColor(s.platform, idx);
+      ctx.strokeStyle = color;
+      ctx.fillStyle = color;
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      let prevSlot = null;
+      for (const [sl, rnk] of s.points) {
+        const px = xOf(sl);
+        const py = yOf(rnk);
+        if (prevSlot !== null && sl - prevSlot <= 2) {
+          ctx.lineTo(px, py);
+        } else {
+          ctx.moveTo(px, py);
+        }
+        prevSlot = sl;
+      }
+      ctx.stroke();
+
+      for (const [sl, rnk] of s.points) {
+        const isLast = sl === s.points[s.points.length - 1][0];
+        const isHovered = hoverSlot === sl;
+        if (isLast || isHovered || s.points.length <= 4) {
+          ctx.beginPath();
+          ctx.arc(xOf(sl), yOf(rnk), isHovered ? 3.2 : 2.1, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    });
+
+    const hoverEl = $('briefing-mini-hover');
+    if (hoverEl) {
+      if (hoverSlot !== null) {
+        const hits = [];
+        for (const s of series.slice(0, 4)) {
+          const found = s.points.find(p => p[0] === hoverSlot);
+          if (found) {
+            const shortName = shortLabels[s.platform] || s.label.slice(0, 2);
+            hits.push(`${shortName}#${found[1]}`);
+          }
+        }
+        const tStr = slotLabel(hoverSlot).slice(-5);
+        hoverEl.textContent = hits.length ? `${tStr} ${hits.join(' ')}` : `${tStr} 未上榜`;
+      } else {
+        hoverEl.textContent = '';
+      }
+    }
   }
 
   function clearDetailView() {
@@ -353,8 +639,13 @@ const hotspotBriefing = (() => {
     state.chart = null;
     state.trendRevision++;
     lastTopicSelected = null;
+    activeDetailCard = null;
+    hoverSlot = null;
     $('topic-title').textContent = '选择左侧列表中的热点事件';
     if ($('briefing-detail-theme')) $('briefing-detail-theme').hidden = true;
+    if ($('briefing-detail-kind')) $('briefing-detail-kind').hidden = true;
+    if ($('briefing-detail-meta')) $('briefing-detail-meta').hidden = true;
+    if ($('briefing-inline-trend')) $('briefing-inline-trend').hidden = true;
     if ($('briefing-what-happened')) {
       $('briefing-what-happened').textContent = '点选左侧任意热点，即可查看核实后的新闻背景上下文与 Grok 健康/保险切入点。';
     }
@@ -362,11 +653,13 @@ const hotspotBriefing = (() => {
     if ($('briefing-variants-block')) $('briefing-variants-block').hidden = true;
     if ($('briefing-sources-list')) $('briefing-sources-list').replaceChildren();
     renderTopicAngles();
-    clearCanvasBitmap();
   }
 
   function renderDetailCard(card) {
+    activeDetailCard = card;
+    hoverSlot = null;
     $('topic-title').textContent = card.title;
+
     const themeBadge = $('briefing-detail-theme');
     if (themeBadge) {
       const tagText = card.dynamic_tag || card.theme_label || '热点速览';
@@ -374,6 +667,27 @@ const hotspotBriefing = (() => {
       themeBadge.dataset.palette = tagPaletteIndex(tagText);
       themeBadge.hidden = false;
     }
+
+    const kindBadge = $('briefing-detail-kind');
+    if (kindBadge) {
+      const ck = cardKind(card);
+      kindBadge.dataset.kind = ck;
+      kindBadge.textContent = ck === 'evergreen' ? '🌿 常青科普话题' : '🔥 时效热点事件';
+      kindBadge.hidden = false;
+    }
+
+    const metaEl = $('briefing-detail-meta');
+    if (metaEl) {
+      const sigStr = (card.signals || []).slice(0, 4).map(s => `${s.label} #${s.rank}`).join(' · ');
+      const parts = [];
+      if (!card.in_board && card.last_seen_at) parts.push(`上次在榜 ${formatted(card.last_seen_at)}`);
+      if (sigStr) parts.push(sigStr);
+      if (typeof card.heat_score === 'number') parts.push(`热度 ${card.heat_score.toFixed(1)}`);
+      metaEl.textContent = parts.join(' · ');
+      metaEl.hidden = !parts.length;
+    }
+
+    window.requestAnimationFrame(() => drawInlineMiniChart());
 
     const statusEl = $('briefing-source-status');
     if (statusEl) {
@@ -476,7 +790,6 @@ const hotspotBriefing = (() => {
       $('selection-status').hidden = true;
       state.chart = null;
       state.trendRevision++;
-      clearCanvasBitmap();
     }
 
     const platforms = currentSnapshot()?.platforms || [];
@@ -484,11 +797,6 @@ const hotspotBriefing = (() => {
     renderTopicSources(platforms);
     renderTopicAngles();
     void editorialDesk.syncOptions();
-
-    const trendFold = $('trend-disclosure');
-    if (trendFold && trendFold.open && (!isSameTopic || !state.chart)) {
-      void loadTrend();
-    }
   }
 
   async function loadAndRender({ preserveSelection = true } = {}) {
@@ -522,6 +830,13 @@ const hotspotBriefing = (() => {
         }
       }
       rebuildCardIndex(data.items || []);
+      // If switching to a track where activeKind has 0 items while the other tab has items, gently land on the non-empty tab
+      if (!preserveSelection && (data.items || []).length > 0) {
+        const hasInCurrent = data.items.some(it => cardKind(it) === activeKind);
+        if (!hasInCurrent) {
+          activeKind = activeKind === 'event' ? 'evergreen' : 'event';
+        }
+      }
       renderList({ preserveSelection });
     } catch (error) {
       if (seq === listReqSeq && state.user === activeUser) {
@@ -547,10 +862,22 @@ const hotspotBriefing = (() => {
           if (typeof syncBriefingChromeForArchiveMode === 'function') syncBriefingChromeForArchiveMode(false);
           if (typeof syncSnapshotChrome === 'function') syncSnapshotChrome();
         }
+        activeKind = 'event';
         activeTheme = '';
         expandedClusters.clear();
         payload = null;
         void loadAndRender({ preserveSelection: false });
+      });
+    }
+
+    const kindWrap = $('briefing-kind-switch');
+    if (kindWrap) {
+      kindWrap.addEventListener('click', event => {
+        const nextKind = event.target.closest('button[data-kind]')?.dataset.kind;
+        if (!nextKind || nextKind === activeKind) return;
+        activeKind = nextKind;
+        activeTheme = '';
+        renderList({ preserveSelection: false });
       });
     }
 
@@ -567,6 +894,7 @@ const hotspotBriefing = (() => {
           if (typeof syncBriefingChromeForArchiveMode === 'function') syncBriefingChromeForArchiveMode(false);
           if (typeof syncSnapshotChrome === 'function') syncSnapshotChrome();
         }
+        activeKind = 'event';
         activeTheme = '';
         expandedClusters.clear();
         const legacyChanged = syncLegacyTrack(nextBt);
@@ -579,31 +907,54 @@ const hotspotBriefing = (() => {
       });
     }
 
-    const trendFold = $('trend-disclosure');
-    if (trendFold) {
-      trendFold.addEventListener('toggle', () => {
-        if (!trendFold.open || !state.topic) return;
-        if (!state.chart || Number(state.chart.topic_id) !== Number(state.topic)) {
-          void loadTrend();
-        } else {
-          window.requestAnimationFrame(() => drawChart());
+    const miniCanvas = $('briefing-mini-chart');
+    if (miniCanvas) {
+      miniCanvas.addEventListener('mousemove', event => {
+        if (!activeDetailCard || !payload?.trend_meta) return;
+        const rect = miniCanvas.getBoundingClientRect();
+        const padL = 18;
+        const padR = 6;
+        const usable = Math.max(1, rect.width - padL - padR);
+        const totalSlots = Math.max(2, Number(payload.trend_meta.slots || 24));
+        const ratioX = Math.min(1, Math.max(0, (event.clientX - rect.left - padL) / usable));
+        const nextSlot = Math.round(ratioX * (totalSlots - 1));
+        if (nextSlot !== hoverSlot) {
+          hoverSlot = nextSlot;
+          drawInlineMiniChart();
+        }
+      });
+      miniCanvas.addEventListener('mouseleave', () => {
+        if (hoverSlot !== null) {
+          hoverSlot = null;
+          drawInlineMiniChart();
         }
       });
     }
+
+    window.addEventListener('resize', () => {
+      if (isActiveView() && activeDetailCard) {
+        drawInlineMiniChart();
+      }
+    });
   }
 
   function reset() {
     listReqSeq += 1;
     mode = 'curated';
     briefTrack = 'main';
+    activeKind = 'event';
     activeTheme = '';
     expandedClusters.clear();
     payload = null;
     cardByTopicId.clear();
     lastTopicSelected = null;
+    activeDetailCard = null;
+    hoverSlot = null;
     if ($('tracks')) $('tracks').hidden = false;
+    if ($('briefing-kind-switch')) $('briefing-kind-switch').hidden = false;
     if ($('topic-options')) $('topic-options').hidden = false;
-    if ($('trend-disclosure')) $('trend-disclosure').open = false;
+    if ($('briefing-inline-trend')) $('briefing-inline-trend').hidden = true;
+    if ($('legacy-archive-trend')) $('legacy-archive-trend').hidden = true;
   }
 
   bindEvents();

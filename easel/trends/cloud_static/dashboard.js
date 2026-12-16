@@ -67,12 +67,16 @@ function boardKindScope() {
 
 function syncBriefingChromeForArchiveMode(isRawArchive) {
   const raw = Boolean(isRawArchive);
+  if ($('briefing-kind-switch')) $('briefing-kind-switch').hidden = raw;
   if ($('briefing-themes') && raw) $('briefing-themes').hidden = true;
   if ($('briefing-context-card')) $('briefing-context-card').hidden = raw;
   if ($('topic-options')) $('topic-options').hidden = raw;
+  if ($('briefing-inline-trend') && raw) $('briefing-inline-trend').hidden = true;
+  if ($('legacy-archive-trend')) $('legacy-archive-trend').hidden = !raw;
   if (raw) {
     if ($('briefing-detail-theme')) $('briefing-detail-theme').hidden = true;
-    if ($('trend-disclosure')) $('trend-disclosure').open = true;
+    if ($('briefing-detail-kind')) $('briefing-detail-kind').hidden = true;
+    if ($('briefing-detail-meta')) $('briefing-detail-meta').hidden = true;
   }
 }
 

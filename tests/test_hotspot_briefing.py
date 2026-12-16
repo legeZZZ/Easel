@@ -205,6 +205,7 @@ class HotspotBriefingTests(unittest.TestCase):
                     if "肝癌" in title:
                         return {
                             "has_verified_fact": True,
+                            "content_kind": "event",
                             "suggested_tag": "疾病早筛与就医",
                             "one_liner": "福建男子每年体检肝功能正常，因漏查B超和甲胎蛋白确诊肝癌晚期",
                             "what_happened": "患者有乙肝病史但每年常规抽血肝功能均正常，从未加做肝脏B超与甲胎蛋白（AFP），出现症状就医时已属肝癌晚期。医生提示70%早期肝癌无痛感且肝功能可正常。",
@@ -213,6 +214,7 @@ class HotspotBriefingTests(unittest.TestCase):
                     if "山姆" in title:
                         return {
                             "has_verified_fact": True,
+                            "content_kind": "event",
                             "suggested_tag": "饮食营养与辟谣",
                             "one_liner": "蓝莓、三文鱼、橄榄油被捧为山姆抗炎三件套，营养师称有益但非神药",
                             "what_happened": "社交平台热炒山姆抗炎三件套引发抢购，临床营养专家指出天然食材确含抗炎成分，但单靠网红爆品无法抵消熬夜高糖饮食。",
@@ -221,6 +223,7 @@ class HotspotBriefingTests(unittest.TestCase):
                     if "免疫系统" in title:
                         return {
                             "has_verified_fact": True,
+                            "content_kind": "evergreen",
                             "suggested_tag": "疾病早筛与就医",
                             "one_liner": "风湿免疫科医生提示反复口腔溃疡、莫名疲乏等5种迹象警惕免疫功能紊乱",
                             "what_happened": "医生科普反复溃疡、伤口难愈、持续疲乏可能是免疫系统异常信号，并提醒免疫力讲求平衡而非盲目进补。",
@@ -229,6 +232,7 @@ class HotspotBriefingTests(unittest.TestCase):
                     if "奶茶" in title:
                         return {
                             "has_verified_fact": False,
+                            "content_kind": "event",
                             "suggested_tag": "饮食营养与辟谣",
                             "one_liner": "编造内容应被熔断",
                             "what_happened": "编造内容应被熔断",
@@ -236,6 +240,7 @@ class HotspotBriefingTests(unittest.TestCase):
                         }, "glm-5.3-flash"
                     return {
                         "has_verified_fact": False,
+                        "content_kind": "event",
                         "suggested_tag": "综合热议",
                         "one_liner": "",
                         "what_happened": "",
@@ -249,14 +254,14 @@ class HotspotBriefingTests(unittest.TestCase):
                         self.assertNotIn(202, ids_in)
                         return {
                             "clusters": [
-                                {"p": 101, "r": [102], "t": "疾病早筛与就医"},
-                                {"p": 103, "r": [], "t": "饮食营养与辟谣"},
-                                {"p": 104, "r": [], "t": "疾病早筛与就医"},
-                                {"p": 105, "r": [], "t": "饮食营养与辟谣"},
+                                {"p": 101, "r": [102], "t": "疾病早筛与就医", "k": "event"},
+                                {"p": 103, "r": [], "t": "饮食营养与辟谣", "k": "event"},
+                                {"p": 104, "r": [], "t": "疾病早筛与就医", "k": "evergreen"},
+                                {"p": 105, "r": [], "t": "饮食营养与辟谣", "k": "event"},
                             ]
                         }, "glm-5.3-flash"
                     return {
-                        "clusters": [{"p": tid, "r": [], "t": "全网热议"} for tid in ids_in]
+                        "clusters": [{"p": tid, "r": [], "t": "全网热议", "k": "event"} for tid in ids_in]
                     }, "glm-5.3-flash"
                 raise AssertionError(f"Unexpected LLM purpose: {purpose}")
 
@@ -307,11 +312,20 @@ class HotspotBriefingTests(unittest.TestCase):
                     self.assertNotIn(202, curated_ids)
                     self.assertEqual(set(curated_ids), {102, 103, 104, 105})
 
-                    # 2. Merged liver-cancer cluster (Weibo #5 high-heat 102 + related Zhihu 101) preserves BOTH Grok's health angle AND adult-insurance angle!
+                    # 2. Merged liver-cancer cluster (Weibo #5 high-heat 102 + related Zhihu 101) preserves BOTH Grok's health angle AND adult-insurance angle + event kind + mini_series!
+                    self.assertEqual(curated["kind_counts"], {"event": 3, "evergreen": 1})
+                    self.assertEqual(curated["trend_meta"]["slots"], 24)
                     liver = next(it for it in curated["items"] if it["topic_id"] == 102)
+                    self.assertEqual(liver["content_kind"], "event")
                     self.assertEqual(liver["dynamic_tag"], "疾病早筛与就医")
                     self.assertIn("甲胎蛋白", liver["what_happened"])
                     self.assertEqual([r["topic_id"] for r in liver["related_items"]], [101])
+                    self.assertTrue(len(liver["mini_series"]) >= 1)
+                    self.assertEqual(liver["mini_series"][0]["platform"], "weibo")
+                    self.assertTrue(len(liver["sparkline"]) >= 1)
+
+                    immune = next(it for it in curated["items"] if it["topic_id"] == 104)
+                    self.assertEqual(immune["content_kind"], "evergreen")
                     liver_angles = [a["angle"] for a in liver["grok_angles"]]
                     self.assertEqual(len(liver_angles), 2)
                     self.assertTrue(any("B超+AFP" in a for a in liver_angles))
@@ -350,10 +364,12 @@ class HotspotBriefingTests(unittest.TestCase):
 
         html_text = (root / "easel" / "trends" / "cloud_static" / "index.html").read_text(encoding="utf-8")
         self.assertIn("沪ICP备2026064807号-1", html_text)
-        self.assertIn("hotspot-briefing.js?v=briefing-5", html_text)
-        self.assertIn("hotspot-briefing.css?v=briefing-5", html_text)
-        self.assertIn("dashboard.js?v=briefing-5", html_text)
-        # Verify Grok angles (#topic-options / #topic-angles) are directly visible, never buried behind a blind-guess hiding button!
+        self.assertIn("hotspot-briefing.js?v=briefing-6", html_text)
+        self.assertIn("hotspot-briefing.css?v=briefing-6", html_text)
+        self.assertIn("dashboard.js?v=briefing-6", html_text)
+        self.assertIn('id="briefing-kind-switch"', html_text)
+        self.assertIn('id="briefing-mini-chart"', html_text)
+        self.assertNotIn('id="trend-disclosure"', html_text)
         self.assertNotIn("briefing-reveal-angles", html_text)
         self.assertNotIn("briefing-angles-body", html_text)
         self.assertIn('id="topic-angles"', html_text)

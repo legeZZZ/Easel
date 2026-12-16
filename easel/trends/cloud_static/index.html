@@ -5,14 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light">
   <title>AIMCN 运营工作台 · 热点雷达与矩阵看板</title>
-  <link rel="stylesheet" href="/static/dashboard.css?v=briefing-5">
-  <link rel="stylesheet" href="/static/hotspot-briefing.css?v=briefing-5">
+  <link rel="stylesheet" href="/static/dashboard.css?v=briefing-6">
+  <link rel="stylesheet" href="/static/hotspot-briefing.css?v=briefing-6">
   <link rel="stylesheet" href="/static/lingxi-report.css?v=1">
   <link rel="stylesheet" href="/static/overview-boards.css?v=overview-boards-4">
   <link rel="stylesheet" href="/static/enterprise-hub.css?v=enterprise-hub-2">
   <link rel="stylesheet" href="/static/agent-studio.css?v=agent-studio-4">
-  <script defer src="/static/dashboard.js?v=briefing-5"></script>
-  <script defer src="/static/hotspot-briefing.js?v=briefing-5"></script>
+  <script defer src="/static/dashboard.js?v=briefing-6"></script>
+  <script defer src="/static/hotspot-briefing.js?v=briefing-6"></script>
   <script defer src="/static/matrix.js?v=rbac-1"></script>
   <script defer src="/static/xhs-notes.js?v=rbac-1"></script>
   <script defer src="/static/lingxi-report.js?v=1"></script>
@@ -124,7 +124,11 @@
 
       <div class="main-grid">
         <section class="surface ranking" aria-labelledby="ranking-title">
-          <div class="section-head"><div><h2 id="ranking-title">今日可切入事件精选</h2><p id="ranking-caption"></p></div><button id="archive-toggle" type="button" class="quiet" hidden>查看归档原榜</button></div>
+          <div class="section-head"><div><h2 id="ranking-title">健康 + 保险切入热点</h2><p id="ranking-caption"></p></div><button id="archive-toggle" type="button" class="quiet" hidden>查看归档原榜</button></div>
+          <div id="briefing-kind-switch" class="briefing-kind-switch" role="group" aria-label="热点时效类型">
+            <button type="button" data-kind="event" aria-pressed="true"><span>🔥 时效热点事件</span><small id="kind-count-event"></small></button>
+            <button type="button" data-kind="evergreen" aria-pressed="false"><span>🌿 常青科普话题</span><small id="kind-count-evergreen"></small></button>
+          </div>
           <div id="briefing-themes" class="briefing-theme-bar" role="group" aria-label="细分题材筛选" hidden></div>
           <div id="board-kind" class="segments" role="group" aria-label="热点类型" hidden>
             <button type="button" data-kind="event" aria-pressed="false">事件热点 Top 30</button>
@@ -140,10 +144,24 @@
         </section>
         <section class="surface trajectory" aria-labelledby="topic-title">
           <div class="section-head briefing-detail-head">
-            <h2 id="topic-title">选择左侧列表中的热点事件</h2>
-            <div class="briefing-head-actions">
-              <span id="briefing-detail-theme" class="tag-theme" hidden></span>
+            <div class="briefing-head-main">
+              <div class="briefing-head-badges">
+                <span id="briefing-detail-theme" class="tag-theme" hidden></span>
+                <span id="briefing-detail-kind" class="tag-kind-badge" hidden></span>
+              </div>
+              <h2 id="topic-title">选择左侧列表中的热点事件</h2>
+              <p id="briefing-detail-meta" class="briefing-detail-meta" hidden></p>
             </div>
+            <aside id="briefing-inline-trend" class="briefing-inline-trend" aria-label="话题热度走势小图" hidden>
+              <div class="briefing-mini-head">
+                <span id="briefing-mini-window">近 24h 走势</span>
+                <span id="briefing-mini-hover" class="briefing-mini-hover"></span>
+              </div>
+              <div class="briefing-mini-canvas-wrap">
+                <canvas id="briefing-mini-chart" aria-label="各平台排名小走势"></canvas>
+              </div>
+              <div id="briefing-mini-legend" class="briefing-mini-legend"></div>
+            </aside>
           </div>
 
           <div id="briefing-context-card" class="briefing-context-card">
@@ -184,8 +202,7 @@
             </details>
           </div>
 
-          <details id="trend-disclosure" class="briefing-trend-fold">
-            <summary>📈 查看各平台逐小时排名走势图</summary>
+          <div id="legacy-archive-trend" hidden>
             <div id="trend-panel">
               <div class="chart-wrap"><canvas id="chart" aria-label="各平台小时排名走势"></canvas></div>
               <div id="legend" class="legend"></div>
@@ -193,7 +210,7 @@
               <p id="trend-status" class="muted" role="status"></p>
               <details id="point-detail" hidden><summary>查看逐小时数据</summary><div id="points" class="point-table"></div></details>
             </div>
-          </details>
+          </div>
         </section>
       </div>
       <dialog id="claim-dialog" aria-labelledby="claim-title">
