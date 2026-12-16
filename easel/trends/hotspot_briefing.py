@@ -30,7 +30,8 @@ SHANGHAI = timezone(timedelta(hours=8))
 BriefingMode = Literal["curated", "raw_top"]
 BriefingTrack = Literal["main", "all", "health", "insurance", "ai"]
 VALID_TRACKS = ("health", "insurance", "ai")
-RAW_TOP_EXEMPT_COUNT = 42
+RAW_TOP_EXEMPT_COUNT = 48
+MAX_CURATED_24H_POOL = 140
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS desk_ai_topic_profiles (
@@ -117,7 +118,7 @@ STAGE1_PROFILE_PROMPT = """你是健康、生活避坑与医疗保障内容团�
 
 【第一铁律：事实核实与防脑补红线】：
 1. 先核对【原榜自带导语】和【联网检索近期报道】是否确实在讲当前热搜标题所指的事件：
-   - 若既有原榜导语又有匹配报道，或其中之一能说清事件来龙去脉，置 `"has_verified_fact": true`，且 **100% 仅依据材料中明确出现的事实** 撰写 `one_liner` 与 `what_happened`，**严禁编造材料未提及的时间、地点、人物细节或数据**！
+   - 若既有原榜导语又有匹配报道，或其中之一能说清事件来龙去脉，置 `"has_verified_fact": true`，且 **100% 仅依据材料中明确出现的事实** 撰写 `one_liner` 与 `what_happened`，**严禁编造材料未提及的时间、地点、人物细节或数据**！若报道仅描述某一局部地点或受访村落的情况（如“某受访村暂无伤亡”），必须保留范围定语，严禁泛化成全局结论！
    - 若原榜无导语，且联网检索结果为空、或是同名无关事物/往年旧事串台，必须诚实置 `"has_verified_fact": false`，绝不允许凭标题脑补编故事！
 2. 严禁使用任何部署环境标签字眼，严禁官话套话。
 
@@ -157,22 +158,26 @@ STAGE1_PROFILE_PROMPT = """你是健康、生活避坑与医疗保障内容团�
 }"""
 
 STAGE2_CLUSTER_PROMPT = """你是内容团队的总编，正在为每天 15 分钟的午会整理当前 24 小时热点清单。
-输入是一批已经核实过真实新闻背景的热点（每条含 `id`、`title`、`heat`、`fact` 一句话事实、`draft_tag` 初步标签）。
-请你站在全局视角一次性完成【同一事件链归并】与【开放式动态标签收敛对齐】。
+输入是一批已经核实过真实新闻背景的热点（每条含 `id`、`title`、`heat`、`fact` 一句话事实）。
+请你站在全局视角一次性完成【同一事件链彻底归并】与【开放式动态标签收敛对齐】。
 
 【一、同一事件链 / 同一具体问题归并规则（核心！）】：
-1. **必须归并入同一簇（`primary_id` + `related_ids`）的情况**：
-   - **同一场新闻事件链的不同报道角度或后续进展**：例如“濒死病猪宰销被曝光”+“病猪肉检验员是同一个名字”+“本地红肠直播间紧急晒肉源”（同属一场问题猪肉食安事件）；或本轮全国寒潮暴雪引发的多地暴雪预警/积雪破极值/高速封路/雪天现象（把同一场寒潮降雪的衍生热搜聚成 1~2 个寒潮暴雪事件簇，避免 20 条下雪刷屏！）；
-   - **完全相同的具体问题换了种问法**：例如“男子肝功能正常却查出肝癌晚期”与“肝功能正常仍可能患肝癌”；“穿羽绒服两层比穿多层更暖”与“羽绒服里穿得越多越暖和吗”。
-   - 归并时：选信息最核心、热度最高的 1 条作为 `primary_id`，其余同事件衍生词条 ID 放入 `related_ids`。
+1. **必须彻底归并入同一簇（`primary_id` + `related_ids`）的情况**：
+   - **同一场新闻事件链的所有报道角度、衍生讨论与后续进展必须收进同一个簇，不要拆成多个碎簇**：
+     * 例如“濒死病猪宰销被曝光”+“病猪肉检验员是同一个名字”同属一场问题猪肉食安事件；
+     * 同一场地震的震情伤亡、救援进展、安置板房调拨、雪夜破冰保通等词条，必须全部归入同一个地震事件簇；
+     * 同一项民航充电宝新规的官方回应、旧产品过渡期、新国标涨价至400元、行业破局讨论，必须全部归入同一个充电宝新规事件簇；
+     * 同一轮全国寒潮暴雪引发的多地暴雪预警、积雪破极值、高速管制、融雪除冰等衍生热搜，聚成 1~2 个寒潮暴雪事件簇，避免十几条下雪刷屏；
+   - **完全相同的具体问题换了种问法**：例如“男子肝功能正常却查出肝癌晚期”与“男子肝功能检查正常却查出肝癌晚期”与“肝功能正常仍可能患肝癌”；“穿羽绒服两层比穿多层更暖”与“羽绒服里穿得越多越暖和吗”。
+   - 归并时：选信息最核心、热度最高的 1 条作为 `primary_id`，其余同事件衍生词条 ID 全部放入 `related_ids`。
 2. **绝对禁止合并（必须各自独立成簇，`related_ids: []`）的情况**：
    - **只要是两件独立的事情或两个不同的具体问题，哪怕它们同属一个大行业/大领域，也绝对不能合并！**
-   - 例如：《山姆“抗炎三件套”是智商税吗》、《看似在控糖实则巨升糖的食物》、《今年的车厘子价格大跌》虽然都和饮食消费有关，但它们是 **3 件完全独立的事**，必须各自作为独立簇展示！同理，《心脏血管堵了选支架还是搭桥》与《治疗糖尿病有望不打胰岛素》也是两个独立问题，绝不合并！
+   - 例如：《山姆“抗炎三件套”是智商税吗》、《看似在控糖实则巨升糖的食物》、《今年的车厘子品质下滑》虽然都和饮食消费有关，但它们是 **3 件完全独立的事**，必须各自独立成簇！同理，《脂肪肝发展到肝癌只有4步》与《男子肝功能正常却查出肝癌晚期》讲的是两个不同的医学知识点，也应各自独立成簇！
 
 【二、开放式动态标签归纳与措辞收敛（`tag`）】：
-1. 为每个事件簇赋予最贴合其真实事件本质的 **4~6 字动态分类标签**（不限固定枚举，随当天热点自然生成）。
-2. **同窗口近义标签对齐**：把整个列表里性质相同的独立事件簇统一成同一个干净的标签名（全表最终自然收敛出 **5~9 个** 清晰的动态标签类别，方便页面顶部生成整洁的标签筛选胶囊，不要出现一个叫“饮食安全”、另一个叫“食品卫生”的碎词）。
-3. **标签准确性自检**：每个簇的 `tag` 必须 100% 符合该簇的真实新闻内容，严禁张冠李戴（如讲免疫系统症状绝不能标成天气/气候，讲医美致残绝不能标成职场心理）。
+1. 为每个事件簇赋予最贴合其真实事件本质的 **4~6 字动态分类标签**（不锁死固定枚举，随当天热点自然生成）。
+2. **全窗口近义标签必须严格收敛对齐**：把整个列表里领域/性质相近的独立事件簇统一成同一个干净的标签名，使全表最终严格收敛在 **6~10 个** 清晰的动态标签类别以内（方便页面顶部生成整洁的标签筛选胶囊，严禁留下单条孤立的近义碎标签！）。
+3. **标签准确性自检**：每个簇的 `tag` 必须 100% 符合该簇的真实新闻内容，严禁张冠李戴（如讲免疫系统报警/肝癌早筛/肠胃镜陪诊应归入健康医疗/疾病早筛类标签，绝不能标成天气或职场；讲断骨增高致残归入健康医疗/医美避坑类，绝不能标成职场心理）。
 
 【三、完整性要求】：
 - 输入中的每一个 `id` 都必须且只能出现在某一个簇的 `primary_id` 或 `related_ids` 中，不重不漏。
@@ -957,23 +962,22 @@ def _run_stage2_window_clustering_lockfree(
         return reconcile_cluster_partition([], universe_ids, heat_by_tid, verified_by_tid, fallback_tag_by_tid), ""
 
     llm_items = []
-    for c in safe_for_llm[:75]:
+    for c in safe_for_llm[:MAX_CURATED_24H_POOL]:
         tid = int(c["topic_id"])
         prof = profiles_by_tid.get(tid, {})
         llm_items.append({
             "id": tid,
-            "title": c["title"][:48],
+            "title": c["title"][:46],
             "heat": c["heat_score"],
-            "fact": (prof.get("one_liner") or c["best_native_summary"][:42] or c["title"][:32])[:50],
-            "draft_tag": fallback_tag_by_tid[tid],
+            "fact": (prof.get("one_liner") or c["best_native_summary"][:42] or c["title"][:32])[:46],
         })
 
     try:
         parsed, used_model = call_llm_json(
             STAGE2_CLUSTER_PROMPT,
             {"hotspots": llm_items},
-            max_tokens=4500,
-            timeout=85,
+            max_tokens=6500,
+            timeout=140,
             thinking=False,
             reasoning_effort="minimal",
             allow_model_fallback=False,
@@ -1177,11 +1181,11 @@ def run_hourly_briefing_pipeline(
         if stop is not None and stop.is_set():
             return {"snapshot_id": snap_id, "aborted": True}
 
-        # Stage 2A: Global 24h AI Event-Chain Clustering & Dynamic Open Tagging for `curated` pool (top 75 heat-ranked eligible events)
+        # Stage 2A: Global 24h AI Event-Chain Clustering & Dynamic Open Tagging for `curated` pool (up to 140 eligible events across all tracks)
         curated_candidates = [
             t for t in ordered_topics
             if int(existing_profiles.get(int(t["topic_id"]), {}).get("curated_eligible") or 0) == 1
-        ][:75]
+        ][:MAX_CURATED_24H_POOL]
         raw_top_candidates = ordered_topics[:RAW_TOP_EXEMPT_COUNT]
 
         # Idempotency Short-Circuit for 60s background polling ticks within the same hour:
@@ -1420,29 +1424,40 @@ def load_window_briefing_sql_only(
 
     any_curated_profiles = any(int(p.get("curated_eligible") or 0) == 1 for p in profiles_by_tid.values())
 
-    # Filter active topics in this window slice
-    eligible_ordered: list[int] = []
-    for tid, raw_t in sorted(
-        raw_topics_map.items(),
-        key=lambda kv: (-float(kv[1]["heat_score"]), -int(kv[1]["in_board"]), int(kv[1]["best_rank"]), kv[0]),
-    ):
-        prof = profiles_by_tid.get(tid)
-        if mode == "curated":
+    # Filter active topics in this window slice.
+    # For 24h curated mode, slice [:MAX_CURATED_24H_POOL] BEFORE track_filter so active_tids is strictly covered by Stage-2 curated_candidates!
+    ordered_raw_ids = [
+        tid
+        for tid, _ in sorted(
+            raw_topics_map.items(),
+            key=lambda kv: (-float(kv[1]["heat_score"]), -int(kv[1]["in_board"]), int(kv[1]["best_rank"]), kv[0]),
+        )
+    ]
+    if mode == "curated":
+        curated_universe: list[int] = []
+        for tid in ordered_raw_ids:
+            prof = profiles_by_tid.get(tid)
             if profiles_by_tid and any_curated_profiles:
                 if not prof or int(prof.get("curated_eligible") or 0) != 1:
                     continue
+            elif prof is not None and int(prof.get("curated_eligible") or 0) == 0:
+                continue
+            curated_universe.append(tid)
+        if hours <= 24 and not platform_filter:
+            curated_universe = curated_universe[:MAX_CURATED_24H_POOL]
+        eligible_ordered: list[int] = []
+        for tid in curated_universe:
+            prof = profiles_by_tid.get(tid)
+            if profiles_by_tid and any_curated_profiles and prof is not None:
                 t_tracks = _parse_valid_tracks(prof.get("tracks_json")) or ["health"]
                 if track_filter == "main" and not any(t in ("health", "insurance") for t in t_tracks):
                     continue
                 if track_filter in VALID_TRACKS and track_filter not in t_tracks:
                     continue
-            elif prof is not None and int(prof.get("curated_eligible") or 0) == 0:
-                continue
+            eligible_ordered.append(tid)
+    else:
         # [M-1] In raw_top mode, ignore track_filter so Top 30 always displays the true cross-platform panorama
-        eligible_ordered.append(tid)
-
-    if mode == "curated" and hours <= 24:
-        eligible_ordered = eligible_ordered[:75]
+        eligible_ordered = list(ordered_raw_ids)
     active_tids: set[int] = set(eligible_ordered)
 
     # Project stored AI clusters onto active_tids (handles 6h/24h/72h/168h & single-platform slices cleanly)

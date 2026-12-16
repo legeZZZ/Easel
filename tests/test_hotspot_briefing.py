@@ -1,3 +1,4 @@
+import json
 import os
 import tempfile
 import unittest
@@ -12,7 +13,9 @@ from easel.trends.archive import HOUR, HotspotArchive, hour_id
 from easel.trends.cloud import CloudSettings, create_app
 from easel.trends.desk import EditorialDesk
 from easel.trends.hotspot_briefing import (
+    ensure_hotspot_briefing_schema,
     filter_fresh_event_snippets,
+    load_window_briefing_sql_only,
     reconcile_cluster_partition,
     run_hourly_briefing_pipeline,
 )
@@ -444,6 +447,56 @@ class HotspotBriefingTests(unittest.TestCase):
         self.assertIn("hotspot-briefing.js?v=briefing-4", html_text)
         self.assertIn("hotspot-briefing.css?v=briefing-4", html_text)
         self.assertNotIn("briefing-refresh-btn", html_text)
+
+    def test_curated_24h_pool_aligns_across_track_filters_without_unclustered_residuals(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            archive = HotspotArchive(Path(tmp) / "pool.sqlite3")
+            desk = EditorialDesk(archive)
+            bucket = 1797433200
+            with archive.connect() as db:
+                db.execute("INSERT INTO hourly_runs VALUES (?,?,?)", (bucket, bucket, bucket + 5))
+                db.execute(
+                    "INSERT INTO hourly_sources VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                    (bucket, "weibo", "微博热搜", "转接", "https://s.weibo.com/", "fresh", "snapshot", bucket, bucket, None, 10),
+                )
+                entries = [
+                    (601, 1, "大模型A发布", '["ai"]', "碎标签AI1"),
+                    (602, 2, "大模型B发布", '["ai"]', "碎标签AI2"),
+                    (603, 3, "大模型C发布", '["ai"]', "碎标签AI3"),
+                    (604, 4, "男子肝功能检查正常却查出肝癌晚期", '["health"]', "碎标签肝癌1"),
+                    (605, 5, "男子肝功能正常却查出肝癌晚期", '["health"]', "碎标签肝癌2"),
+                    (606, 6, "池外尾项不应混入主赛道引发碎标签", '["health"]', "未收敛碎标签尾项"),
+                ]
+                for tid, rnk, title, _, _ in entries:
+                    db.execute(
+                        "INSERT INTO hourly_entries VALUES (?,?,?,?,?,?,?,?)",
+                        (bucket, "weibo", f"k{tid}", tid, rnk, title, f"https://s.weibo.com/{tid}", ""),
+                    )
+            ensure_hotspot_briefing_schema(desk)
+            with desk.write() as db:
+                for tid, _, title, tracks_j, raw_tag in entries:
+                    db.execute(
+                        """INSERT INTO desk_ai_topic_profiles(
+                            topic_id, source_sig, native_summary_len, recheck_count, curated_eligible,
+                            tracks_json, suggested_tag, one_liner, what_happened, public_focus,
+                            multi_angles_json, sources_json, source_status, model, evaluated_at
+                        ) VALUES (?,?,?,?,1,?,?,?,?,?,'[]','[]','web_verified','glm-5.3-flash',?)""",
+                        (tid, "sig", 0, 0, tracks_j, raw_tag, title, title, "", float(bucket)),
+                    )
+                clusters = [
+                    {"primary_id": 601, "related_ids": [602, 603], "tag": "AI科技前沿"},
+                    {"primary_id": 604, "related_ids": [605], "tag": "疾病与早筛"},
+                ]
+                db.execute(
+                    "INSERT INTO desk_ai_window_digests VALUES (?,?,?,?,?)",
+                    (bucket, "curated", json.dumps(clusters, ensure_ascii=False), "glm-5.3-flash", float(bucket)),
+                )
+
+            with patch("easel.trends.hotspot_briefing.MAX_CURATED_24H_POOL", 5):
+                res_main = load_window_briefing_sql_only(desk, snapshot_id=bucket, hours=24, mode="curated", track_filter="main")
+                self.assertEqual([it["topic_id"] for it in res_main["items"]], [604])
+                self.assertEqual([r["topic_id"] for r in res_main["items"][0]["related_items"]], [605])
+                self.assertEqual([t["theme_key"] for t in res_main["themes"]], ["疾病与早筛"])
 
 
 if __name__ == "__main__":
