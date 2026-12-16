@@ -131,8 +131,29 @@
   -webkit-line-clamp: 2;
   margin-top: 4px;
   color: #365068;
-  font-size: .84rem;
+  font-size: .83rem;
   line-height: 1.45;
+}
+
+.briefing-item-angle-preview {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  margin-top: 4px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: #edf7f8;
+  border-left: 3px solid var(--accent);
+  color: #0b5159;
+  font-size: .83rem;
+  font-weight: 650;
+  line-height: 1.42;
+}
+
+.briefing-direct-options {
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--line);
 }
 
 .briefing-item-meta {

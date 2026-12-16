@@ -69,8 +69,7 @@ function syncBriefingChromeForArchiveMode(isRawArchive) {
   const raw = Boolean(isRawArchive);
   if ($('briefing-themes') && raw) $('briefing-themes').hidden = true;
   if ($('briefing-context-card')) $('briefing-context-card').hidden = raw;
-  if ($('briefing-angles-section')) $('briefing-angles-section').hidden = raw;
-  if ($('briefing-spark-box')) $('briefing-spark-box').hidden = raw;
+  if ($('topic-options')) $('topic-options').hidden = raw;
   if (raw) {
     if ($('briefing-detail-theme')) $('briefing-detail-theme').hidden = true;
     if ($('trend-disclosure')) $('trend-disclosure').open = true;
@@ -693,8 +692,9 @@ function renderTopicAngles() {
     const optionId = `grok:${result.run_id}:${result.result_index}`;
     card.dataset.selected = String(Boolean(state.marks[optionId]));
     const heading = el('div', undefined, 'angle-head');
-    heading.append(el('span', angleLabel(result), 'tag tag-angle'), el('small', `批次 ${formatted(result.stored_at)}`));
+    heading.append(el('span', angleLabel(result), 'tag tag-angle'), el('small', `批次 ${formatted(result.stored_at)}${result.model ? ` · ${result.model}` : ''}`));
     if (result.selected) heading.append(el('span', '历史选取', 'tag'));
+    if (result.from_related_title) heading.append(el('span', `同事件词条：${result.from_related_title.slice(0, 18)}`, 'tag'));
     const actions = editorialDesk.angleActions({...result, option_id: optionId}, {
       option_id: optionId, run_id: result.run_id, result_index: result.result_index,
     });

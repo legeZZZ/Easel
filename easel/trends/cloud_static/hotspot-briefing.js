@@ -1,7 +1,6 @@
 'use strict';
 
 const hotspotBriefing = (() => {
-  const STORAGE_ALWAYS_OPEN_KEY = 'hb_always_open_angles';
   const statusBadges = {
     web_verified: '已核实近期报道',
     native_summary: '原榜自带导语',
@@ -11,35 +10,14 @@ const hotspotBriefing = (() => {
     degraded_retryable: '原榜线索',
   };
 
-  let mode = 'curated';          // 'curated' | 'raw_top'
-  let briefTrack = 'main';       // 'main' | 'health' | 'insurance' | 'ai'
-  let activeTheme = '';          // '' = all dynamic AI tags
-  const expandedClusters = new Set(); // primary topic_ids whose related_items are expanded
+  let mode = 'curated';          // 'curated' (Grok/spotlight tracks) | 'raw_top' (raw cross-platform Top 30)
+  let briefTrack = 'main';       // 'main' (health + insurance) | 'health' | 'insurance' | 'ai'
+  let activeTheme = '';          // '' = all AI dynamic categories
+  const expandedClusters = new Set();
   let payload = null;
-  let cardByTopicId = new Map(); // exact topic_id -> standalone card (both primary & related sub-items!)
+  let cardByTopicId = new Map();
   let listReqSeq = 0;
-  let anglesOpen = false;
-  let lastTopicForDraft = null;
-  let lastSavedSparkKey = '';
-  let savingSpark = false;
-
-  function safeGetStorage(key) {
-    try {
-      return window.localStorage.getItem(key) || '';
-    } catch {
-      return '';
-    }
-  }
-
-  function safeSetStorage(key, val) {
-    try {
-      window.localStorage.setItem(key, val);
-    } catch {}
-  }
-
-  function alwaysOpenAngles() {
-    return safeGetStorage(STORAGE_ALWAYS_OPEN_KEY) === '1';
-  }
+  let lastTopicSelected = null;
 
   function tagPaletteIndex(tagText) {
     const str = String(tagText || '');
@@ -70,11 +48,6 @@ const hotspotBriefing = (() => {
     return changed;
   }
 
-  function findCard(topicId) {
-    if (!topicId) return null;
-    return cardByTopicId.get(Number(topicId)) || null;
-  }
-
   function rebuildCardIndex(items) {
     cardByTopicId = new Map();
     const compatMap = new Map();
@@ -100,8 +73,7 @@ const hotspotBriefing = (() => {
       card.public_focus,
       card.dynamic_tag,
       ...(card.platform_headlines || []).map(h => h.title),
-      ...(card.multi_angles || []).map(a => `${a.role} ${a.title} ${a.rationale}`),
-      ...(card.grok_angles || []).map(a => `${a.angle} ${a.reason}`),
+      ...(card.grok_angles || []).map(a => `${a.angle} ${a.reason} ${a.category || ''}`),
     ].filter(Boolean).join(' ').toLowerCase();
     return hay.includes(q);
   }
@@ -134,7 +106,6 @@ const hotspotBriefing = (() => {
       bar.replaceChildren();
       return;
     }
-    // Reset activeTheme if it doesn't exist in the new snapshot's dynamic tags
     if (activeTheme && !themes.some(t => t.theme_key === activeTheme)) {
       activeTheme = '';
     }
@@ -143,7 +114,7 @@ const hotspotBriefing = (() => {
     const allBtn = el('button', undefined, 'briefing-theme-chip');
     allBtn.type = 'button';
     allBtn.setAttribute('aria-pressed', String(!activeTheme));
-    allBtn.append(el('span', '全部事件'), el('small', String(totalClusters)));
+    allBtn.append(el('span', '全部分类'), el('small', String(totalClusters)));
     allBtn.addEventListener('click', () => {
       if (!activeTheme) return;
       activeTheme = '';
@@ -165,6 +136,26 @@ const hotspotBriefing = (() => {
     bar.replaceChildren(...chips);
   }
 
+  function collectDirectionLabels(card) {
+    const out = [];
+    const seen = new Set();
+    for (const ang of card.grok_angles || []) {
+      const lbl = ang.category || leads[ang.direction];
+      if (lbl && !seen.has(lbl)) {
+        seen.add(lbl);
+        out.push(lbl);
+      }
+    }
+    for (const dir of card.directions || []) {
+      const lbl = leads[dir];
+      if (lbl && !seen.has(lbl)) {
+        seen.add(lbl);
+        out.push(lbl);
+      }
+    }
+    return out.slice(0, 3);
+  }
+
   function buildTopicCardNode(card, displayRank, isRelatedSub = false) {
     const li = el('li');
     const btn = el('button', undefined, isRelatedSub ? 'ranked-topic is-related-sub' : 'ranked-topic');
@@ -175,10 +166,19 @@ const hotspotBriefing = (() => {
 
     const content = el('span');
     const topRow = el('span', undefined, 'briefing-item-top');
-    const tagText = card.dynamic_tag || card.theme_label || '热榜速览';
+    const tagText = card.dynamic_tag || card.theme_label || '热点速览';
     const themeTag = el('span', tagText, 'tag-theme');
     themeTag.dataset.palette = tagPaletteIndex(tagText);
     topRow.append(themeTag);
+
+    for (const dirLbl of collectDirectionLabels(card)) {
+      topRow.append(el('span', dirLbl, 'tag'));
+    }
+
+    const angles = card.grok_angles || [];
+    if (angles.length > 0) {
+      topRow.append(el('span', `${angles.length} 个切入点`, 'tag tag-angle'));
+    }
 
     if (card.rising && card.rising.length) {
       const rise = el('span', '持续上升', 'tag tag-rise');
@@ -187,11 +187,8 @@ const hotspotBriefing = (() => {
     }
     if (!isRelatedSub) {
       const relCount = (card.related_items || []).length;
-      const platCount = new Set((card.platform_headlines || card.signals || []).map(s => s.platform)).size;
       if (relCount > 0) {
         topRow.append(el('span', `聚合同事件 ${relCount + 1} 条`, 'tag-merged'));
-      } else if (platCount > 1) {
-        topRow.append(el('span', `${platCount} 平台在榜`, 'tag-merged'));
       }
     } else {
       topRow.append(el('span', '同事件衍生', 'tag-merged'));
@@ -201,7 +198,11 @@ const hotspotBriefing = (() => {
     content.append(el('span', card.title, 'briefing-item-title'));
 
     if (card.one_liner) {
-      content.append(el('span', card.one_liner, 'briefing-item-oneliner'));
+      content.append(el('span', `背景：${card.one_liner}`, 'briefing-item-oneliner'));
+    }
+
+    if (angles.length > 0 && angles[0].angle) {
+      content.append(el('span', `切入点：${angles[0].angle}`, 'briefing-item-angle-preview'));
     }
 
     const sourcesText = (card.signals || []).slice(0, 3).map(s => `${s.label} #${s.rank}`).join(' · ');
@@ -226,6 +227,14 @@ const hotspotBriefing = (() => {
     return li;
   }
 
+  function trackTitleLabel() {
+    if (mode === 'raw_top') return '全网原榜 Top 30';
+    if (briefTrack === 'health') return '健康赛道热点';
+    if (briefTrack === 'insurance') return '健康保险职业人热点';
+    if (briefTrack === 'ai') return 'AI 赛道热点';
+    return '健康 + 保险切入热点';
+  }
+
   function renderList({ preserveSelection = true } = {}) {
     if (!isActiveView()) return;
     renderModeAndTrackControls();
@@ -234,7 +243,7 @@ const hotspotBriefing = (() => {
     const snapshot = currentSnapshot();
     const platforms = snapshot?.platforms || [];
     const platformObj = platforms.find(item => item.platform === state.platform);
-    const modeTitle = mode === 'raw_top' ? '全网热榜 Top 30' : '今日可切入事件精选';
+    const modeTitle = trackTitleLabel();
     $('ranking-title').textContent = state.platform
       ? `${platformObj?.label || '单平台'} · ${modeTitle}`
       : modeTitle;
@@ -263,7 +272,6 @@ const hotspotBriefing = (() => {
       domRows.push(buildTopicCardNode(cluster, dispRank, false));
 
       if (related.length > 0) {
-        // Auto-expand if user's search query matched a related sub-item or currently selected topic is inside related_items
         const selectedInsideRelated = related.some(r => Number(r.topic_id) === Number(state.topic));
         const isExpanded = Boolean(query && matchingRelated.length) || selectedInsideRelated || expandedClusters.has(Number(cluster.topic_id));
         const subList = query ? matchingRelated : related;
@@ -304,9 +312,9 @@ const hotspotBriefing = (() => {
       if (query || activeTheme) {
         captionParts.push(`${visibleCards.length} 条匹配热点`);
       } else {
-        captionParts.push(`${items.length} 个独立热点事件`);
+        captionParts.push(`${items.length} 个归类热点事件`);
         if (payload.related_folded_count > 0) {
-          captionParts.push(`已归并折叠 ${payload.related_folded_count} 条同事件衍生词条`);
+          captionParts.push(`已归并折叠 ${payload.related_folded_count} 条同事件重复热搜`);
         }
       }
     }
@@ -314,14 +322,13 @@ const hotspotBriefing = (() => {
 
     if (!domRows.length) {
       const msg = !payload ? '正在读取热点快照…'
-        : query || activeTheme ? '当前筛选条件下没有匹配的热点事件'
-        : '该时段暂无符合条件的热点事件，可切换至「全网热榜 Top 30」查看全部';
+        : query || activeTheme ? '当前筛选条件下没有匹配的热点'
+        : '该时段暂无当前赛道匹配热点';
       $('ranking').replaceChildren(el('li', msg, 'empty'));
     } else {
       $('ranking').replaceChildren(...domRows);
     }
 
-    // Exact topic_id preservation across 60s refreshes (supports both primary cards and expanded sub-items!)
     const existingSelected = preserveSelection && state.topic
       ? visibleCards.find(c => Number(c.topic_id) === Number(state.topic)) || null
       : null;
@@ -334,23 +341,6 @@ const hotspotBriefing = (() => {
     }
   }
 
-  function clearDetailView() {
-    state.topic = null;
-    state.chart = null;
-    state.trendRevision++;
-    lastTopicForDraft = null;
-    $('topic-title').textContent = '选择左侧列表中的热点事件';
-    if ($('briefing-detail-theme')) $('briefing-detail-theme').hidden = true;
-    if ($('briefing-what-happened')) {
-      $('briefing-what-happened').textContent = '点选左侧任意热点，即可秒看事件前因后果、网友关注槽点与多视角切入参考。';
-    }
-    if ($('briefing-focus-block')) $('briefing-focus-block').hidden = true;
-    if ($('briefing-variants-block')) $('briefing-variants-block').hidden = true;
-    if ($('briefing-sources-list')) $('briefing-sources-list').replaceChildren();
-    if ($('briefing-multi-angles')) $('briefing-multi-angles').replaceChildren();
-    clearCanvasBitmap();
-  }
-
   function clearCanvasBitmap() {
     const canvas = $('chart');
     if (!canvas) return;
@@ -358,27 +348,28 @@ const hotspotBriefing = (() => {
     if (ctx) ctx.clearRect(0, 0, canvas.width, canvas.height);
   }
 
-  function updateAnglesVisibility(open) {
-    anglesOpen = Boolean(open);
-    const body = $('briefing-angles-body');
-    const btn = $('briefing-reveal-angles');
-    if (body) body.hidden = !anglesOpen;
-    if (btn) {
-      btn.setAttribute('aria-expanded', String(anglesOpen));
-      btn.textContent = anglesOpen
-        ? '🙈 收起参考切口（切回午会盲猜）'
-        : '👀 大家先聊 30 秒怎么切 · 点击揭晓多视角参考切口 ▾';
+  function clearDetailView() {
+    state.topic = null;
+    state.chart = null;
+    state.trendRevision++;
+    lastTopicSelected = null;
+    $('topic-title').textContent = '选择左侧列表中的热点事件';
+    if ($('briefing-detail-theme')) $('briefing-detail-theme').hidden = true;
+    if ($('briefing-what-happened')) {
+      $('briefing-what-happened').textContent = '点选左侧任意热点，即可查看核实后的新闻背景上下文与 Grok 健康/保险切入点。';
     }
-    if (anglesOpen && state.topic) {
-      void editorialDesk.syncOptions();
-    }
+    if ($('briefing-focus-block')) $('briefing-focus-block').hidden = true;
+    if ($('briefing-variants-block')) $('briefing-variants-block').hidden = true;
+    if ($('briefing-sources-list')) $('briefing-sources-list').replaceChildren();
+    renderTopicAngles();
+    clearCanvasBitmap();
   }
 
   function renderDetailCard(card) {
     $('topic-title').textContent = card.title;
     const themeBadge = $('briefing-detail-theme');
     if (themeBadge) {
-      const tagText = card.dynamic_tag || card.theme_label || '热榜速览';
+      const tagText = card.dynamic_tag || card.theme_label || '热点速览';
       themeBadge.textContent = tagText;
       themeBadge.dataset.palette = tagPaletteIndex(tagText);
       themeBadge.hidden = false;
@@ -469,38 +460,13 @@ const hotspotBriefing = (() => {
         variantsList.replaceChildren();
       }
     }
-
-    const multiContainer = $('briefing-multi-angles');
-    if (multiContainer) {
-      const angles = card.multi_angles || [];
-      multiContainer.replaceChildren(...angles.map(ang => {
-        const roleCard = el('article', undefined, 'briefing-role-card');
-        roleCard.append(
-          el('span', ang.role || '切入视角', 'briefing-role-tag'),
-          el('h4', ang.title || ''),
-          el('p', ang.rationale || '')
-        );
-        const useBtn = el('button', '填入下方灵感框微调', 'quiet briefing-role-use');
-        useBtn.type = 'button';
-        useBtn.addEventListener('click', () => {
-          const inp = $('briefing-spark-input');
-          if (inp) {
-            inp.value = ang.title || '';
-            syncSparkButtonState();
-            inp.focus();
-          }
-        });
-        roleCard.append(useBtn);
-        return roleCard;
-      }));
-    }
   }
 
   function selectCard(card) {
     if (!card) return;
-    const isSameTopic = lastTopicForDraft !== null && Number(lastTopicForDraft) === Number(card.topic_id);
+    const isSameTopic = lastTopicSelected !== null && Number(lastTopicSelected) === Number(card.topic_id);
     state.topic = Number(card.topic_id);
-    lastTopicForDraft = Number(card.topic_id);
+    lastTopicSelected = Number(card.topic_id);
 
     for (const button of $('ranking').querySelectorAll('button[data-topic]')) {
       button.setAttribute('aria-pressed', String(Number(button.dataset.topic) === state.topic));
@@ -511,24 +477,13 @@ const hotspotBriefing = (() => {
       state.chart = null;
       state.trendRevision++;
       clearCanvasBitmap();
-      updateAnglesVisibility(alwaysOpenAngles());
-      const inp = $('briefing-spark-input');
-      if (inp) inp.value = '';
-      const fb = $('briefing-spark-feedback');
-      if (fb) {
-        fb.hidden = true;
-        fb.replaceChildren();
-      }
-      syncSparkButtonState();
     }
 
     const platforms = currentSnapshot()?.platforms || [];
     renderDetailCard(card);
     renderTopicSources(platforms);
     renderTopicAngles();
-    if (anglesOpen) {
-      void editorialDesk.syncOptions();
-    }
+    void editorialDesk.syncOptions();
 
     const trendFold = $('trend-disclosure');
     if (trendFold && trendFold.open && (!isSameTopic || !state.chart)) {
@@ -572,107 +527,9 @@ const hotspotBriefing = (() => {
       if (seq === listReqSeq && state.user === activeUser) {
         showError(error);
         if (!payload) {
-          $('ranking').replaceChildren(el('li', '暂时无法读取热点速览数据', 'empty'));
+          $('ranking').replaceChildren(el('li', '暂时无法读取热点数据', 'empty'));
         }
       }
-    }
-  }
-
-  function pickSafeSparkUrl(card) {
-    const candidates = [
-      ...(card.sources || []).map(s => s.url),
-      ...(card.signals || []).map(s => s.url),
-    ];
-    for (const raw of candidates) {
-      if (typeof raw === 'string' && /^https?:\/\/[^/\s]+/i.test(raw) && raw.length <= 1200) {
-        return raw;
-      }
-    }
-    return '';
-  }
-
-  function currentSparkDedupeKey() {
-    const val = ($('briefing-spark-input')?.value || '').trim();
-    const plat = $('briefing-spark-platform')?.value || '小红书';
-    const ctype = $('briefing-spark-type')?.value || '图文';
-    return state.topic && val ? `${state.topic}::${plat}::${ctype}::${val}` : '';
-  }
-
-  function syncSparkButtonState() {
-    const btn = $('briefing-spark-submit');
-    const inp = $('briefing-spark-input');
-    if (!btn || !inp) return;
-    const val = inp.value.trim();
-    const key = currentSparkDedupeKey();
-    const alreadySaved = Boolean(key && key === lastSavedSparkKey);
-    btn.disabled = savingSpark || !state.topic || !val || alreadySaved;
-    btn.textContent = savingSpark ? '保存中…' : alreadySaved ? '已存入火种' : '存入火种工坊';
-  }
-
-  async function handleSparkSubmit(event) {
-    event.preventDefault();
-    if (savingSpark || !state.topic) return;
-    const card = findCard(state.topic);
-    if (!card) return;
-    const inp = $('briefing-spark-input');
-    const platSel = $('briefing-spark-platform');
-    const typeSel = $('briefing-spark-type');
-    const fb = $('briefing-spark-feedback');
-    const ideaTitle = (inp?.value || '').trim();
-    if (!ideaTitle) return;
-
-    const dedupeKey = currentSparkDedupeKey();
-    if (dedupeKey && dedupeKey === lastSavedSparkKey) return;
-
-    const sparkPlatform = platSel?.value || '小红书';
-    const isImageText = (typeSel?.value || '图文') === '图文';
-    const tagLabel = card.dynamic_tag || card.theme_label || '热榜速览';
-    const descLines = [`【关联热点】${card.title}（${tagLabel}）`];
-    if (card.what_happened) descLines.push(`【新闻背景】${card.what_happened}`);
-    if (card.public_focus) descLines.push(`【网友关注焦点】${card.public_focus}`);
-
-    savingSpark = true;
-    syncSparkButtonState();
-    if (fb) {
-      fb.hidden = true;
-      fb.className = 'briefing-spark-feedback';
-      fb.replaceChildren();
-    }
-
-    const activeUser = state.user;
-    try {
-      await api('/desk/sparks', 'POST', {
-        kind: 'idea',
-        title: ideaTitle.slice(0, 240),
-        platform: sparkPlatform,
-        content_type: isImageText ? '图文' : '视频',
-        format: isImageText ? '图文笔记' : '短视频',
-        source_url: pickSafeSparkUrl(card),
-        directions: ['热点借势'],
-        hooks: [],
-        description: descLines.join('\n').slice(0, 2800),
-        takeaway: `午会热点切入灵感 · 源自热点《${card.title.slice(0, 48)}》`,
-      });
-      if (state.user !== activeUser) return;
-      lastSavedSparkKey = dedupeKey;
-      if (fb) {
-        const orgLabel = state.user?.org || '总部';
-        fb.className = 'briefing-spark-feedback is-ok';
-        fb.append(el('span', `✅ 已存入火种工坊（${orgLabel}可见）`));
-        const jump = el('a', '去火种工坊查看 →');
-        jump.href = '#spark-studio';
-        fb.append(jump);
-        fb.hidden = false;
-      }
-    } catch (err) {
-      if (state.user === activeUser && fb) {
-        fb.className = 'briefing-spark-feedback error';
-        fb.textContent = err.message || '保存失败，请重试';
-        fb.hidden = false;
-      }
-    } finally {
-      savingSpark = false;
-      syncSparkButtonState();
     }
   }
 
@@ -722,37 +579,6 @@ const hotspotBriefing = (() => {
       });
     }
 
-    const revealBtn = $('briefing-reveal-angles');
-    if (revealBtn) {
-      revealBtn.addEventListener('click', () => {
-        updateAnglesVisibility(!anglesOpen);
-      });
-    }
-
-    const alwaysChk = $('always-open-angles');
-    if (alwaysChk) {
-      alwaysChk.checked = alwaysOpenAngles();
-      alwaysChk.addEventListener('change', () => {
-        safeSetStorage(STORAGE_ALWAYS_OPEN_KEY, alwaysChk.checked ? '1' : '0');
-        if (alwaysChk.checked && !anglesOpen) {
-          updateAnglesVisibility(true);
-        }
-      });
-    }
-
-    const sparkForm = $('briefing-spark-form');
-    if (sparkForm) {
-      sparkForm.addEventListener('submit', handleSparkSubmit);
-    }
-    const sparkInput = $('briefing-spark-input');
-    if (sparkInput) {
-      sparkInput.addEventListener('input', syncSparkButtonState);
-    }
-    for (const selId of ['briefing-spark-platform', 'briefing-spark-type']) {
-      const sel = $(selId);
-      if (sel) sel.addEventListener('change', syncSparkButtonState);
-    }
-
     const trendFold = $('trend-disclosure');
     if (trendFold) {
       trendFold.addEventListener('toggle', () => {
@@ -761,15 +587,6 @@ const hotspotBriefing = (() => {
           void loadTrend();
         } else {
           window.requestAnimationFrame(() => drawChart());
-        }
-      });
-    }
-
-    const legacyFold = $('legacy-options-disclosure');
-    if (legacyFold) {
-      legacyFold.addEventListener('toggle', () => {
-        if (legacyFold.open && state.topic) {
-          void editorialDesk.syncOptions();
         }
       });
     }
@@ -783,18 +600,10 @@ const hotspotBriefing = (() => {
     expandedClusters.clear();
     payload = null;
     cardByTopicId.clear();
-    anglesOpen = alwaysOpenAngles();
-    lastTopicForDraft = null;
-    lastSavedSparkKey = '';
-    savingSpark = false;
+    lastTopicSelected = null;
     if ($('tracks')) $('tracks').hidden = false;
-    if ($('briefing-spark-input')) $('briefing-spark-input').value = '';
-    if ($('briefing-spark-feedback')) {
-      $('briefing-spark-feedback').hidden = true;
-      $('briefing-spark-feedback').replaceChildren();
-    }
+    if ($('topic-options')) $('topic-options').hidden = false;
     if ($('trend-disclosure')) $('trend-disclosure').open = false;
-    updateAnglesVisibility(anglesOpen);
   }
 
   bindEvents();
@@ -803,7 +612,6 @@ const hotspotBriefing = (() => {
     isActiveView,
     loadAndRender,
     renderList,
-    areAnglesOpen: () => anglesOpen,
     reset,
   };
 })();

@@ -1,10 +1,11 @@
-"""Pure-backend hourly AI hotspot pipeline: live news verification, dynamic open tagging, semantic event-chain clustering, and zero-latency SQL read API.
+"""Pure-backend hourly AI hotspot enrichment & categorization on top of existing Grok/spotlight tracks.
 
 Design contracts:
-1. ZERO hardcoded topic/category regexes, region tables, or mechanical per-category caps.
-   Eligibility, open dynamic category tags, news context, and same-event clustering are 100% inferred by AI from verified facts.
-2. ZERO page-level real-time LLM or web-search calls. All AI work runs in the hourly background pipeline;
-   GET /api/v1/desk/hotspot-briefing performs pure fast SQLite reads (<20ms) for instant huddle switching.
+1. Preserve 100% of `archive.spotlight` candidate topics and Grok/track `grok_angles` (Health, Health Insurance, AI) without dropping or hiding health/insurance angles.
+2. Use hourly background AI strictly for:
+   (a) Verifying & summarizing real news background context (`one_liner`, `what_happened`, `public_focus`, `sources`);
+   (b) Semantic event-chain deduplication (`related_items`) and open dynamic category tagging (`dynamic_tag`) with zero hardcoded category regexes.
+3. ZERO page-level real-time LLM or web-search calls: `GET /api/v1/desk/hotspot-briefing` performs pure fast SQLite reads.
 """
 from __future__ import annotations
 
@@ -30,8 +31,8 @@ SHANGHAI = timezone(timedelta(hours=8))
 BriefingMode = Literal["curated", "raw_top"]
 BriefingTrack = Literal["main", "all", "health", "insurance", "ai"]
 VALID_TRACKS = ("health", "insurance", "ai")
-RAW_TOP_EXEMPT_COUNT = 48
-MAX_CURATED_24H_POOL = 140
+RAW_TOP_EXEMPT_COUNT = 42
+MAX_STAGE2_POOL = 120
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS desk_ai_topic_profiles (
@@ -39,7 +40,7 @@ CREATE TABLE IF NOT EXISTS desk_ai_topic_profiles (
     source_sig TEXT NOT NULL DEFAULT '',
     native_summary_len INTEGER NOT NULL DEFAULT 0,
     recheck_count INTEGER NOT NULL DEFAULT 0,
-    curated_eligible INTEGER NOT NULL CHECK(curated_eligible IN (0, 1)) DEFAULT 0,
+    curated_eligible INTEGER NOT NULL CHECK(curated_eligible IN (0, 1)) DEFAULT 1,
     tracks_json TEXT NOT NULL DEFAULT '[]',
     suggested_tag TEXT NOT NULL DEFAULT '',
     one_liner TEXT NOT NULL DEFAULT '',
@@ -80,7 +81,7 @@ _SCHEMA_INITIALIZED_PATHS: set[str] = set()
 _PIPELINE_LOCK = threading.Lock()
 _WEB_SEARCH_SEM = threading.Semaphore(1)
 
-# Temporal-only freshness regexes (strictly objective date parsing to drop multi-year stale web archives)
+# Temporal-only freshness regexes (strictly objective calendar parsing to drop multi-year stale web archives)
 _DATE_YMD_RE = re.compile(
     r"(?<!\d)(199\d|20[0-3]\d)\s*[-/.年]\s*(1[0-2]|0?[1-9])(?:\s*[-/.月]\s*(3[01]|[12]\d|0?[1-9]))?(?!\d)"
 )
@@ -89,104 +90,66 @@ _URL_YEAR_RE = re.compile(
     r"/(?:t)?(199\d|20[0-2]\d)(?:[-/_]?(1[0-2]|0[1-9])(?:[-/_]?(3[01]|[12]\d|0[1-9]))?)?(?=[/_.-]|$)"
 )
 
-STAGE0_TRIAGE_PROMPT = """你是内容团队的热点初筛主编。请对以下新上榜热搜词条做第一道语义初筛，挑出「值得去查证新闻背景、有可能切入健康/医疗/饮食食安/消费避坑/公共安全/养老医保/职场身心/AI科技」的候选词条。
-
-【筛选原则】：
-1. `investigate = true`：任何直接或潜在关联以下方向的话题（宁可放进来查证事实后再精筛，不要漏掉真热点）：
-   - 疾病症状、看病就医、体检早筛、急救避险、医美/手术风险、药品与器械；
-   - 饮食营养、食品安全曝光、超市网红食品/饮品测评辟谣、消费品质量与新国标；
-   - 医保新政、集采与原研药、医疗花费与商业保险、个人养老金、老年照护；
-   - 极端天气（暴雪/寒潮/高温/地震）与户外/居家出行安全；
-   - 职场作息、加班工时、睡眠心理、现代生活状态；
-   - 人工智能（AI）、大模型、前沿科技应用突破。
-2. `investigate = false`：100% 明确无任何上述专业切入价值的话题，例如：
-   - 纯娱乐明星八卦绯闻、红毯造型、影视剧综艺宣发、演唱会抢票；
-   - 纯体育赛事比分输赢、转会消息、纯电子竞技/游戏版本更新；
-   - 纯国际外交军事冲突、宏观股市涨跌、纯民事财产争端；
-   - 平台空洞固定营销口号（如“超日常美食教程速来get”“今日份穿搭分享”）。
-3. 为每条词条给出一个直白贴切的 4~6 字动态话题标签 `tag`（如“影视文娱动态”“体育赛事焦点”“食品安全曝光”等）。
-
-仅输出严格 JSON 对象（输入中的每个 `topic_id` 都必须返回）：
-{
-  "items": [
-    {"topic_id": 101, "investigate": true, "tag": "4~6字贴切标签"}
-  ]
-}"""
-
-STAGE1_PROFILE_PROMPT = """你是健康、生活避坑与医疗保障内容团队的「午会热点深度读解主编」。
-请仔细阅读给定的【热榜标题组】、【原榜自带导语】与【联网检索近期报道】，先核实该热搜到底发生了什么真实事件，再完成准入判断、动态标签定性与背景提炼。
+STAGE1_PROFILE_PROMPT = """你是健康与健康险内容团队的「热点背景核实与提炼编辑」。
+请仔细阅读给定的【热榜标题组】、【原榜自带导语】与【联网检索近期报道】，核实该热搜到底发生了什么真实事件，提炼客观新闻背景与精准动态归类标签。
 
 【第一铁律：事实核实与防脑补红线】：
 1. 先核对【原榜自带导语】和【联网检索近期报道】是否确实在讲当前热搜标题所指的事件：
-   - 若既有原榜导语又有匹配报道，或其中之一能说清事件来龙去脉，置 `"has_verified_fact": true`，且 **100% 仅依据材料中明确出现的事实** 撰写 `one_liner` 与 `what_happened`，**严禁编造材料未提及的时间、地点、人物细节或数据**！若报道仅描述某一局部地点或受访村落的情况（如“某受访村暂无伤亡”），必须保留范围定语，严禁泛化成全局结论！
+   - 若既有原榜导语又有匹配报道，或其中之一能说清事件来龙去脉，置 `"has_verified_fact": true`，且 **100% 仅依据材料中明确出现的事实** 撰写 `one_liner` 与 `what_happened`，**严禁编造材料未提及的时间、地点、人物细节或数据**！若报道仅描述某一局部地点（如“某受访村暂无伤亡”），必须保留范围定语，严禁泛化成全局结论！
    - 若原榜无导语，且联网检索结果为空、或是同名无关事物/往年旧事串台，必须诚实置 `"has_verified_fact": false`，绝不允许凭标题脑补编故事！
-2. 严禁使用任何部署环境标签字眼，严禁官话套话。
+2. 严禁使用任何部署环境标签字眼，直白客观交代新闻原委，不讲官话套话。
 
-【第二铁律：午会精选准入判断（`curated_eligible`）】：
-读完真实新闻原委后，严格判断它是否值得放入团队 15 分钟午会的「今日可切入事件精选」：
-- 置 `true`：事件具备真实、自然的【疾病预防 / 就医体检 / 饮食食安 / 消费辟谣避坑 / 极端天气与居家出行安全 / 医保集采与个人养老保障 / 职场作息与心理健康 / AI科技应用】讨论价值与干货增量空间。
-- 置 `false`（宁缺毋滥，严禁强行拉郎配！）：
-  1. **纯看热闹的生活乌龙趣闻、搞笑段子、萌宠日常、普通做菜教程**——例如“1米48妈妈带1米72女儿打针被认成小孩”（本质只是身高反差认错人的医院趣闻，不要硬扯身高焦虑！）、“一家人打雪仗场面失控”、“辣椒炒肉怎么炒才好吃”，哪怕字面沾了“打针/雪/肉”，只要没有严肃专业切入空间，一律置 `false`！
-  2. 纯娱乐明星影视综艺、纯体育比分、纯民事争产诉讼、纯时政军事财经。
-
-【第三铁律：开放式动态标签（`suggested_tag`）与赛道归属（`tracks`）】：
-- `suggested_tag`：**不设死分类框**！根据该事件的**真实新闻本质**，用 **4~6 个汉字** 给出最准确直白的分类标签（例如：`体检与肿瘤早筛`、`医美手术警示`、`食品安全曝光`、`营养与消费辟谣`、`医药与集采动态`、`养老与税优政策`、`极端天气与避险`、`消费与出行安全`、`职场作息与心理`、`AI技术与应用`；若 `curated_eligible=false` 也如实标 `社会生活趣闻`、`文体娱乐动态` 等）。绝对禁止张冠李戴！
-- `tracks`：从 `["health", "insurance", "ai"]` 中选择真正自然契合的赛道（可选 1~2 项；若 `curated_eligible=false` 则填 `[]`）：
-  - `"health"`：疾病信号、就医诊疗、饮食食安、消费辟谣、天气与公共安全防护、作息心理；
-  - `"insurance"`：医保报销、原研药/集采、看病医疗花费、商业医疗险/重疾/意外险、个人养老金与养老照护；
-  - `"ai"`：人工智能、大模型、智能体与前沿科技。
-
-【第四铁律：多视角切入示范（`multi_angles`）】：
-给出 3 个不同定位视角的切入示范（结合该事件最自然的 3 个不同受众/人设切入面，动态命名 `role`，如 `健康避坑科普` / `就医实操指南` / `医疗花费与保障`；纯科技题可为 `大众AI科普` / `工作生活实测` / `身心效率延伸`）。
-- `title`：14~22 字小红书高点击大白话标题，首屏留悬念不泄底，严禁出现“普通人先自查这3件事”“从XX视角看”等万金油套话！
-- `rationale`：一句话（24~48 字）点明谁刷到会停 + 滑完能带走什么具体二阶干货。
+【第二铁律：开放式动态归类标签（`suggested_tag`）】：
+- 根据该事件的真实内容与切入主题，用 **4~6 个汉字** 给出准确直白的归类标签（不设固定死枚举；例如：`疾病早筛与就医`、`寒潮防病与防摔`、`饮食控糖与食安`、`医保与保障新政`、`少儿医疗与接种`、`睡眠与身心健康`、`运动防护与减重`、`大模型与应用` 等；全网综合原榜非健康话题则按实标 `影视文娱动态`、`国际时政焦点` 等）。严禁张冠李戴！
 
 仅输出严格 JSON 对象：
 {
   "has_verified_fact": true,
-  "curated_eligible": true,
-  "tracks": ["health"],
-  "suggested_tag": "4~6字精准动态标签",
-  "one_liner": "18~38字一句话核心事实速览（直说发生了什么事）",
-  "what_happened": "65~150字新闻前因后果：2~3句话讲清起因、核心事实/数字或官方专家结论",
-  "public_focus": "35~85字大众讨论与情绪槽点：网友在评论区最关心、最担忧或吵得最凶的点",
-  "multi_angles": [
-    {"role": "具体切入角色1", "title": "14~22字小红书大白话标题", "rationale": "谁会停 + 交付什么具体可收藏增量"},
-    {"role": "具体切入角色2", "title": "14~22字小红书大白话标题", "rationale": "谁会停 + 交付什么具体可收藏增量"},
-    {"role": "具体切入角色3", "title": "14~22字小红书大白话标题", "rationale": "谁会停 + 交付什么具体可收藏增量"}
+  "suggested_tag": "4~6字精准动态归类标签",
+  "one_liner": "18~38字一句话新闻核心事实（直说发生了什么事）",
+  "what_happened": "65~150字新闻背景前因后果：2~3句话讲清事件起因、核心事实/数字或官方专家结论",
+  "public_focus": "35~85字舆论关注点：网友在评论区最关心、最担忧或讨论最多的焦点"
+}"""
+
+STAGE2_CLUSTER_PROMPT_MAIN = """你是健康与健康险内容团队的主编，正在把当前 24 小时已筛出的【健康 & 健康险热点候选】做提炼归类，供团队 15 分钟午会快速浏览。
+输入是一批已有健康/保险切入点的热点（每条含 `id`、`title`、`heat`、`fact` 一句话新闻背景、`angle` 健康/保险切入方向）。
+请你站在全局视角一次性完成【同一事件链去重归并】与【开放式动态分类标签收敛】。
+
+【一、同一事件链 / 同一具体问题归并规则】：
+1. **必须归并入同一簇（主词条 `p` + 衍生关联词条数组 `r`）的情况**：
+   - **同一场新闻事件的不同报道角度或后续进展**：例如同一轮寒潮暴雪引发的多地暴雪预警/积雪破极值/停课/雪天外卖热搜（聚成 1~2 个寒潮降雪事件簇，避免十几条下雪刷屏）；“濒死病猪宰销被曝光”与“哈尔滨红肠直播间紧急晒肉源”；同一项充电宝乘机新规的回应与过渡期；同一场冰雪大世界开园与万人蹦迪；
+   - **完全相同的具体问题换了种问法**：例如“男子肝功能正常却查出肝癌晚期”与“男子肝功能检查正常却查出肝癌晚期”与“肝功能正常仍可能患肝癌”；“穿羽绒服两层比穿多层更暖”与“羽绒服里穿得越多越暖和吗”；“看似在控糖实则巨升糖的食物”与“为什么现在人都要控糖”。
+   - 选信息最核心、热度最高的 1 条作为 `p`，其余同事件衍生词条 ID 全部放入 `r`。
+2. **绝对禁止合并（必须各自独立成簇，`r: []`）的情况**：
+   - **只要是两件独立的事情或两个不同的具体问题，哪怕同属饮食或同属疾病领域，也绝对不能合并！**
+   - 例如：《脂肪肝发展到肝癌只有4步》与《男子肝功能正常却查出肝癌晚期》是两个独立知识点；《鱼火锅痛风雷区》、《看似在控糖实则巨升糖的食物》、《奶酪补钙》是三个独立饮食话题，必须各自独立成簇！
+
+【二、开放式动态分类标签归纳与对齐（`t`）】：
+1. 为每个事件簇赋予贴合其真实健康/医疗/食养/防寒安全/医保保障主题的 **4~6 字动态归类标签**（不锁死枚举，随当天热点自然生成，如 `寒潮防冻与防摔`、`疾病早筛与就医`、`饮食控糖与食安`、`医保与养老新政`、`少儿与家庭保障`、`睡眠与心理作息`、`运动与外出防护` 等）。
+2. **近义标签严格收敛**：把全表性质相近的簇统一成同一个干净标签名，全表最终自然收敛为 **5~8 个** 清晰的分类标签（严禁留下单条孤立近义碎词，更严禁把免疫系统/疾病科普误标成天气、或把儿童打针误标成职场心理！）。
+
+【三、完整性要求】：
+- 输入中的每一个 `id` 都必须且只能出现在某一个簇的 `p` 或 `r` 中，不重不漏。
+
+仅输出严格紧凑的 JSON 对象（`p`=主ID，`r`=同事件折叠ID数组，`t`=4~6字收敛动态标签）：
+{
+  "clusters": [
+    {"p": 101, "r": [201, 305], "t": "4~6字动态归类标签"},
+    {"p": 102, "r": [], "t": "4~6字动态归类标签"}
   ]
 }"""
 
-STAGE2_CLUSTER_PROMPT = """你是内容团队的总编，正在为每天 15 分钟的午会整理当前 24 小时热点清单。
-输入是一批已经核实过真实新闻背景的热点（每条含 `id`、`title`、`heat`、`fact` 一句话事实）。
-请你站在全局视角一次性完成【同一事件链彻底归并】与【开放式动态标签收敛对齐】。
+STAGE2_CLUSTER_PROMPT_GENERIC = """你是内容团队的主编，正在对当前 24 小时热榜话题做【同一事件链去重归并】与【开放式动态分类标签收敛】。
+输入是一批热点（每条含 `id`、`title`、`heat`、`fact` 一句话新闻背景）。
 
-【一、同一事件链 / 同一具体问题归并规则（核心！）】：
-1. **必须彻底归并入同一簇（`primary_id` + `related_ids`）的情况**：
-   - **同一场新闻事件链的所有报道角度、衍生讨论与后续进展必须收进同一个簇，不要拆成多个碎簇**：
-     * 例如“濒死病猪宰销被曝光”+“病猪肉检验员是同一个名字”同属一场问题猪肉食安事件；
-     * 同一场地震的震情伤亡、救援进展、安置板房调拨、雪夜破冰保通等词条，必须全部归入同一个地震事件簇；
-     * 同一项民航充电宝新规的官方回应、旧产品过渡期、新国标涨价至400元、行业破局讨论，必须全部归入同一个充电宝新规事件簇；
-     * 同一轮全国寒潮暴雪引发的多地暴雪预警、积雪破极值、高速管制、融雪除冰等衍生热搜，聚成 1~2 个寒潮暴雪事件簇，避免十几条下雪刷屏；
-   - **完全相同的具体问题换了种问法**：例如“男子肝功能正常却查出肝癌晚期”与“男子肝功能检查正常却查出肝癌晚期”与“肝功能正常仍可能患肝癌”；“穿羽绒服两层比穿多层更暖”与“羽绒服里穿得越多越暖和吗”。
-   - 归并时：选信息最核心、热度最高的 1 条作为 `primary_id`，其余同事件衍生词条 ID 全部放入 `related_ids`。
-2. **绝对禁止合并（必须各自独立成簇，`related_ids: []`）的情况**：
-   - **只要是两件独立的事情或两个不同的具体问题，哪怕它们同属一个大行业/大领域，也绝对不能合并！**
-   - 例如：《山姆“抗炎三件套”是智商税吗》、《看似在控糖实则巨升糖的食物》、《今年的车厘子品质下滑》虽然都和饮食消费有关，但它们是 **3 件完全独立的事**，必须各自独立成簇！同理，《脂肪肝发展到肝癌只有4步》与《男子肝功能正常却查出肝癌晚期》讲的是两个不同的医学知识点，也应各自独立成簇！
+1. **同一事件链归并**：只把同一场具体新闻事件的不同报道进展、或完全相同问题的不同标题归并进同一簇（`p` 为主词条 ID，`r` 为同事件衍生词条 ID 数组，例如同一场大模型还原碎纸测试的多条热搜、同一场峰会/赛事/电影的多条热搜）；两件独立的事情绝对禁止合并（`r: []`）。
+2. **开放式动态分类标签收敛（`t`）**：根据事件真实内容动态生成 **4~6 字分类标签**，并将全表近义标签统一收敛为 **5~8 个** 清晰类别，严禁张冠李戴，严禁留下孤立近义碎标签。
+3. **不重不漏**：输入中的每个 `id` 必须且只能出现一次。
 
-【二、开放式动态标签归纳与措辞收敛（`tag`）】：
-1. 为每个事件簇赋予最贴合其真实事件本质的 **4~6 字动态分类标签**（不锁死固定枚举，随当天热点自然生成）。
-2. **全窗口近义标签必须严格收敛对齐**：把整个列表里领域/性质相近的独立事件簇统一成同一个干净的标签名，使全表最终严格收敛在 **6~10 个** 清晰的动态标签类别以内（方便页面顶部生成整洁的标签筛选胶囊，严禁留下单条孤立的近义碎标签！）。
-3. **标签准确性自检**：每个簇的 `tag` 必须 100% 符合该簇的真实新闻内容，严禁张冠李戴（如讲免疫系统报警/肝癌早筛/肠胃镜陪诊应归入健康医疗/疾病早筛类标签，绝不能标成天气或职场；讲断骨增高致残归入健康医疗/医美避坑类，绝不能标成职场心理）。
-
-【三、完整性要求】：
-- 输入中的每一个 `id` 都必须且只能出现在某一个簇的主 ID（`p`）或关联列表（`r`）中，不重不漏。
-
-仅输出严格紧凑的 JSON 对象（使用短键名 `p`=主词条ID、`r`=同事件折叠关联ID数组、`t`=4~6字收敛动态标签；不要复述标题和背景，不要任何解释文字）：
+仅输出严格紧凑的 JSON 对象：
 {
   "clusters": [
-    {"p": 101, "r": [201, 305], "t": "4~6字收敛动态标签"},
-    {"p": 102, "r": [], "t": "4~6字收敛动态标签"}
+    {"p": 101, "r": [201], "t": "4~6字动态归类标签"}
   ]
 }"""
 
@@ -204,7 +167,7 @@ def ensure_hotspot_briefing_schema(desk: EditorialDesk) -> None:
             _SCHEMA_INITIALIZED_PATHS.add(db_key)
 
 
-def normalize_dynamic_tag(raw_tag: str | None, *, fallback: str = "综合热议") -> str:
+def normalize_dynamic_tag(raw_tag: str | None, *, fallback: str = "热点速览") -> str:
     cleaned = clean_env_labels(str(raw_tag or "").strip())
     cleaned = re.sub(r"[#＃【】\[\]\"'“”‘’《》()（）\r\n\t]+", "", cleaned).strip()
     cleaned = re.sub(r"\s+", "", cleaned)
@@ -231,7 +194,6 @@ def _probe_dates_status(
     cutoff_dt: datetime,
     mentioned_years: set[int],
 ) -> tuple[bool, bool]:
-    """Return (has_stale_date, has_explicit_fresh_date) using purely objective calendar dates."""
     has_stale = False
     has_fresh = False
     for m in _DATE_YMD_RE.finditer(text or ""):
@@ -264,7 +226,7 @@ def filter_fresh_event_snippets(
     reference_ts: float | None = None,
     max_age_days: int = 40,
 ) -> list[dict]:
-    """Drop multi-year stale archives using purely objective temporal metadata; semantic relevance is judged by AI."""
+    """Drop multi-year stale archives using purely objective temporal metadata."""
     if not hits:
         return []
     now_dt = datetime.fromtimestamp(reference_ts if reference_ts is not None else time.time(), SHANGHAI)
@@ -318,7 +280,7 @@ def filter_fresh_event_snippets(
 
         if not (pub_fresh or url_fresh):
             body_stale, _ = _probe_dates_status(
-                content[:120],
+                content[:140],
                 curr_year=curr_year,
                 now_dt=now_dt,
                 cutoff_dt=cutoff_dt,
@@ -336,32 +298,6 @@ def filter_fresh_event_snippets(
         })
 
     return valid
-
-
-def _headline_only_angles(title: str) -> list[dict[str, str]]:
-    clean_t = clean_env_labels(re.sub(r"[？?！!。]+$", "", (title or "").strip()))[:18] or "当期热搜"
-    return [
-        {
-            "role": "日常避坑视角",
-            "title": f"刷到「{clean_t}」先别跟风，看清事实再行动",
-            "rationale": "面向刷到热搜好奇真相的读者，待官方详情披露后拆解核心避坑点",
-        },
-        {
-            "role": "实操应对视角",
-            "title": f"围绕「{clean_t}」普通家庭最该留意的实操细节",
-            "rationale": "面向需要具体行动指南的读者，把新闻讨论转化为可收藏的核对清单",
-        },
-    ]
-
-
-def _parse_valid_tracks(raw_json: str | None) -> list[str]:
-    try:
-        parsed = json.loads(raw_json or "[]")
-    except Exception:
-        return []
-    if not isinstance(parsed, list):
-        return []
-    return list(dict.fromkeys(t for t in parsed if t in VALID_TRACKS))
 
 
 def _make_source_sig(title: str, native_summary: str) -> str:
@@ -406,7 +342,6 @@ def reconcile_cluster_partition(
         if not valid_members:
             continue
 
-        # Elect best primary: prefer verified background + highest heat_score (keeps original primary if close to top heat)
         max_heat = max(heat_by_tid.get(t, 0.0) for t in valid_members)
         first_cand = valid_members[0]
         if (
@@ -425,20 +360,19 @@ def reconcile_cluster_partition(
             key=lambda t: (-heat_by_tid.get(t, 0.0), t),
         )
         raw_tag_val = entry.get("tag") if "tag" in entry else entry.get("t")
-        tag = normalize_dynamic_tag(raw_tag_val, fallback=fallback_tag_by_tid.get(primary_id, "综合热议"))
+        tag = normalize_dynamic_tag(raw_tag_val, fallback=fallback_tag_by_tid.get(primary_id, "热点速览"))
         cleaned_clusters.append({
             "primary_id": primary_id,
             "related_ids": related_ids,
             "tag": tag,
         })
 
-    # Zero-Drop Guarantee: append any omitted universe IDs as standalone clusters sorted by heat
     missing = sorted(universe_set - seen, key=lambda t: (-heat_by_tid.get(t, 0.0), t))
     for tid in missing:
         cleaned_clusters.append({
             "primary_id": tid,
             "related_ids": [],
-            "tag": normalize_dynamic_tag(fallback_tag_by_tid.get(tid), fallback="综合热议"),
+            "tag": normalize_dynamic_tag(fallback_tag_by_tid.get(tid), fallback="热点速览"),
         })
 
     cleaned_clusters.sort(
@@ -450,13 +384,149 @@ def reconcile_cluster_partition(
     return cleaned_clusters
 
 
+def _attach_entry_headlines_and_summaries(
+    archive: HotspotArchive,
+    topics_by_tid: dict[int, dict[str, Any]],
+    target_snap: int,
+    hours: int,
+    platform_filter: str | None = None,
+) -> None:
+    """Enrich topic dicts in-place with cross-platform headline variants & native board summaries from hourly_entries."""
+    if not topics_by_tid:
+        return
+    period_start = target_snap - (hours - 1) * HOUR
+    tid_json = json.dumps(sorted(topics_by_tid.keys()))
+    with archive.connect() as db:
+        rows = db.execute("""
+            SELECT e.snapshot_id, e.topic_id, e.platform, e.rank, e.title, e.url, e.summary, s.label
+            FROM hourly_entries e
+            JOIN hourly_sources s ON s.snapshot_id = e.snapshot_id AND s.platform = e.platform
+            WHERE e.snapshot_id BETWEEN ? AND ?
+              AND s.status = 'fresh'
+              AND e.topic_id IN (SELECT value FROM json_each(?))
+              AND (? IS NULL OR e.platform = ?)
+            ORDER BY e.snapshot_id DESC, e.rank ASC, e.platform ASC
+        """, (period_start, target_snap, tid_json, platform_filter, platform_filter)).fetchall()
+
+    headlines_by_tid: dict[int, list[dict[str, Any]]] = {}
+    native_by_tid: dict[int, list[dict[str, str]]] = {}
+    for r in rows:
+        tid = int(r["topic_id"])
+        plat = r["platform"]
+        lbl = r["label"] or plat
+        t_clean = clean_env_labels(r["title"].strip())
+        url_clean = sanitize_external_url(r["url"])
+        h_list = headlines_by_tid.setdefault(tid, [])
+        if not any(x["platform"] == plat and x["title"] == t_clean for x in h_list):
+            h_list.append({
+                "platform": plat,
+                "label": lbl,
+                "rank": int(r["rank"]),
+                "title": t_clean,
+                "url": url_clean,
+                "snapshot_id": int(r["snapshot_id"]),
+            })
+        summ = clean_env_labels(re.sub(r"\s+", " ", (r["summary"] or "").strip()))
+        if summ:
+            s_list = native_by_tid.setdefault(tid, [])
+            if not any(summ[:30] in x["content"] for x in s_list):
+                s_list.append({
+                    "media": f"{lbl}导语",
+                    "title": t_clean,
+                    "content": summ[:600],
+                    "url": url_clean,
+                })
+
+    for tid, t_obj in topics_by_tid.items():
+        n_snips = sorted(native_by_tid.get(tid, []), key=lambda x: -len(x["content"]))
+        sigs = t_obj.get("signals") or []
+        t_obj["best_rank"] = min((int(s["rank"]) for s in sigs), default=99)
+        t_obj["platform_headlines"] = headlines_by_tid.get(tid, [])[:6]
+        t_obj["native_snippets"] = n_snips[:2]
+        t_obj["best_native_summary"] = n_snips[0]["content"] if n_snips else ""
+
+
+def _collect_spotlight_window_topics(
+    archive: HotspotArchive,
+    target_snap: int,
+    hours: int,
+    track_filter: BriefingTrack,
+    platform_filter: str | None = None,
+) -> dict[int, dict[str, Any]]:
+    """Collect 100% genuine `archive.spotlight` candidate topics & their Grok/track health/insurance/AI angles."""
+    if track_filter == "all":
+        query_tracks: tuple[str, ...] = ("health", "insurance", "ai")
+    elif track_filter == "main":
+        query_tracks = ("health", "insurance")
+    else:
+        query_tracks = (track_filter,)
+
+    merged: dict[int, dict[str, Any]] = {}
+    angle_keys_by_tid: dict[int, set[tuple[str, int]]] = {}
+
+    for tr in query_tracks:
+        spot_items = archive.spotlight(
+            target_snap,
+            track=tr,  # type: ignore[arg-type]
+            platform=platform_filter,
+            unmatched=False,
+            hours=hours,
+            include_angles=True,
+        )
+        for item in spot_items:
+            tid = int(item["topic_id"])
+            existing = merged.get(tid)
+            if existing is None:
+                sigs = [
+                    {
+                        "platform": s["platform"],
+                        "label": s["label"],
+                        "rank": int(s["rank"]),
+                        "title": clean_env_labels(s["title"]),
+                        "url": sanitize_external_url(s["url"]),
+                    }
+                    for s in (item.get("signals") or [])
+                ]
+                angles_copy = list(item.get("grok_angles") or [])
+                angle_keys_by_tid[tid] = {(str(a.get("run_id")), int(a.get("result_index", 0))) for a in angles_copy}
+                merged[tid] = {
+                    "topic_id": tid,
+                    "title": clean_env_labels(item["title"]),
+                    "topic_kind": item.get("topic_kind") or "event",
+                    "directions": list(item.get("directions") or []),
+                    "grok_directions": list(item.get("grok_directions") or []),
+                    "heat_score": float(item.get("heat_score") or 0.0),
+                    "in_board": bool(item.get("in_board")),
+                    "last_seen_at": item.get("last_seen_at"),
+                    "rising": list(item.get("rising") or []),
+                    "signals": sigs,
+                    "grok_angles": angles_copy,
+                }
+            else:
+                for d in item.get("directions") or []:
+                    if d not in existing["directions"]:
+                        existing["directions"].append(d)
+                for gd in item.get("grok_directions") or []:
+                    if gd not in existing["grok_directions"]:
+                        existing["grok_directions"].append(gd)
+                seen_ak = angle_keys_by_tid.setdefault(tid, set())
+                for ang in item.get("grok_angles") or []:
+                    ak = (str(ang.get("run_id")), int(ang.get("result_index", 0)))
+                    if ak not in seen_ak:
+                        seen_ak.add(ak)
+                        existing["grok_angles"].append(ang)
+
+    _attach_entry_headlines_and_summaries(archive, merged, target_snap, hours, platform_filter=platform_filter)
+    return merged
+
+
 def _collect_raw_window_topics(
     archive: HotspotArchive,
     target_snap: int,
     hours: int,
     platform_filter: str | None = None,
 ) -> dict[int, dict[str, Any]]:
-    """Read raw hourly_entries in [period_start, target_snap] and compute objective platform ranks & heat scores."""
+    """Read raw cross-platform hourly_entries in [period_start, target_snap] for the optional `raw_top` panorama mode."""
     period_start = target_snap - (hours - 1) * HOUR
     lookback = period_start - 2 * HOUR
 
@@ -476,9 +546,17 @@ def _collect_raw_window_topics(
             return {}
 
         grok_angles_by_tid: dict[int, list[dict]] = {}
+        seen_ak_by_tid: dict[int, set[tuple[str, int]]] = {}
         for tr in VALID_TRACKS:
             for tid, grp in archive._topic_inference_groups(db, in_window_tids, target_snap, tr, limit=60).items():
-                grok_angles_by_tid.setdefault(int(tid), []).extend(grp)
+                tid_i = int(tid)
+                seen_ak = seen_ak_by_tid.setdefault(tid_i, set())
+                bucket_list = grok_angles_by_tid.setdefault(tid_i, [])
+                for ang in grp:
+                    ak = (str(ang.get("run_id")), int(ang.get("result_index", 0)))
+                    if ak not in seen_ak:
+                        seen_ak.add(ak)
+                        bucket_list.append(ang)
 
     observations: dict[int, dict[int, dict[str, dict]]] = {}
     native_snippets_by_tid: dict[int, list[dict[str, str]]] = {}
@@ -547,9 +625,11 @@ def _collect_raw_window_topics(
         topics[tid] = {
             "topic_id": tid,
             "title": clean_env_labels(signals[0]["title"]),
+            "topic_kind": "event",
+            "directions": [],
+            "grok_directions": [],
             "heat_score": heat,
             "in_board": in_board,
-            "last_seen": last_seen,
             "last_seen_at": iso(last_seen),
             "best_rank": min(int(s["rank"]) for s in signals),
             "rising": rising,
@@ -571,51 +651,9 @@ def _collect_raw_window_topics(
     return topics
 
 
-def _call_triage_with_bisect(chunk: list[dict]) -> tuple[list[dict], str]:
-    """Batch AI triage with binary isolation on Zhipu 1301 ContentSafetyFilterError."""
-    payload = {
-        "topics": [
-            {
-                "topic_id": c["topic_id"],
-                "title": c["title"],
-                "excerpt": c["best_native_summary"][:90],
-            }
-            for c in chunk
-        ]
-    }
-    try:
-        parsed, used_model = call_llm_json(
-            STAGE0_TRIAGE_PROMPT,
-            payload,
-            max_tokens=2200,
-            timeout=25,
-            thinking=False,
-            reasoning_effort="minimal",
-            required_keys=("items",),
-            purpose="hotspot_briefing_triage",
-        )
-        items = parsed.get("items") if isinstance(parsed.get("items"), list) else []
-        return items, used_model
-    except ContentSafetyFilterError:
-        if len(chunk) <= 1:
-            only = chunk[0]
-            return [{
-                "topic_id": only["topic_id"],
-                "investigate": False,
-                "tag": "综合资讯",
-                "_safety_filtered": True,
-            }], "safety-filter"
-        mid = len(chunk) // 2
-        left_items, m1 = _call_triage_with_bisect(chunk[:mid])
-        right_items, m2 = _call_triage_with_bisect(chunk[mid:])
-        return left_items + right_items, (m1 if m1 != "safety-filter" else m2)
-
-
 def _validate_stage1_profile(parsed: dict) -> None:
     if not isinstance(parsed.get("has_verified_fact"), bool):
         raise LLMError("has_verified_fact must be boolean")
-    if not isinstance(parsed.get("curated_eligible"), bool):
-        raise LLMError("curated_eligible must be boolean")
     tag = str(parsed.get("suggested_tag") or "").strip()
     if len(tag) < 2:
         raise LLMError("suggested_tag missing")
@@ -626,111 +664,102 @@ def _validate_stage1_profile(parsed: dict) -> None:
             raise LLMError("what_happened too short")
 
 
-def _build_single_topic_profile_lockfree(topic: dict, *, prev_row: dict | None, now_ts: float) -> dict[str, Any]:
-    """Run serialized web_search (if native summary is short) + Stage-1 AI profile inference completely outside SQLite locks."""
+def _build_single_topic_profile_lockfree(
+    topic: dict[str, Any],
+    *,
+    prev_row: dict | None = None,
+    now_ts: float | None = None,
+) -> dict[str, Any]:
+    """Fetch & verify news background context + suggested category tag for one topic outside any DB write lock."""
+    now_ts = now_ts if now_ts is not None else time.time()
     tid = int(topic["topic_id"])
-    headlines = [h["title"] for h in topic["platform_headlines"] if h.get("title")] or [topic["title"]]
-    native_snips: list[dict[str, str]] = topic["native_snippets"]
-    native_len = len(topic["best_native_summary"])
-    recheck_count = (int(prev_row["recheck_count"]) + 1) if prev_row is not None else 0
-    sig = _make_source_sig(topic["title"], topic["best_native_summary"])
+    headlines = [h["title"] for h in topic.get("platform_headlines") or []] or [topic["title"]]
+    native_snips = list(topic.get("native_snippets") or [])
+    native_len = len(topic.get("best_native_summary") or "")
+    sig = _make_source_sig(topic["title"], topic.get("best_native_summary") or "")
+    recheck_count = (int(prev_row["recheck_count"]) + 1) if prev_row else 0
 
     web_hits: list[dict] = []
-    if web_search_enabled() and native_len < 80:
-        best_q = max(headlines, key=lambda h: min(len(h), 40))
-        with _WEB_SEARCH_SEM:
-            raw_hits = zhipu_web_search(best_q[:62], count=4, timeout=4.8)
-            web_hits = filter_fresh_event_snippets(raw_hits, headlines, reference_ts=now_ts)
-            if not web_hits and topic["title"] != best_q:
-                raw_hits2 = zhipu_web_search(topic["title"][:62], count=4, timeout=4.5)
-                web_hits = filter_fresh_event_snippets(raw_hits2, headlines, reference_ts=now_ts)
+    if native_len < 110 and web_search_enabled():
+        query = headlines[0][:64]
+        try:
+            with _WEB_SEARCH_SEM:
+                raw_hits = zhipu_web_search(query, count=5, timeout=14)
+            web_hits = filter_fresh_event_snippets(raw_hits, headlines, reference_ts=now_ts)[:4]
+        except Exception as exc:
+            LOGGER.warning("Hotspot briefing web search failed for topic_id=%s (%s): %s", tid, query, exc)
 
     sources_out: list[dict[str, str]] = []
-    seen_src: set[str] = set()
-    for s_item in [*native_snips, *web_hits]:
-        s_key = s_item["url"] or f"{s_item['media']}:{s_item['title']}"
-        if s_key in seen_src:
+    seen_urls: set[str] = set()
+    for s in native_snips[:2]:
+        u = s.get("url") or ""
+        if u and u in seen_urls:
             continue
-        seen_src.add(s_key)
-        sources_out.append({
-            "media": s_item["media"][:28],
-            "title": s_item["title"][:80],
-            "url": s_item["url"],
-        })
-        if len(sources_out) >= 4:
-            break
+        if u:
+            seen_urls.add(u)
+        sources_out.append({"media": s["media"][:28], "title": s["title"][:80], "url": u})
+    for w in web_hits:
+        u = w.get("url") or ""
+        if u and u in seen_urls:
+            continue
+        if u:
+            seen_urls.add(u)
+        sources_out.append({"media": w["media"][:28], "title": w["title"][:80], "url": u})
 
-    # Pre-LLM Circuit Breaker: zero native summary (<20 chars) AND zero fresh web search hits -> never ask LLM to invent stories!
-    if native_len < 20 and not web_hits:
-        # Ask LLM ONLY for eligibility/tag classification on bare headline, or keep safe headline_only record without fabricated facts
-        bare_eligible = 0
-        bare_tracks: list[str] = []
-        bare_tag = normalize_dynamic_tag(prev_row["suggested_tag"] if prev_row else "", fallback="热榜新词")
-        bare_angles = _headline_only_angles(topic["title"])
-        if llm_config():
-            try:
-                cls_parsed, used_m = call_llm_json(
-                    STAGE1_PROFILE_PROMPT,
-                    {
-                        "primary_title": topic["title"],
-                        "platform_headlines": [f"{h['label']} #{h['rank']}：{h['title']}" for h in topic["platform_headlines"][:4]],
-                        "native_board_summaries": [],
-                        "recent_web_results": [],
-                        "note": (
-                            "当前无原榜导语且无检索报道，has_verified_fact 必须填 false；"
-                            "对字面含义不明、无法从标题直接确认具体健康/医疗/保障事实的裸热搜，curated_eligible 必须填 false。"
-                        ),
-                    },
-                    max_tokens=700,
-                    timeout=16,
-                    thinking=False,
-                    reasoning_effort="minimal",
-                    purpose="hotspot_briefing_bare_classify",
-                )
-                bare_eligible = 1 if bool(cls_parsed.get("curated_eligible")) else 0
-                bare_tracks = [t for t in (cls_parsed.get("tracks") or []) if t in VALID_TRACKS]
-                if bare_eligible and not bare_tracks:
-                    bare_tracks = ["health"]
-                bare_tag = normalize_dynamic_tag(cls_parsed.get("suggested_tag"), fallback=bare_tag)
-            except ContentSafetyFilterError:
-                return _safety_filtered_profile_record(tid, sig, native_len, recheck_count, topic, now_ts)
-            except LLMError:
-                pass
-
+    # Pre-flight Anti-Hallucination Circuit Breaker: bare headline with zero native summary & zero fresh web coverage
+    if native_len < 12 and not web_hits:
         return {
             "topic_id": tid,
             "source_sig": sig,
             "native_summary_len": native_len,
             "recheck_count": recheck_count,
-            "curated_eligible": bare_eligible,
-            "tracks": bare_tracks,
-            "suggested_tag": bare_tag,
-            "one_liner": _build_first_sentence(topic["best_native_summary"], 42) or "热榜新上词条，原榜仅标题暂无权威报道详讯",
-            "what_happened": (
-                topic["best_native_summary"]
-                if native_len >= 12
-                else "该词条刚冲上平台热榜，原榜仅提供标题，暂未检索到匹配的近期权威报道详讯。建议点击下方原榜链接查看实时动态。"
-            ),
-            "public_focus": f"建议结合各平台原榜实时评论区，观察读者对「{topic['title'][:24]}」的具体疑问。",
-            "multi_angles": bare_angles,
-            "sources": [s for s in sources_out if "导语" in s["media"]],
+            "curated_eligible": 1,
+            "tracks": [],
+            "suggested_tag": normalize_dynamic_tag(prev_row["suggested_tag"] if prev_row else "", fallback="热点速览"),
+            "one_liner": "热榜新上词条，暂未检出权威媒体详讯",
+            "what_happened": "该词条刚冲上平台热榜，原榜仅提供标题，且暂未检索到匹配的近期权威报道详讯。可结合下方切入点或点击原榜链接查看实时动态。",
+            "public_focus": "",
+            "multi_angles": [],
+            "sources": sources_out,
             "source_status": "headline_only",
+            "model": "circuit-breaker",
+            "evaluated_at": now_ts,
+        }
+
+    if not llm_config():
+        combined = " ".join(x["content"] for x in [*native_snips, *web_hits]).strip()
+        return {
+            "topic_id": tid,
+            "source_sig": sig,
+            "native_summary_len": native_len,
+            "recheck_count": recheck_count,
+            "curated_eligible": 1,
+            "tracks": [],
+            "suggested_tag": "热点速览",
+            "one_liner": _build_first_sentence(combined, 44) or "已提取原榜报道线索",
+            "what_happened": combined[:240] or "请点击下方报道或原榜链接查看完整上下文。",
+            "public_focus": "",
+            "multi_angles": [],
+            "sources": sources_out,
+            "source_status": "web_verified" if web_hits else "native_summary",
             "model": "",
             "evaluated_at": now_ts,
         }
 
     llm_payload = {
-        "primary_title": topic["title"],
-        "platform_headlines": [f"{h['label']} #{h['rank']}：{h['title']}" for h in topic["platform_headlines"][:5]],
-        "native_board_summaries": [{"source": s["media"], "excerpt": s["content"][:480]} for s in native_snips],
-        "recent_web_results": [
+        "headlines": headlines[:5],
+        "native_board_summaries": [
+            {"source": s["media"], "title": s["title"], "excerpt": s["content"][:420]}
+            for s in native_snips[:2]
+        ],
+        "recent_news_reports": [
             {
                 "media": w["media"],
                 "title": w["title"],
-                "publish_date": w.get("publish_date", ""),
-                "snippet": w["content"][:340],
+                "publish_date": w["publish_date"],
+                "excerpt": w["content"][:340],
             }
-            for w in web_hits[:4]
+            for w in web_hits
         ],
     }
 
@@ -738,26 +767,25 @@ def _build_single_topic_profile_lockfree(topic: dict, *, prev_row: dict | None, 
         parsed, used_model = call_llm_json(
             STAGE1_PROFILE_PROMPT,
             llm_payload,
-            max_tokens=1500,
-            timeout=20,
+            max_tokens=1200,
+            timeout=25,
             thinking=False,
             reasoning_effort="minimal",
-            required_keys=("has_verified_fact", "curated_eligible", "suggested_tag"),
+            required_keys=("has_verified_fact", "suggested_tag"),
             validator=_validate_stage1_profile,
             purpose="hotspot_briefing_profile",
         )
     except ContentSafetyFilterError:
-        # Retry once with purely native board title+summary (in case third-party web snippet contained sensitive text)
-        if web_hits and native_len >= 20:
+        if web_hits and native_snips:
             try:
                 parsed, used_model = call_llm_json(
                     STAGE1_PROFILE_PROMPT,
-                    {**llm_payload, "recent_web_results": []},
-                    max_tokens=1300,
+                    {**llm_payload, "recent_news_reports": []},
+                    max_tokens=1100,
                     timeout=18,
                     thinking=False,
                     reasoning_effort="minimal",
-                    required_keys=("has_verified_fact", "curated_eligible", "suggested_tag"),
+                    required_keys=("has_verified_fact", "suggested_tag"),
                     validator=_validate_stage1_profile,
                     purpose="hotspot_briefing_profile_native_only",
                 )
@@ -775,28 +803,21 @@ def _build_single_topic_profile_lockfree(topic: dict, *, prev_row: dict | None, 
             "source_sig": sig,
             "native_summary_len": native_len,
             "recheck_count": recheck_count,
-            "curated_eligible": int(prev_row["curated_eligible"]) if prev_row else 0,
-            "tracks": _parse_valid_tracks(prev_row["tracks_json"]) if prev_row else [],
-            "suggested_tag": normalize_dynamic_tag(prev_row["suggested_tag"] if prev_row else "", fallback="综合热议"),
+            "curated_eligible": 1,
+            "tracks": [],
+            "suggested_tag": normalize_dynamic_tag(prev_row["suggested_tag"] if prev_row else "", fallback="热点速览"),
             "one_liner": _build_first_sentence(combined, 44) or "已获取热榜线索，后台下一轮自动重试提炼",
             "what_happened": combined[:220] or "暂未完成结构化摘要提炼，请参考下方原榜链接。",
             "public_focus": "",
-            "multi_angles": _headline_only_angles(topic["title"]),
+            "multi_angles": [],
             "sources": sources_out,
             "source_status": "degraded_retryable",
             "model": "",
             "evaluated_at": now_ts,
         }
 
-    eligible = 1 if bool(parsed.get("curated_eligible")) else 0
-    raw_tracks = parsed.get("tracks") if isinstance(parsed.get("tracks"), list) else []
-    tracks = list(dict.fromkeys(t for t in raw_tracks if t in VALID_TRACKS))
-    if eligible and not tracks:
-        tracks = ["health"]
-    tag = normalize_dynamic_tag(parsed.get("suggested_tag"), fallback="综合热议")
-    clean_angles = _clean_multi_angles(parsed.get("multi_angles")) or _headline_only_angles(topic["title"])
+    tag = normalize_dynamic_tag(parsed.get("suggested_tag"), fallback="热点速览")
 
-    # In-flight Anti-Hallucination Circuit Breaker: whenever AI judged web results were off-topic/mismatched
     if not parsed.get("has_verified_fact"):
         native_only_sources = [s for s in sources_out if "导语" in s["media"]]
         has_rich_native = native_len >= 45
@@ -805,22 +826,21 @@ def _build_single_topic_profile_lockfree(topic: dict, *, prev_row: dict | None, 
             "source_sig": sig,
             "native_summary_len": native_len,
             "recheck_count": recheck_count,
-            "curated_eligible": eligible,
-            "tracks": tracks,
+            "curated_eligible": 1,
+            "tracks": [],
             "suggested_tag": tag,
             "one_liner": (
-                _build_first_sentence(topic["best_native_summary"], 44)
+                _build_first_sentence(topic.get("best_native_summary") or "", 44)
                 if has_rich_native
-                else (_build_first_sentence(topic["best_native_summary"], 42) or "热榜新上词条，暂未检出权威媒体详讯")
+                else (_build_first_sentence(topic.get("best_native_summary") or "", 42) or "热榜新上词条，暂未检出权威媒体详讯")
             ),
             "what_happened": (
-                topic["best_native_summary"][:260]
+                (topic.get("best_native_summary") or "")[:260]
                 if native_len >= 12
                 else "该词条刚冲上平台热榜，原榜仅提供标题，且暂未检索到匹配的近期权威报道详讯。建议点击下方原榜链接查看实时动态。"
             ),
-            "public_focus": clean_env_labels(str(parsed.get("public_focus") or "").strip())[:160]
-            or f"建议结合各平台实时评论区观察读者对「{topic['title'][:24]}」的讨论焦点。",
-            "multi_angles": clean_angles if has_rich_native else _headline_only_angles(topic["title"]),
+            "public_focus": clean_env_labels(str(parsed.get("public_focus") or "").strip())[:160],
+            "multi_angles": [],
             "sources": native_only_sources,
             "source_status": "native_summary" if has_rich_native else "headline_only",
             "model": used_model,
@@ -832,33 +852,18 @@ def _build_single_topic_profile_lockfree(topic: dict, *, prev_row: dict | None, 
         "source_sig": sig,
         "native_summary_len": native_len,
         "recheck_count": recheck_count,
-        "curated_eligible": eligible,
-        "tracks": tracks,
+        "curated_eligible": 1,
+        "tracks": [],
         "suggested_tag": tag,
         "one_liner": clean_env_labels(str(parsed.get("one_liner") or "").strip())[:64],
         "what_happened": clean_env_labels(str(parsed.get("what_happened") or "").strip())[:300],
         "public_focus": clean_env_labels(str(parsed.get("public_focus") or "").strip())[:200],
-        "multi_angles": clean_angles,
+        "multi_angles": [],
         "sources": sources_out,
         "source_status": "web_verified" if web_hits else "native_summary",
         "model": used_model,
         "evaluated_at": now_ts,
     }
-
-
-def _clean_multi_angles(raw_angles: Any) -> list[dict[str, str]]:
-    if not isinstance(raw_angles, list):
-        return []
-    out: list[dict[str, str]] = []
-    for ang in raw_angles[:3]:
-        if not isinstance(ang, dict):
-            continue
-        t = clean_env_labels(str(ang.get("title") or "").strip()).strip("《》\"'“”")[:38]
-        r = clean_env_labels(str(ang.get("role") or "切入视角").strip())[:16] or "切入视角"
-        rat = clean_env_labels(str(ang.get("rationale") or "").strip())[:120]
-        if len(t) >= 4:
-            out.append({"role": r, "title": t, "rationale": rat})
-    return out
 
 
 def _safety_filtered_profile_record(
@@ -869,20 +874,20 @@ def _safety_filtered_profile_record(
     topic: dict,
     now_ts: float,
 ) -> dict[str, Any]:
-    native_txt = topic["best_native_summary"]
+    native_txt = topic.get("best_native_summary") or ""
     return {
         "topic_id": tid,
         "source_sig": sig,
         "native_summary_len": native_len,
         "recheck_count": recheck_count,
-        "curated_eligible": 0,
+        "curated_eligible": 1,
         "tracks": [],
         "suggested_tag": "社会资讯",
         "one_liner": _build_first_sentence(native_txt, 44) or "平台在榜词条，点击下方原榜链接查看详情",
         "what_happened": native_txt[:220] or "该词条详情请直接点击下方原榜链接查看原始报道。",
         "public_focus": "",
         "multi_angles": [],
-        "sources": [{"media": s["media"][:28], "title": s["title"][:80], "url": s["url"]} for s in topic["native_snippets"][:1]],
+        "sources": [{"media": s["media"][:28], "title": s["title"][:80], "url": s["url"]} for s in (topic.get("native_snippets") or [])[:1]],
         "source_status": "safety_filtered",
         "model": "safety-filter",
         "evaluated_at": now_ts,
@@ -903,13 +908,10 @@ def _save_profile_records(desk: EditorialDesk, records: list[dict[str, Any]]) ->
                 source_sig = excluded.source_sig,
                 native_summary_len = excluded.native_summary_len,
                 recheck_count = excluded.recheck_count,
-                curated_eligible = excluded.curated_eligible,
-                tracks_json = excluded.tracks_json,
                 suggested_tag = excluded.suggested_tag,
                 one_liner = excluded.one_liner,
                 what_happened = excluded.what_happened,
                 public_focus = excluded.public_focus,
-                multi_angles_json = excluded.multi_angles_json,
                 sources_json = excluded.sources_json,
                 source_status = excluded.source_status,
                 model = excluded.model,
@@ -939,6 +941,9 @@ def _save_profile_records(desk: EditorialDesk, records: list[dict[str, Any]]) ->
 def _run_stage2_window_clustering_lockfree(
     candidates: list[dict[str, Any]],
     profiles_by_tid: dict[int, dict[str, Any]],
+    *,
+    system_prompt: str,
+    include_angle_hint: bool = False,
 ) -> tuple[list[dict[str, Any]], str]:
     """Run global Stage-2 AI event-chain clustering & dynamic tag harmonization with Exact Mathematical Partition guarantee."""
     if not candidates:
@@ -947,15 +952,17 @@ def _run_stage2_window_clustering_lockfree(
     universe_ids = [int(c["topic_id"]) for c in candidates]
     heat_by_tid = {int(c["topic_id"]): float(c["heat_score"]) for c in candidates}
     verified_by_tid = {
-        tid: (profiles_by_tid.get(tid, {}).get("source_status") in ("web_verified", "native_summary"))
+        tid: (
+            bool(candidates_by_tid_angles := next((x.get("grok_angles") for x in candidates if int(x["topic_id"]) == tid), None))
+            and profiles_by_tid.get(tid, {}).get("source_status") in ("web_verified", "native_summary")
+        ) or (profiles_by_tid.get(tid, {}).get("source_status") in ("web_verified", "native_summary"))
         for tid in universe_ids
     }
     fallback_tag_by_tid = {
-        tid: normalize_dynamic_tag(profiles_by_tid.get(tid, {}).get("suggested_tag"), fallback="综合热议")
+        tid: normalize_dynamic_tag(profiles_by_tid.get(tid, {}).get("suggested_tag"), fallback="热点速览")
         for tid in universe_ids
     }
 
-    # Isolate safety_filtered items from global LLM prompt so they never poison the whole batch with 1301
     safe_for_llm = [
         c for c in candidates
         if profiles_by_tid.get(int(c["topic_id"]), {}).get("source_status") != "safety_filtered"
@@ -964,23 +971,27 @@ def _run_stage2_window_clustering_lockfree(
         return reconcile_cluster_partition([], universe_ids, heat_by_tid, verified_by_tid, fallback_tag_by_tid), ""
 
     llm_items = []
-    for c in safe_for_llm[:MAX_CURATED_24H_POOL]:
+    for c in safe_for_llm[:MAX_STAGE2_POOL]:
         tid = int(c["topic_id"])
         prof = profiles_by_tid.get(tid, {})
-        llm_items.append({
+        entry: dict[str, Any] = {
             "id": tid,
             "title": c["title"][:46],
             "heat": c["heat_score"],
-            "fact": (prof.get("one_liner") or c["best_native_summary"][:42] or c["title"][:32])[:46],
-        })
+            "fact": (prof.get("one_liner") or (c.get("best_native_summary") or "")[:42] or c["title"][:32])[:46],
+        }
+        if include_angle_hint:
+            angs = c.get("grok_angles") or []
+            if angs:
+                entry["angle"] = clean_env_labels(str(angs[0].get("angle") or ""))[:38]
+        llm_items.append(entry)
 
     try:
-        # Note: GLM-5.3-Flash counts internal thinking tokens + JSON output tokens toward max_tokens (supports up to 96K+)
         parsed, used_model = call_llm_json(
-            STAGE2_CLUSTER_PROMPT,
+            system_prompt,
             {"hotspots": llm_items},
-            max_tokens=24000,
-            timeout=150,
+            max_tokens=20000,
+            timeout=120,
             thinking=False,
             reasoning_effort="minimal",
             allow_model_fallback=False,
@@ -1004,7 +1015,7 @@ def run_hourly_briefing_pipeline(
     *,
     target_snapshot_id: int | None = None,
 ) -> dict[str, Any]:
-    """Full automated hourly background pipeline: Triage -> Serialized Web Fact Check & Profile -> Global Clustering & Tagging."""
+    """Hourly background AI job: enrich spotlight & raw-top topics with verified news background, then cluster & dynamically categorize."""
     if not llm_config():
         return {"snapshot_id": None, "triaged": 0, "profiled": 0, "curated_clusters": 0, "raw_top_clusters": 0}
 
@@ -1024,18 +1035,36 @@ def run_hourly_briefing_pipeline(
             else:
                 snap_id = int(target_snapshot_id)
 
+        # 1. Collect exact existing spotlight pools (Health + Insurance, AI) & raw Top 42
+        spotlight_main_map = _collect_spotlight_window_topics(desk.archive, snap_id, hours=24, track_filter="main")
+        spotlight_ai_map = _collect_spotlight_window_topics(desk.archive, snap_id, hours=24, track_filter="ai")
         raw_topics_map = _collect_raw_window_topics(desk.archive, snap_id, hours=24)
-        if not raw_topics_map:
+
+        if not spotlight_main_map and not spotlight_ai_map and not raw_topics_map:
             return {"snapshot_id": snap_id, "triaged": 0, "profiled": 0, "curated_clusters": 0, "raw_top_clusters": 0}
 
-        ordered_topics = sorted(
+        ordered_main = sorted(
+            spotlight_main_map.values(),
+            key=lambda t: (-bool(t.get("grok_angles")), -float(t["heat_score"]), -int(t["in_board"]), int(t["topic_id"])),
+        )[:MAX_STAGE2_POOL]
+        ordered_ai = sorted(
+            spotlight_ai_map.values(),
+            key=lambda t: (-bool(t.get("grok_angles")), -float(t["heat_score"]), -int(t["in_board"]), int(t["topic_id"])),
+        )[:MAX_STAGE2_POOL]
+        ordered_raw_top = sorted(
             raw_topics_map.values(),
             key=lambda t: (-float(t["heat_score"]), -int(t["in_board"]), int(t["best_rank"]), int(t["topic_id"])),
-        )
-        raw_top_exempt_ids = {int(t["topic_id"]) for t in ordered_topics[:RAW_TOP_EXEMPT_COUNT]}
+        )[:RAW_TOP_EXEMPT_COUNT]
+
+        # Union of topics that need verified news background context
+        target_by_tid: dict[int, dict[str, Any]] = {}
+        for item in (*ordered_main, *ordered_ai, *ordered_raw_top):
+            tid = int(item["topic_id"])
+            if tid not in target_by_tid:
+                target_by_tid[tid] = item
 
         with desk.archive.connect() as db:
-            tid_json = json.dumps(sorted(raw_topics_map.keys()))
+            tid_json = json.dumps(sorted(target_by_tid.keys()))
             existing_profiles = {
                 int(r["topic_id"]): dict(r)
                 for r in db.execute(
@@ -1045,30 +1074,19 @@ def run_hourly_briefing_pipeline(
             }
 
         now_ts = time.time()
-        need_triage: list[dict] = []
-        need_deep_profile: list[dict] = []
-
-        for topic in ordered_topics:
-            tid = int(topic["topic_id"])
+        need_deep_profile: list[dict[str, Any]] = []
+        for tid, topic in target_by_tid.items():
             prev = existing_profiles.get(tid)
-            native_len = len(topic["best_native_summary"])
+            native_len = len(topic.get("best_native_summary") or "")
             if prev is None:
-                if tid in raw_top_exempt_ids:
-                    # Top cross-platform hits go directly to deep fact-checking (eligibility still strictly judged in Stage 1!)
-                    need_deep_profile.append(topic)
-                else:
-                    need_triage.append(topic)
+                need_deep_profile.append(topic)
                 continue
-
             st = prev["source_status"]
             age_sec = max(0.0, now_ts - float(prev["evaluated_at"]))
             prev_native_len = int(prev["native_summary_len"] or 0)
             rechecks = int(prev["recheck_count"] or 0)
-
-            # Upgrade previously screened_out topic if it later surged into overall Top 42
-            if st == "screened_out" and tid in raw_top_exempt_ids:
+            if st == "screened_out":
                 need_deep_profile.append(topic)
-            # Re-verify once if topic was bare headline_only/degraded and gained native summary or matured >=35min while in board
             elif st == "degraded_retryable" and age_sec >= 600 and rechecks < 2:
                 need_deep_profile.append(topic)
             elif st == "headline_only" and (
@@ -1077,81 +1095,10 @@ def run_hourly_briefing_pipeline(
             ):
                 need_deep_profile.append(topic)
 
-        # Stage 0: Batch AI Triage for non-top unseen topics (no hardcoded regexes!)
-        triaged_count = 0
-        screened_out_records: list[dict[str, Any]] = []
-        for idx in range(0, len(need_triage), 32):
-            if stop is not None and stop.is_set():
-                return {"snapshot_id": snap_id, "aborted": True}
-            chunk = need_triage[idx : idx + 32]
-            chunk_by_id = {int(c["topic_id"]): c for c in chunk}
-            try:
-                triage_items, used_m = _call_triage_with_bisect(chunk)
-            except LLMError as err:
-                LOGGER.warning("Stage-0 triage batch failed, promoting top items to deep profile: %s", err)
-                need_deep_profile.extend(chunk[:12])
-                continue
-
-            returned_by_id: dict[int, dict] = {}
-            for item in triage_items:
-                try:
-                    returned_by_id[int(item.get("topic_id", 0))] = item
-                except (TypeError, ValueError):
-                    continue
-
-            for tid, cand in chunk_by_id.items():
-                triaged_count += 1
-                verdict = returned_by_id.get(tid)
-                if verdict and verdict.get("_safety_filtered"):
-                    rec = _safety_filtered_profile_record(
-                        tid, _make_source_sig(cand["title"], cand["best_native_summary"]),
-                        len(cand["best_native_summary"]), 0, cand, time.time(),
-                    )
-                    screened_out_records.append(rec)
-                    existing_profiles[tid] = {
-                        **rec,
-                        "tracks_json": "[]",
-                        "multi_angles_json": "[]",
-                        "sources_json": json.dumps(rec["sources"], ensure_ascii=False),
-                    }
-                elif verdict is None or bool(verdict.get("investigate")):
-                    need_deep_profile.append(cand)
-                else:
-                    tag = normalize_dynamic_tag(verdict.get("tag"), fallback="综合资讯")
-                    native_txt = cand["best_native_summary"]
-                    rec = {
-                        "topic_id": tid,
-                        "source_sig": _make_source_sig(cand["title"], native_txt),
-                        "native_summary_len": len(native_txt),
-                        "recheck_count": 0,
-                        "curated_eligible": 0,
-                        "tracks": [],
-                        "suggested_tag": tag,
-                        "one_liner": _build_first_sentence(native_txt, 44) or cand["title"][:40],
-                        "what_happened": native_txt[:240],
-                        "public_focus": "",
-                        "multi_angles": [],
-                        "sources": [{"media": s["media"][:28], "title": s["title"][:80], "url": s["url"]} for s in cand["native_snippets"][:1]],
-                        "source_status": "screened_out",
-                        "model": used_m,
-                        "evaluated_at": time.time(),
-                    }
-                    screened_out_records.append(rec)
-                    existing_profiles[tid] = {
-                        **rec,
-                        "tracks_json": "[]",
-                        "multi_angles_json": "[]",
-                        "sources_json": json.dumps(rec["sources"], ensure_ascii=False),
-                    }
-
-        if screened_out_records:
-            _save_profile_records(desk, screened_out_records)
-
-        # Stage 1: Bounded 6-worker concurrent AI profile inference with Semaphore(1)-serialized MCP web_search
-        need_deep_profile.sort(key=lambda t: (-float(t["heat_score"]), -int(t["in_board"]), int(t["best_rank"])))
+        # Stage 1: Verify news background context (6-worker LLM + Semaphore(1) MCP search)
+        need_deep_profile.sort(key=lambda t: (-float(t["heat_score"]), -int(t["in_board"]), int(t["topic_id"])))
         profiled_count = 0
         batch_size = 12
-
         for b_start in range(0, len(need_deep_profile), batch_size):
             if stop is not None and stop.is_set():
                 return {"snapshot_id": snap_id, "aborted": True}
@@ -1174,8 +1121,8 @@ def run_hourly_briefing_pipeline(
                     rtid = int(rec["topic_id"])
                     existing_profiles[rtid] = {
                         **rec,
-                        "tracks_json": json.dumps(rec["tracks"], ensure_ascii=False),
-                        "multi_angles_json": json.dumps(rec["multi_angles"], ensure_ascii=False),
+                        "tracks_json": "[]",
+                        "multi_angles_json": "[]",
                         "sources_json": json.dumps(rec["sources"], ensure_ascii=False),
                     }
             if batch_records:
@@ -1184,28 +1131,36 @@ def run_hourly_briefing_pipeline(
         if stop is not None and stop.is_set():
             return {"snapshot_id": snap_id, "aborted": True}
 
-        # Stage 2A: Global 24h AI Event-Chain Clustering & Dynamic Open Tagging for `curated` pool (up to 140 eligible events across all tracks)
-        curated_candidates = [
-            t for t in ordered_topics
-            if int(existing_profiles.get(int(t["topic_id"]), {}).get("curated_eligible") or 0) == 1
-        ][:MAX_CURATED_24H_POOL]
-        raw_top_candidates = ordered_topics[:RAW_TOP_EXEMPT_COUNT]
-
-        # Idempotency Short-Circuit for 60s background polling ticks within the same hour:
-        # If zero new topics were triaged/profiled and both digests for snap_id already exist (not due for degraded retry), skip Stage 2!
-        if triaged_count == 0 and profiled_count == 0:
+        # Idempotency short-circuit for 60s background polling ticks within the same hour
+        # (Also detects if a new inference_run arrived for snap_id since digest creation!)
+        if profiled_count == 0:
             with desk.archive.connect() as db:
                 existing_digests = {
                     r["mode"]: dict(r)
                     for r in db.execute(
-                        "SELECT mode, model, created_at FROM desk_ai_window_digests WHERE snapshot_id = ?",
+                        "SELECT mode, model, clusters_json, created_at FROM desk_ai_window_digests WHERE snapshot_id = ?",
                         (snap_id,),
                     ).fetchall()
                 }
+                latest_inf_row = db.execute("SELECT MAX(stored_at) AS max_ts FROM inference_runs").fetchone()
+                latest_inf_ts = float(latest_inf_row["max_ts"] or 0.0) if latest_inf_row else 0.0
+
             if "curated" in existing_digests and "raw_top" in existing_digests:
+                cur_row = existing_digests["curated"]
+                raw_row = existing_digests["raw_top"]
+                try:
+                    cur_parsed = json.loads(cur_row["clusters_json"] or "{}")
+                except Exception:
+                    cur_parsed = {}
+                is_v2_spotlight = isinstance(cur_parsed, dict) and cur_parsed.get("v") == 2
+                inf_covered = float(cur_row["created_at"]) >= latest_inf_ts
                 now_chk = time.time()
-                cur_ok = bool(existing_digests["curated"]["model"]) or len(curated_candidates) <= 1 or (now_chk - float(existing_digests["curated"]["created_at"]) < 600)
-                raw_ok = bool(existing_digests["raw_top"]["model"]) or len(raw_top_candidates) <= 1 or (now_chk - float(existing_digests["raw_top"]["created_at"]) < 600)
+                cur_ok = is_v2_spotlight and inf_covered and (
+                    bool(cur_row["model"])
+                    or (len(ordered_main) <= 1 and len(ordered_ai) <= 1)
+                    or (now_chk - float(cur_row["created_at"]) < 600)
+                )
+                raw_ok = bool(raw_row["model"]) or len(ordered_raw_top) <= 1 or (now_chk - float(raw_row["created_at"]) < 600)
                 if cur_ok and raw_ok:
                     return {
                         "snapshot_id": snap_id,
@@ -1216,16 +1171,36 @@ def run_hourly_briefing_pipeline(
                         "up_to_date": True,
                     }
 
-        # Stage 2A: Global 24h AI Event-Chain Clustering & Dynamic Open Tagging for `curated` pool
-        curated_clusters, curated_model = _run_stage2_window_clustering_lockfree(curated_candidates, existing_profiles)
-
+        # Stage 2A: AI Categorization & Same-Event Clustering on Health+Insurance spotlight pool
+        main_clusters, main_model = _run_stage2_window_clustering_lockfree(
+            ordered_main,
+            existing_profiles,
+            system_prompt=STAGE2_CLUSTER_PROMPT_MAIN,
+            include_angle_hint=True,
+        )
         if stop is not None and stop.is_set():
             return {"snapshot_id": snap_id, "aborted": True}
 
-        # Stage 2B: Global 24h AI Event-Chain Deduplication & Open Tagging for `raw_top` pool
-        raw_top_clusters, raw_top_model = _run_stage2_window_clustering_lockfree(raw_top_candidates, existing_profiles)
+        # Stage 2B: AI Categorization & Same-Event Clustering on AI spotlight pool
+        ai_clusters, ai_model = _run_stage2_window_clustering_lockfree(
+            ordered_ai,
+            existing_profiles,
+            system_prompt=STAGE2_CLUSTER_PROMPT_GENERIC,
+            include_angle_hint=False,
+        )
+        if stop is not None and stop.is_set():
+            return {"snapshot_id": snap_id, "aborted": True}
 
-        # Atomic publication of finished digests + lightweight 30-day retention cleanup
+        # Stage 2C: AI Categorization & Same-Event Deduplication on Raw Top 30 pool
+        raw_top_clusters, raw_top_model = _run_stage2_window_clustering_lockfree(
+            ordered_raw_top,
+            existing_profiles,
+            system_prompt=STAGE2_CLUSTER_PROMPT_GENERIC,
+            include_angle_hint=False,
+        )
+
+        curated_model = main_model or ai_model
+        curated_payload = {"v": 2, "main": main_clusters, "ai": ai_clusters}
         created_ts = time.time()
         retention_cutoff = snap_id - 30 * 86400
         with desk.write() as db:
@@ -1237,16 +1212,17 @@ def run_hourly_briefing_pipeline(
                     model = excluded.model,
                     created_at = excluded.created_at
             """, [
-                (snap_id, "curated", json.dumps(curated_clusters, ensure_ascii=False), curated_model, created_ts),
+                (snap_id, "curated", json.dumps(curated_payload, ensure_ascii=False), curated_model, created_ts),
                 (snap_id, "raw_top", json.dumps(raw_top_clusters, ensure_ascii=False), raw_top_model, created_ts),
             ])
             db.execute("DELETE FROM desk_ai_window_digests WHERE snapshot_id < ?", (retention_cutoff,))
 
         return {
             "snapshot_id": snap_id,
-            "triaged": triaged_count,
+            "triaged": 0,
             "profiled": profiled_count,
-            "curated_clusters": len(curated_clusters),
+            "curated_clusters": len(main_clusters),
+            "ai_clusters": len(ai_clusters),
             "raw_top_clusters": len(raw_top_clusters),
         }
     finally:
@@ -1254,14 +1230,12 @@ def run_hourly_briefing_pipeline(
 
 
 def _hydrate_topic_card(raw_topic: dict, prof: dict | None, dynamic_tag: str) -> dict[str, Any]:
-    """Assemble a full standalone topic card from SQLite raw observation + AI profile (zero LLM calls)."""
-    tag = normalize_dynamic_tag(dynamic_tag, fallback="热榜速览")
+    """Assemble a standalone topic card combining original spotlight Grok angles + verified AI news background."""
+    tag = normalize_dynamic_tag(dynamic_tag, fallback="热点速览")
     one_liner = ""
     what_happened = ""
     public_focus = ""
-    multi_angles: list[dict] = []
     sources: list[dict] = []
-    tracks: list[str] = []
     source_status = "headline_only"
 
     if prof is not None:
@@ -1270,55 +1244,61 @@ def _hydrate_topic_card(raw_topic: dict, prof: dict | None, dynamic_tag: str) ->
         what_happened = clean_env_labels(prof.get("what_happened") or "")
         public_focus = clean_env_labels(prof.get("public_focus") or "")
         try:
-            tracks = [t for t in json.loads(prof.get("tracks_json") or "[]") if t in VALID_TRACKS]
-        except Exception:
-            tracks = []
-        try:
-            multi_angles = json.loads(prof.get("multi_angles_json") or "[]")
-        except Exception:
-            multi_angles = []
-        try:
             sources = json.loads(prof.get("sources_json") or "[]")
         except Exception:
             sources = []
 
+    best_native = raw_topic.get("best_native_summary") or ""
     if not one_liner:
-        one_liner = _build_first_sentence(raw_topic["best_native_summary"], 44) or "点击查看各平台原榜详情"
+        one_liner = _build_first_sentence(best_native, 44)
     if not what_happened:
         what_happened = (
-            raw_topic["best_native_summary"][:240]
-            if raw_topic["best_native_summary"]
-            else "该词条暂未附带原榜长导语，可点击下方原榜链接查看实时动态。"
+            best_native[:240]
+            if best_native
+            else "该词条刚上榜暂未附带详讯，后台将在整点自动补充核实报道，也可点击下方原榜链接查看实时动态。"
         )
-    if not sources and raw_topic["native_snippets"]:
+    if not sources and raw_topic.get("native_snippets"):
         s0 = raw_topic["native_snippets"][0]
         sources = [{"media": s0["media"][:28], "title": s0["title"][:80], "url": s0["url"]}]
-    if not multi_angles:
-        multi_angles = _headline_only_angles(raw_topic["title"])
 
     return {
         "topic_id": raw_topic["topic_id"],
         "title": raw_topic["title"],
+        "topic_kind": raw_topic.get("topic_kind") or "event",
+        "directions": list(raw_topic.get("directions") or []),
+        "grok_directions": list(raw_topic.get("grok_directions") or []),
         "dynamic_tag": tag,
         "theme_key": tag,
         "theme_label": tag,
-        "tracks": tracks,
         "heat_score": raw_topic["heat_score"],
         "in_board": raw_topic["in_board"],
         "last_seen_at": raw_topic["last_seen_at"],
-        "best_rank": raw_topic["best_rank"],
-        "rising": raw_topic["rising"],
-        "signals": raw_topic["signals"],
-        "platform_headlines": raw_topic["platform_headlines"],
+        "best_rank": raw_topic.get("best_rank", 99),
+        "rising": list(raw_topic.get("rising") or []),
+        "signals": list(raw_topic.get("signals") or []),
+        "platform_headlines": list(raw_topic.get("platform_headlines") or []),
         "one_liner": one_liner,
         "what_happened": what_happened,
         "public_focus": public_focus,
-        "multi_angles": multi_angles,
         "sources": sources,
         "source_status": source_status,
-        "grok_angles": raw_topic["grok_angles"],
+        "grok_angles": [dict(a) for a in (raw_topic.get("grok_angles") or [])],
         "related_items": [],
     }
+
+
+def _extract_digest_clusters(raw_json: str | None, track_filter: BriefingTrack, mode: BriefingMode) -> list[dict]:
+    try:
+        parsed = json.loads(raw_json or "[]")
+    except Exception:
+        return []
+    if mode == "curated" and isinstance(parsed, dict):
+        if track_filter == "ai":
+            return parsed.get("ai") or []
+        if track_filter == "all":
+            return [*(parsed.get("main") or []), *(parsed.get("ai") or [])]
+        return parsed.get("main") or []
+    return parsed if isinstance(parsed, list) else []
 
 
 def load_window_briefing_sql_only(
@@ -1330,7 +1310,7 @@ def load_window_briefing_sql_only(
     track_filter: BriefingTrack = "main",
     platform_filter: str | None = None,
 ) -> dict[str, Any]:
-    """100% pure SQL read endpoint (<20ms): zero network I/O, zero LLM calls, seamless grace fallback during hourly runs."""
+    """100% pure SQLite read endpoint: preserves original Grok/spotlight tracks & angles + overlays AI clustering & news context."""
     ensure_hotspot_briefing_schema(desk)
     archive = desk.archive
     hours = max(1, min(int(hours or 24), 168))
@@ -1367,27 +1347,52 @@ def load_window_briefing_sql_only(
                 raise HTTPException(404, "未找到对应小时快照")
             requested_snap = int(snap_row["id"])
 
-        # [B-1] Grace fallback: if requesting the brand-new latest_snap while background pipeline is still computing its digest,
-        # transparently serve the most recent ready digest within the last 2 hours so users NEVER see an empty/half-baked board!
         effective_snap = requested_snap
         effective_captured_at = snap_row["completed_at"]
-        has_exact_digest = db.execute(
-            "SELECT 1 FROM desk_ai_window_digests WHERE snapshot_id = ? AND mode = ?",
+        exact_row = db.execute(
+            "SELECT clusters_json FROM desk_ai_window_digests WHERE snapshot_id = ? AND mode = ?",
             (requested_snap, mode),
         ).fetchone()
-        if not has_exact_digest and requested_snap == latest_snap:
-            ready_prev = db.execute("""
-                SELECT d.snapshot_id, r.completed_at
+        has_valid_digest = False
+        if exact_row:
+            if mode == "curated":
+                try:
+                    p_chk = json.loads(exact_row["clusters_json"] or "{}")
+                    has_valid_digest = isinstance(p_chk, dict) and p_chk.get("v") == 2
+                except Exception:
+                    has_valid_digest = False
+            else:
+                has_valid_digest = True
+
+        if not has_valid_digest and requested_snap == latest_snap:
+            prev_rows = db.execute("""
+                SELECT d.snapshot_id, d.clusters_json, r.completed_at
                 FROM desk_ai_window_digests d
                 JOIN hourly_runs r ON r.id = d.snapshot_id AND r.completed_at IS NOT NULL
                 WHERE d.mode = ? AND d.snapshot_id >= ? AND d.snapshot_id < ?
-                ORDER BY d.snapshot_id DESC LIMIT 1
-            """, (mode, latest_snap - 2 * HOUR, latest_snap)).fetchone()
-            if ready_prev:
-                effective_snap = int(ready_prev["snapshot_id"])
-                effective_captured_at = ready_prev["completed_at"]
+                ORDER BY d.snapshot_id DESC LIMIT 3
+            """, (mode, latest_snap - 2 * HOUR, latest_snap)).fetchall()
+            for pr in prev_rows:
+                if mode == "curated":
+                    try:
+                        p_prev = json.loads(pr["clusters_json"] or "{}")
+                        if not (isinstance(p_prev, dict) and p_prev.get("v") == 2):
+                            continue
+                    except Exception:
+                        continue
+                effective_snap = int(pr["snapshot_id"])
+                effective_captured_at = pr["completed_at"]
+                break
 
-    raw_topics_map = _collect_raw_window_topics(archive, effective_snap, hours=hours, platform_filter=platform_filter)
+    if mode == "curated":
+        raw_topics_map = _collect_spotlight_window_topics(
+            archive, effective_snap, hours=hours, track_filter=track_filter, platform_filter=platform_filter
+        )
+    else:
+        raw_topics_map = _collect_raw_window_topics(
+            archive, effective_snap, hours=hours, platform_filter=platform_filter
+        )
+
     if not raw_topics_map:
         return {
             "snapshot_id": requested_snap,
@@ -1425,57 +1430,33 @@ def load_window_briefing_sql_only(
                 ORDER BY snapshot_id DESC
             """, (mode, period_start, effective_snap)).fetchall()
 
-    any_curated_profiles = any(int(p.get("curated_eligible") or 0) == 1 for p in profiles_by_tid.values())
-
-    # Filter active topics in this window slice.
-    # For 24h curated mode, slice [:MAX_CURATED_24H_POOL] BEFORE track_filter so active_tids is strictly covered by Stage-2 curated_candidates!
-    ordered_raw_ids = [
+    ordered_ids = [
         tid
         for tid, _ in sorted(
             raw_topics_map.items(),
-            key=lambda kv: (-float(kv[1]["heat_score"]), -int(kv[1]["in_board"]), int(kv[1]["best_rank"]), kv[0]),
+            key=lambda kv: (
+                -bool(kv[1].get("grok_angles")) if mode == "curated" else 0,
+                -float(kv[1]["heat_score"]),
+                -int(kv[1]["in_board"]),
+                int(kv[1].get("best_rank", 99)),
+                kv[0],
+            ),
         )
     ]
-    if mode == "curated":
-        curated_universe: list[int] = []
-        for tid in ordered_raw_ids:
-            prof = profiles_by_tid.get(tid)
-            if profiles_by_tid and any_curated_profiles:
-                if not prof or int(prof.get("curated_eligible") or 0) != 1:
-                    continue
-            elif prof is not None and int(prof.get("curated_eligible") or 0) == 0:
-                continue
-            curated_universe.append(tid)
-        if hours <= 24 and not platform_filter:
-            curated_universe = curated_universe[:MAX_CURATED_24H_POOL]
-        eligible_ordered: list[int] = []
-        for tid in curated_universe:
-            prof = profiles_by_tid.get(tid)
-            if profiles_by_tid and any_curated_profiles and prof is not None:
-                t_tracks = _parse_valid_tracks(prof.get("tracks_json")) or ["health"]
-                if track_filter == "main" and not any(t in ("health", "insurance") for t in t_tracks):
-                    continue
-                if track_filter in VALID_TRACKS and track_filter not in t_tracks:
-                    continue
-            eligible_ordered.append(tid)
-    else:
-        # [M-1] In raw_top mode, ignore track_filter so Top 30 always displays the true cross-platform panorama
-        eligible_ordered = list(ordered_raw_ids)
-    active_tids: set[int] = set(eligible_ordered)
+    if mode == "curated" and hours <= 24 and not platform_filter:
+        ordered_ids = ordered_ids[:MAX_STAGE2_POOL]
+    active_tids: set[int] = set(ordered_ids)
 
-    # Project stored AI clusters onto active_tids (handles 6h/24h/72h/168h & single-platform slices cleanly)
     assigned: set[int] = set()
     projected_groups: list[tuple[list[int], str]] = []
-
     for d_row in digest_rows:
-        try:
-            stored_clusters = json.loads(d_row["clusters_json"] or "[]")
-        except Exception:
-            stored_clusters = []
+        stored_clusters = _extract_digest_clusters(d_row["clusters_json"], track_filter, mode)
         for cl in stored_clusters:
             if not isinstance(cl, dict):
                 continue
-            members_raw = [cl.get("primary_id"), *(cl.get("related_ids") or [])]
+            p_val = cl.get("primary_id") if "primary_id" in cl else cl.get("p")
+            r_vals = (cl.get("related_ids") if "related_ids" in cl else cl.get("r")) or []
+            members_raw = [p_val, *r_vals]
             active_members: list[int] = []
             for m_id in members_raw:
                 try:
@@ -1486,43 +1467,45 @@ def load_window_briefing_sql_only(
                     assigned.add(tid_val)
                     active_members.append(tid_val)
             if active_members:
-                tag = normalize_dynamic_tag(cl.get("tag"), fallback="热榜速览")
+                raw_t = cl.get("tag") if "tag" in cl else cl.get("t")
+                tag = normalize_dynamic_tag(raw_t, fallback="热点速览")
                 projected_groups.append((active_members, tag))
 
-    # Any active topic not yet covered by a stored digest (e.g. cold-start before first hourly run or >24h residual)
-    residual_tids = sorted(
-        active_tids - assigned,
-        key=lambda t: (-float(raw_topics_map[t]["heat_score"]), -int(raw_topics_map[t]["in_board"]), t),
-    )
+    residual_tids = [tid for tid in ordered_ids if tid not in assigned]
     for tid in residual_tids:
         prof = profiles_by_tid.get(tid)
-        fallback_tag = normalize_dynamic_tag(prof.get("suggested_tag") if prof else "", fallback="热榜速览")
+        fallback_tag = normalize_dynamic_tag(prof.get("suggested_tag") if prof else "", fallback="热点速览")
         projected_groups.append(([tid], fallback_tag))
 
-    # Build final hydrated cluster cards & sibling fact sharing
     items_out: list[dict[str, Any]] = []
     related_folded_count = 0
 
     for member_ids, cluster_tag in projected_groups:
-        # Elect display primary for current slice (single-platform view prioritizes currently ranked signal)
         if platform_filter:
             ordered_members = sorted(
                 member_ids,
                 key=lambda t: (
                     -int(raw_topics_map[t]["in_board"]),
-                    int(raw_topics_map[t]["best_rank"]),
+                    int(raw_topics_map[t].get("best_rank", 99)),
                     -float(raw_topics_map[t]["heat_score"]),
                     t,
                 ),
             )
         else:
-            # Keep stored primary if it's active and within 75% of max heat; otherwise promote highest heat member
             max_h = max(float(raw_topics_map[t]["heat_score"]) for t in member_ids)
             first_m = member_ids[0]
-            if float(raw_topics_map[first_m]["heat_score"]) >= max_h * 0.75:
-                ordered_members = [first_m, *sorted([t for t in member_ids if t != first_m], key=lambda t: (-float(raw_topics_map[t]["heat_score"]), t))]
+            first_has_ang = bool(raw_topics_map[first_m].get("grok_angles"))
+            any_has_ang = any(bool(raw_topics_map[t].get("grok_angles")) for t in member_ids)
+            if float(raw_topics_map[first_m]["heat_score"]) >= max_h * 0.75 and (first_has_ang or not any_has_ang):
+                ordered_members = [
+                    first_m,
+                    *sorted([t for t in member_ids if t != first_m], key=lambda t: (-float(raw_topics_map[t]["heat_score"]), t)),
+                ]
             else:
-                ordered_members = sorted(member_ids, key=lambda t: (-float(raw_topics_map[t]["heat_score"]), t))
+                ordered_members = sorted(
+                    member_ids,
+                    key=lambda t: (-bool(raw_topics_map[t].get("grok_angles")), -float(raw_topics_map[t]["heat_score"]), t),
+                )
 
         primary_tid = ordered_members[0]
         primary_card = _hydrate_topic_card(raw_topics_map[primary_tid], profiles_by_tid.get(primary_tid), cluster_tag)
@@ -1531,7 +1514,7 @@ def load_window_briefing_sql_only(
             for rtid in ordered_members[1:]
         ]
 
-        # [H-1.4] Sibling verified background sharing: if primary had bare headline_only, enrich from verified sibling in same AI cluster
+        # Sibling verified news background sharing
         if primary_card["source_status"] not in ("web_verified", "native_summary"):
             donor = next(
                 (rc for rc in related_cards if rc["source_status"] in ("web_verified", "native_summary")),
@@ -1546,7 +1529,29 @@ def load_window_briefing_sql_only(
                     primary_card["sources"] = donor["sources"]
                 primary_card["source_status"] = donor["source_status"]
 
-        # Aggregate cross-platform headline variants across same-event cluster for title intuition comparison
+        # Aggregate Grok health/insurance angles & directions across same-event cluster so NO angle is ever buried!
+        combined_angles = list(primary_card["grok_angles"])
+        seen_run_idx = {(str(a.get("run_id")), int(a.get("result_index", 0))) for a in combined_angles}
+        seen_angle_txt = {re.sub(r"\s+", "", str(a.get("angle") or "")) for a in combined_angles}
+        for rc in related_cards:
+            for d in rc["directions"]:
+                if d not in primary_card["directions"]:
+                    primary_card["directions"].append(d)
+            for gd in rc["grok_directions"]:
+                if gd not in primary_card["grok_directions"]:
+                    primary_card["grok_directions"].append(gd)
+            for ang in rc["grok_angles"]:
+                ak = (str(ang.get("run_id")), int(ang.get("result_index", 0)))
+                norm_txt = re.sub(r"\s+", "", str(ang.get("angle") or ""))
+                if ak not in seen_run_idx and norm_txt not in seen_angle_txt:
+                    seen_run_idx.add(ak)
+                    seen_angle_txt.add(norm_txt)
+                    ang_copy = dict(ang)
+                    if rc["title"] != primary_card["title"]:
+                        ang_copy["from_related_title"] = rc["title"]
+                    combined_angles.append(ang_copy)
+        primary_card["grok_angles"] = combined_angles
+
         combined_headlines = list(primary_card["platform_headlines"])
         seen_ph = {(h["platform"], h["title"]) for h in combined_headlines}
         for rc in related_cards:
@@ -1568,6 +1573,7 @@ def load_window_briefing_sql_only(
     else:
         items_out.sort(
             key=lambda c: (
+                -bool(c["grok_angles"]) if mode == "curated" else 0,
                 -max([float(c["heat_score"]), *(float(r["heat_score"]) for r in c["related_items"])]),
                 -int(c["in_board"]),
                 int(c["topic_id"]),
@@ -1578,7 +1584,6 @@ def load_window_briefing_sql_only(
         items_out = items_out[:30]
         related_folded_count = sum(len(c["related_items"]) for c in items_out)
 
-    # Dynamic open tag counts (reflects AI-generated tags for the current window)
     tag_stats: dict[str, dict[str, Any]] = {}
     for card in items_out:
         tg = card["dynamic_tag"]

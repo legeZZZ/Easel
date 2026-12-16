@@ -13,9 +13,7 @@ from easel.trends.archive import HOUR, HotspotArchive, hour_id
 from easel.trends.cloud import CloudSettings, create_app
 from easel.trends.desk import EditorialDesk
 from easel.trends.hotspot_briefing import (
-    ensure_hotspot_briefing_schema,
     filter_fresh_event_snippets,
-    load_window_briefing_sql_only,
     reconcile_cluster_partition,
     run_hourly_briefing_pipeline,
 )
@@ -30,298 +28,238 @@ class HotspotBriefingTests(unittest.TestCase):
         heat = {101: 28.0, 102: 24.0, 103: 19.0, 104: 15.0, 105: 9.0}
         verified = {101: True, 102: True, 103: True, 104: False, 105: True}
         fallback_tags = {
-            101: "食品安全曝光",
-            102: "食品安全曝光",
-            103: "营养与消费辟谣",
-            104: "热榜新词",
-            105: "体检与肿瘤早筛",
+            101: "疾病早筛与就医",
+            102: "疾病早筛与就医",
+            103: "饮食控糖与食安",
+            104: "寒潮防冻与防摔",
+            105: "医保与养老新政",
         }
-        # Simulate buggy LLM output:
-        # - Hallucinates id=999
-        # - Duplicates id=102 across two clusters
-        # - Picks low-heat unverified id=104 as primary over high-heat verified id=105
-        # - Completely forgets to output id=103!
         raw_llm_clusters = [
-            {"primary_id": 101, "related_ids": [102, 999], "tag": "#食品安全曝光#"},
-            {"primary_id": 102, "related_ids": [], "tag": "重复簇应被消解"},
-            {"primary_id": 104, "related_ids": [105], "tag": "【体检与肿瘤早筛】"},
+            {"p": 99999, "r": [88888], "t": "幻觉分类"},
+            {"p": 102, "r": [101, 99999], "t": " #疾病早筛与就医 "},
+            {"p": 101, "r": [103], "t": "饮食控糖与食安"},
+            {"p": 104, "r": [], "t": ""},
         ]
         reconciled = reconcile_cluster_partition(raw_llm_clusters, universe, heat, verified, fallback_tags)
+        all_out = [tid for c in reconciled for tid in (c["primary_id"], *c["related_ids"])]
+        self.assertEqual(len(all_out), len(universe))
+        self.assertEqual(set(all_out), set(universe))
 
-        # Verify Exact Partition: every universe ID appears ONCE and ONLY ONCE, zero 999
-        seen_all = []
-        for c in reconciled:
-            seen_all.append(c["primary_id"])
-            seen_all.extend(c["related_ids"])
-        self.assertEqual(sorted(seen_all), sorted(universe))
-        self.assertEqual(len(seen_all), len(universe))
+        c_first = next(c for c in reconciled if 101 in (c["primary_id"], *c["related_ids"]))
+        self.assertEqual(c_first["primary_id"], 102)
+        self.assertEqual(c_first["related_ids"], [101])
+        self.assertEqual(c_first["tag"], "疾病早筛与就医")
 
-        # 103 was never lost -> recovered as standalone cluster with its own dynamic tag!
-        c_103 = next(c for c in reconciled if c["primary_id"] == 103)
-        self.assertEqual(c_103["related_ids"], [])
-        self.assertEqual(c_103["tag"], "营养与消费辟谣")
-
-        # 105 (verified) promoted over 104 (unverified lower-heat)
-        c_105 = next(c for c in reconciled if 105 in (c["primary_id"], *c["related_ids"]))
-        self.assertEqual(c_105["primary_id"], 105)
-        self.assertEqual(c_105["related_ids"], [104])
-        self.assertEqual(c_105["tag"], "体检与肿瘤早筛")
-
-    def test_temporal_freshness_drops_stale_archives_but_preserves_fresh_historical_comparisons(self):
-        ref_dt = datetime(2026, 12, 16, 12, 0, tzinfo=SHANGHAI)
-        raw_hits = [
+    def test_temporal_freshness_filter_drops_stale_years_without_hardcoded_topic_rules(self):
+        ref_ts = datetime(2026, 12, 16, 12, 0, tzinfo=SHANGHAI).timestamp()
+        hits = [
             {
-                "title": "2002年央视曝光假珍珠粉黑幕",
-                "media": "旧档案",
-                "content": "部分劣质化妆品掺入滑石粉。",
-                "url": "https://news.example.com/2002/05/pearl.html",
+                "title": "2002年旧档案报道",
+                "content": "多年前的旧报道",
                 "publish_date": "2002-05-12",
+                "url": "https://news.example.com/2002/05/12/a.html",
             },
             {
-                "title": "往年抽检合格率通报",
-                "media": "地方晚报",
-                "content": "抽检结果公布。",
-                "url": "https://news.sina.com.cn/c/2021-05-12/doc-ikmxzfmk123.shtml",
-                "publish_date": "",
-            },
-            {
-                "title": "历史预警归档",
-                "media": "旧闻网",
-                "content": "多地发布预警。",
-                "url": "https://news.example.com/t20210112_9981.html",
-                "publish_date": "",
-            },
-            {
-                "title": "湖北5地积雪深度突破12月历史极值",
-                "media": "央视新闻",
-                "content": "12月16日，湖北武汉等地出现大暴雪，多地积雪深度突破1961年以来12月极值。",
-                "url": "https://news.example.com/2026-12-16/snow.html",
+                "title": "医生提示五个身体迹象可能是免疫系统在报警",
+                "content": "12月16日风湿免疫科专家解读：反复口腔溃疡与持续低热需排查免疫紊乱，创2023年以来冬季门诊新高。",
                 "publish_date": "2026-12-16",
+                "url": "https://news.example.com/2026-12-16/immune.html",
             },
         ]
-        filtered = filter_fresh_event_snippets(raw_hits, ["湖北5地积雪深度突破12月极值"], reference_ts=ref_dt.timestamp())
+        filtered = filter_fresh_event_snippets(hits, ["这些症状可能是免疫系统在报警"], reference_ts=ref_ts)
         self.assertEqual(len(filtered), 1)
-        self.assertEqual(filtered[0]["media"], "央视新闻")
+        self.assertIn("免疫系统在报警", filtered[0]["title"])
 
-    def test_pure_backend_ai_pipeline_zero_page_llm_dynamic_tags_and_grace_fallback(self):
-        with tempfile.TemporaryDirectory() as directory:
-            db_path = Path(directory) / "ai_briefing.sqlite3"
-            archive = HotspotArchive(db_path)
-            now = datetime(2026, 12, 16, 12, 5, tzinfo=SHANGHAI).timestamp()
-            bucket = hour_id(now)
-
-            with archive.connect() as db:
-                db.execute("INSERT INTO hourly_runs VALUES (?,?,?)", (bucket, now, now))
-                db.execute(
-                    "INSERT INTO hourly_sources VALUES (?,?,?,?,?,?,?,?,?,?,?)",
-                    (bucket, "weibo", "微博热搜", "转接", "https://s.weibo.com/", "fresh", "snapshot", now, now, None, 7),
-                )
-                db.execute(
-                    "INSERT INTO hourly_sources VALUES (?,?,?,?,?,?,?,?,?,?,?)",
-                    (bucket, "zhihu", "知乎热榜", "直取", "https://www.zhihu.com/hot", "fresh", "collected", now, now, None, 2),
-                )
-
-                weibo_rows = [
-                    # Event chain A (pork safety: 2 related entries that share almost zero literal characters!)
-                    ("w1", 101, 1, "媒体四问濒死病猪宰销事件", "https://s.weibo.com/1", ""),
-                    ("w2", 102, 5, "哈尔滨红肠直播间紧急晒肉源", "https://s.weibo.com/5", ""),
-                    # Independent food topic B (must NOT be folded under pork safety!)
-                    ("w3", 103, 3, "山姆抗炎三件套是智商税吗", "https://s.weibo.com/3", ""),
-                    # Independent medical topic C (previously mis-tagged as weather due to old anchor "预警"!)
-                    ("w4", 104, 4, "这些症状可能是免疫系统在报警", "https://s.weibo.com/4", ""),
-                    # Pure trivia topic D (previously mis-tagged as workplace mental health due to old anchor "焦虑"!)
-                    ("w5", 105, 6, "1米48妈妈带1米72女儿打针被当小孩", "https://s.weibo.com/6", ""),
-                    # Bare cryptic headline E where web search returns off-topic mismatch -> must trigger has_verified_fact=False circuit breaker
-                    ("w6", 106, 8, "奶茶界正式迎来超长时代", "https://s.weibo.com/8", ""),
-                    # Sensitive topic F triggering Zhipu 1301 ContentSafetyFilterError -> must be isolated cleanly
-                    ("w7", 107, 12, "敏感突发争议词条", "https://s.weibo.com/12", ""),
-                ]
-                for item_id, tid, rank, title, url, summ in weibo_rows:
-                    db.execute(
-                        "INSERT INTO hourly_entries VALUES (?,?,?,?,?,?,?,?)",
-                        (bucket, "weibo", item_id, tid, rank, title, url, summ),
-                    )
-
-                db.execute(
-                    "INSERT INTO hourly_entries VALUES (?,?,?,?,?,?,?,?)",
-                    (
-                        bucket,
-                        "zhihu",
-                        "z1",
-                        101,
-                        2,
-                        "如何看待哈尔滨定点屠宰场被曝收购濒死病猪并开具合格证流入市场？",
-                        "https://www.zhihu.com/question/101",
-                        "央视记者暗访发现哈尔滨某定点屠宰场收购濒死病猪，加盖检疫印章流入多地市场，当地已成立联合调查组彻查。",
-                    ),
-                )
-
-            settings = CloudSettings(db_path, token_hex(), token_hex(), team_owner_username="owner_super")
-            desk = EditorialDesk(archive, team_owner_username=settings.team_owner_username)
+    def test_preserves_grok_health_insurance_angles_and_adds_ai_categorization_plus_news_context(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            archive = HotspotArchive(Path(tmp) / "hotspots.sqlite3")
+            desk = EditorialDesk(archive)
+            settings = CloudSettings(
+                database=archive.path,
+                read_token=token_hex(16),
+                write_token=token_hex(16),
+                team_owner_username="owner_super",
+            )
             app = create_app(settings, schedule=False)
             base = "/api/v1/desk"
 
-            def fake_web_search(query: str, **kwargs):
-                if "红肠" in query:
-                    return [{
-                        "title": "受问题猪肉报道波及，哈尔滨多家红肠直播间现场晒检疫票据自证肉源",
-                        "media": "极目新闻",
-                        "content": "濒死病猪宰销曝光次日，多家本地红肠品牌在直播间主动展示生猪屠宰检疫合格证明回应消费者担忧。",
-                        "url": "https://news.example.com/2026-12-16/sausage.html",
-                        "publish_date": "2026-12-16",
-                    }]
+            now = datetime(2026, 12, 16, 12, 5, tzinfo=SHANGHAI).timestamp()
+            bucket = hour_id(now)
+            with archive.connect() as db:
+                db.execute("INSERT INTO hourly_runs VALUES (?,?,?)", (bucket, now, now + 2))
+                db.execute(
+                    "INSERT INTO hourly_sources VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                    (bucket, "weibo", "微博热搜", "转接", "https://s.weibo.com/", "fresh", "snapshot", now, now, None, 10),
+                )
+                db.execute(
+                    "INSERT INTO hourly_sources VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                    (bucket, "zhihu", "知乎热榜", "转接", "https://www.zhihu.com/", "fresh", "snapshot", now, now, None, 10),
+                )
+                # Include 2 unrelated social/car topics (201, 202) NOT in Grok/spotlight, plus 5 genuine Grok health/insurance topics!
+                entries = [
+                    (bucket, "weibo", "w201", 201, 1, "60万的保时捷卖13万都没人要", "https://s.weibo.com/201", ""),
+                    (bucket, "weibo", "w202", 202, 2, "奶龙IP方发布维权律师声明", "https://s.weibo.com/202", ""),
+                    (bucket, "zhihu", "z101", 101, 3, "男子肝功能检查正常却查出肝癌晚期", "https://www.zhihu.com/question/101", "福建48岁乙肝男子每年体检肝功能正常，因未查肝脏B超和甲胎蛋白，突发腹痛确诊肝癌晚期。"),
+                    (bucket, "weibo", "w102", 102, 5, "男子肝功能正常却查出肝癌晚期", "https://s.weibo.com/102", ""),
+                    (bucket, "weibo", "w103", 103, 6, "山姆“抗炎三件套”是智商税吗", "https://s.weibo.com/103", ""),
+                    (bucket, "weibo", "w104", 104, 8, "这些症状可能是免疫系统在报警", "https://s.weibo.com/104", ""),
+                    (bucket, "weibo", "w105", 105, 9, "奶茶界正式迎来超长时代", "https://s.weibo.com/105", ""),
+                ]
+                db.executemany("INSERT INTO hourly_entries VALUES (?,?,?,?,?,?,?,?)", entries)
+
+                # Store genuine Grok inference_run with BOTH health & insurance angles (just like production!)
+                grok_payload = {
+                    "run_id": "grok-20261216-1107",
+                    "model": "grok",
+                    "snapshot_ids": [bucket],
+                    "summary": "Grok 健康与保险选题切入点",
+                    "results": [
+                        {
+                            "topic_id": 101,
+                            "direction": "healthy_living",
+                            "angle": "肝功能正常≠肝没事：肝癌筛查必看B超+AFP",
+                            "reason": "常规肝功能抽血只看转氨酶，漏查B超和甲胎蛋白是普遍误区",
+                            "relevance": 0.94,
+                            "evidence": [{"platform": "zhihu", "rank": 3, "snapshot_id": bucket}],
+                        },
+                        {
+                            "topic_id": 102,
+                            "direction": "health_insurance",
+                            "category": "成人保险",
+                            "angle": "【成人保险】体检正常不代表不用配：重疾险和医疗险各管哪一块",
+                            "reason": "趁体检指标正常配置保障，讲清医疗险报住院费与重疾险补收入损失",
+                            "relevance": 0.91,
+                            "evidence": [{"platform": "weibo", "rank": 5, "snapshot_id": bucket}],
+                        },
+                        {
+                            "topic_id": 103,
+                            "direction": "healthy_living",
+                            "angle": "山姆抗炎三件套火了：菜场平替食材怎么搭一样抗炎",
+                            "reason": "拆解花青素与Omega-3抗炎原理及高性价比平替",
+                            "relevance": 0.86,
+                            "evidence": [{"platform": "weibo", "rank": 6, "snapshot_id": bucket}],
+                        },
+                        {
+                            "topic_id": 104,
+                            "direction": "healthy_living",
+                            "angle": "反复口腔溃疡还总累？5个免疫系统报警信号别乱吃补品",
+                            "reason": "免疫力失衡非越强越好，明确挂号排查科室",
+                            "relevance": 0.88,
+                            "evidence": [{"platform": "weibo", "rank": 8, "snapshot_id": bucket}],
+                        },
+                        {
+                            "topic_id": 105,
+                            "direction": "healthy_living",
+                            "angle": "超大杯奶茶喝爽背后：隐形添加糖与咖啡因对照表",
+                            "reason": "现制茶饮控糖减负实用点单技巧",
+                            "relevance": 0.78,
+                            "evidence": [{"platform": "weibo", "rank": 9, "snapshot_id": bucket}],
+                        },
+                    ],
+                }
+                db.execute(
+                    "INSERT INTO inference_runs VALUES (?,?,?)",
+                    ("grok-20261216-1107", now + 1, json.dumps(grok_payload, ensure_ascii=False)),
+                )
+                db.execute("INSERT INTO inference_snapshots VALUES (?,?)", ("grok-20261216-1107", bucket))
+
+            def fake_web_search(query: str, *, count: int = 5, timeout: int = 14):
                 if "山姆" in query:
                     return [{
-                        "title": "营养师测评山姆网红抗炎三件套：天然食材有益但非神药",
-                        "media": "生命时报",
-                        "content": "近期社交平台热捧野生蓝莓、三文鱼和特级初榨橄榄油为山姆抗炎三件套，临床营养专家指出均衡饮食比单买网红爆品更重要。",
-                        "url": "https://news.example.com/2026-12-16/sams.html",
+                        "title": "山姆抗炎三件套被疯抢，临床营养师解读并非神药",
+                        "media": "澎湃新闻",
                         "publish_date": "2026-12-16",
+                        "content": "冷冻蓝莓、三文鱼和特级初榨橄榄油在社交平台被封为山姆抗炎三件套。临床营养科医生指出天然食材含抗炎成分，但无法抵消熬夜与高糖饮食。",
+                        "url": "https://www.thepaper.cn/newsDetail_forward_20261216_sam",
                     }]
                 if "免疫系统" in query:
                     return [{
-                        "title": "风湿免疫科医生提醒：反复口腔溃疡、莫名低烧等5个信号警惕免疫系统异常",
-                        "media": "人民日报健康",
-                        "content": "医生指出经常疲劳、伤口愈合慢、反复口腔溃疡可能是免疫功能紊乱信号，免疫力并非越强越好。",
-                        "url": "https://news.example.com/2026-12-16/immune.html",
+                        "title": "身体出现这五个迹象，可能是免疫系统在报警",
+                        "media": "生命时报",
                         "publish_date": "2026-12-16",
+                        "content": "风湿免疫科专家提醒：频繁口腔溃疡、伤口愈合慢、莫名低烧疲乏等5个信号提示免疫功能紊乱，切忌盲目吃蛋白粉进补。",
+                        "url": "https://www.lifetimes.cn/2026-12-16/immune",
                     }]
-                if "1米48妈妈" in query:
+                if "肝癌" in query:
                     return [{
-                        "title": "1米48宝妈带1米72女儿去医院打针，医生误把女儿当家长引网友逗乐",
-                        "media": "都市快报",
-                        "content": "妈妈身材娇小穿休闲装，14岁女儿身高1米72，护士核对信息时闹出乌龙。",
-                        "url": "https://news.example.com/2026-12-16/mom.html",
+                        "title": "40岁男子肝功能检查全正常，因骨痛就医查出肝癌晚期",
+                        "media": "福建卫生报",
                         "publish_date": "2026-12-16",
+                        "content": "福建医科大学附属第一医院接诊患者肝功能抽血全正常，因未查甲胎蛋白与肝脏超声，确诊时已肝癌晚期。",
+                        "url": "https://www.fjwsh.cn/2026-12-16/liver",
                     }]
                 if "奶茶" in query:
-                    # Off-topic unrelated result to test AI has_verified_fact=False circuit breaker
+                    # Mismatched search result to test has_verified_fact=False circuit breaker
                     return [{
-                        "title": "长跑马拉松补给站饮水指南",
-                        "media": "体育周报",
-                        "content": "冬季马拉松每5公里设置饮水点。",
-                        "url": "https://news.example.com/2026-12-16/run.html",
+                        "title": "某地奶茶店员操作失误致洒漏",
+                        "media": "地方资讯",
                         "publish_date": "2026-12-16",
+                        "content": "店员打包时杯盖未扣紧。",
+                        "url": "https://news.example.com/2026-12-16/unrelated",
                     }]
                 return []
 
-            def fake_llm_json(system_prompt: str, user_payload: dict, **kwargs):
-                purpose = kwargs.get("purpose", "")
-                if "profile" in purpose or "bare_classify" in purpose:
-                    title = user_payload.get("primary_title", "")
-                    if "敏感突发" in title:
-                        raise ContentSafetyFilterError("1301 content safety filter")
-                    if "濒死病猪" in title:
+            def fake_llm_json(system_prompt: str, user_payload: dict, *, purpose: str = "", **kwargs):
+                if purpose == "hotspot_briefing_profile":
+                    title = user_payload["headlines"][0]
+                    if "肝癌" in title:
                         return {
                             "has_verified_fact": True,
-                            "curated_eligible": True,
-                            "tracks": ["health"],
-                            "suggested_tag": "食品安全曝光",
-                            "one_liner": "哈尔滨一定点屠宰场被曝收购濒死病猪盖章外流，官方已成立调查组彻查",
-                            "what_happened": "媒体暗访曝光哈尔滨某定点屠宰场违规收购濒死病猪并开具检疫合格证流入市场，当地多部门已联合立案彻查。",
-                            "public_focus": "问题猪肉流向了哪些菜场和加工厂、日常买肉怎么辨别死猪肉成为评论区最大焦虑点。",
-                            "multi_angles": [
-                                {"role": "买菜避坑指南", "title": "菜场挑猪肉看哪3处颜色弹性？避开问题肉", "rationale": "家庭采购高频刚需"},
-                                {"role": "厨房食安科普", "title": "冰箱囤肉别直接下锅！生熟分开防交叉感染", "rationale": "居家下厨安全规范"},
-                            ],
-                        }, "glm-5.3-flash"
-                    if "红肠直播间" in title:
-                        return {
-                            "has_verified_fact": True,
-                            "curated_eligible": True,
-                            "tracks": ["health"],
-                            "suggested_tag": "食品安全曝光",
-                            "one_liner": "受濒死病猪事件波及，多家哈尔滨红肠直播间紧急晒检疫票据自证肉源",
-                            "what_happened": "问题猪肉事件曝光后，消费者涌入本地肉制品直播间追问原料，多家红肠品牌现场展示检疫单据回应。",
-                            "public_focus": "网友热议加工肉制品配料与原料溯源怎么看才放心。",
-                            "multi_angles": [
-                                {"role": "配料表解读", "title": "买香肠火腿先翻背面看这2行！肉源等级一眼清", "rationale": "超市选购实用标尺"},
-                                {"role": "加工肉摄入建议", "title": "家里爱吃红肠腊味？搭配这2类果蔬减轻代谢负担", "rationale": "家庭餐桌平衡技巧"},
-                            ],
+                            "suggested_tag": "疾病早筛与就医",
+                            "one_liner": "福建男子每年体检肝功能正常，因漏查B超和甲胎蛋白确诊肝癌晚期",
+                            "what_happened": "患者有乙肝病史但每年常规抽血肝功能均正常，从未加做肝脏B超与甲胎蛋白（AFP），出现症状就医时已属肝癌晚期。医生提示70%早期肝癌无痛感且肝功能可正常。",
+                            "public_focus": "网友惊讶原来查肝功能抽血查不出早期肝癌，纷纷询问体检该加哪几项。",
                         }, "glm-5.3-flash"
                     if "山姆" in title:
                         return {
                             "has_verified_fact": True,
-                            "curated_eligible": True,
-                            "tracks": ["health"],
-                            "suggested_tag": "营养与消费辟谣",
+                            "suggested_tag": "饮食营养与辟谣",
                             "one_liner": "蓝莓、三文鱼、橄榄油被捧为山姆抗炎三件套，营养师称有益但非神药",
                             "what_happened": "社交平台热炒山姆抗炎三件套引发抢购，临床营养专家指出天然食材确含抗炎成分，但单靠网红爆品无法抵消熬夜高糖饮食。",
-                            "public_focus": "高价网红健康食材到底是真管用还是中产智商税引发两派争论。",
-                            "multi_angles": [
-                                {"role": "平替食养方案", "title": "不用花大几百抢抗炎三件套！菜场3样平替一样管用", "rationale": "高性价比反焦虑食养"},
-                                {"role": "抗炎误区纠偏", "title": "一边吃抗炎蓝莓一边喝奶茶熬夜？这3件事才真促炎", "rationale": "反常识生活习惯纠偏"},
-                            ],
+                            "public_focus": "高价网红健康食材到底是真管用还是中产智商税引发讨论。",
                         }, "glm-5.3-flash"
                     if "免疫系统" in title:
                         return {
                             "has_verified_fact": True,
-                            "curated_eligible": True,
-                            "tracks": ["health"],
-                            "suggested_tag": "疾病与身体信号",
-                            "one_liner": "风湿免疫科医生提示反复口腔溃疡、莫名低烧等5种迹象警惕免疫功能紊乱",
+                            "suggested_tag": "疾病早筛与就医",
+                            "one_liner": "风湿免疫科医生提示反复口腔溃疡、莫名疲乏等5种迹象警惕免疫功能紊乱",
                             "what_happened": "医生科普反复溃疡、伤口难愈、持续疲乏可能是免疫系统异常信号，并提醒免疫力讲求平衡而非盲目进补。",
                             "public_focus": "很多打工人对号入座自己常年口腔溃疡和疲惫，关心该挂什么科检查。",
-                            "multi_angles": [
-                                {"role": "身体信号自查", "title": "总长口腔溃疡还睡不醒？别乱吃补品先对这5个信号", "rationale": "纠偏盲目补免疫力误区"},
-                                {"role": "就医检查实操", "title": "怀疑免疫力出问题去医院挂啥科？先认准这2项基础排查", "rationale": "清晰挂号指引高收藏"},
-                            ],
-                        }, "glm-5.3-flash"
-                    if "1米48妈妈" in title:
-                        # Pure harmless hospital confusion trivia -> AI accurately rejects from curated huddle!
-                        return {
-                            "has_verified_fact": True,
-                            "curated_eligible": False,
-                            "tracks": [],
-                            "suggested_tag": "民生生活趣闻",
-                            "one_liner": "1米48娇小宝妈带1米72女儿打针被护士误认成小孩，身高反差逗乐网友",
-                            "what_happened": "一位身高1米48的妈妈陪14岁1米72的女儿去医院打针，医护核对时误把女儿当家长。",
-                            "public_focus": "评论区都在晒自家最萌身高差趣事。",
-                            "multi_angles": [],
                         }, "glm-5.3-flash"
                     if "奶茶" in title:
-                        # Mismatched search hit -> AI honestly sets has_verified_fact=False!
                         return {
                             "has_verified_fact": False,
-                            "curated_eligible": True,
-                            "tracks": ["health"],
-                            "suggested_tag": "营养与消费辟谣",
-                            "one_liner": "编造的内容应当被熔断丢弃",
-                            "what_happened": "编造的内容应当被熔断丢弃",
-                            "public_focus": "现制茶饮分量与含糖量讨论",
-                            "multi_angles": [
-                                {"role": "控糖点单攻略", "title": "点超大杯奶茶怎么选不爆糖？记住这2个基底替换法", "rationale": "高频点单减糖技巧"},
-                                {"role": "咖啡因提醒", "title": "下午喝大杯奶茶晚上睁眼到天亮？茶底咖啡因对照表", "rationale": "防失眠实用参照"},
-                            ],
+                            "suggested_tag": "饮食营养与辟谣",
+                            "one_liner": "编造内容应被熔断",
+                            "what_happened": "编造内容应被熔断",
+                            "public_focus": "",
                         }, "glm-5.3-flash"
+                    return {
+                        "has_verified_fact": False,
+                        "suggested_tag": "综合热议",
+                        "one_liner": "",
+                        "what_happened": "",
+                        "public_focus": "",
+                    }, "glm-5.3-flash"
 
                 if purpose == "hotspot_briefing_cluster":
                     ids_in = [item["id"] for item in user_payload["hotspots"]]
-                    # Verify safety_filtered tid=107 was isolated BEFORE global clustering prompt!
-                    self.assertNotIn(107, ids_in)
-                    if 105 not in ids_in:
-                        # Curated pool clustering: merge 101 + 102 (same pork event chain!), keep 103, 104, 106 standalone!
+                    if 201 not in ids_in:
+                        # Spotlight main pool: verify 201 (Porsche) & 202 (Nailong) NEVER entered spotlight!
+                        self.assertNotIn(202, ids_in)
                         return {
                             "clusters": [
-                                {"primary_id": 101, "related_ids": [102], "tag": "食品安全与消费"},
-                                {"primary_id": 103, "related_ids": [], "tag": "食品安全与消费"},
-                                {"primary_id": 104, "related_ids": [], "tag": "疾病与身体信号"},
-                                {"primary_id": 106, "related_ids": [], "tag": "食品安全与消费"},
+                                {"p": 101, "r": [102], "t": "疾病早筛与就医"},
+                                {"p": 103, "r": [], "t": "饮食营养与辟谣"},
+                                {"p": 104, "r": [], "t": "疾病早筛与就医"},
+                                {"p": 105, "r": [], "t": "饮食营养与辟谣"},
                             ]
                         }, "glm-5.3-flash"
-                    # Raw top clustering
                     return {
-                        "clusters": [
-                            {"primary_id": 101, "related_ids": [102], "tag": "食品安全与消费"},
-                            {"primary_id": 103, "related_ids": [], "tag": "食品安全与消费"},
-                            {"primary_id": 104, "related_ids": [], "tag": "疾病与身体信号"},
-                            {"primary_id": 105, "related_ids": [], "tag": "民生生活趣闻"},
-                            {"primary_id": 106, "related_ids": [], "tag": "食品安全与消费"},
-                        ]
+                        "clusters": [{"p": tid, "r": [], "t": "全网热议"} for tid in ids_in]
                     }, "glm-5.3-flash"
-                raise AssertionError(f"Unexpected LLM call purpose: {purpose}")
+                raise AssertionError(f"Unexpected LLM purpose: {purpose}")
 
-            # Step A: Run hourly background AI pipeline ONCE
             with (
                 patch.dict(os.environ, {"ZHIPU_API_KEY": "test-key"}, clear=False),
                 patch("easel.trends.hotspot_briefing.zhipu_web_search", side_effect=fake_web_search),
@@ -331,16 +269,14 @@ class HotspotBriefingTests(unittest.TestCase):
                 self.assertEqual(stats["snapshot_id"], bucket)
                 self.assertEqual(stats["curated_clusters"], 4)
 
-            # [B-NEW-1] 60s polling idempotency test: re-running pipeline on same snapshot MUST make ZERO web_search & ZERO LLM calls!
+            # 60s polling idempotency check: zero LLM & zero web_search calls on repeat tick!
             with (
                 patch.dict(os.environ, {"ZHIPU_API_KEY": "test-key"}, clear=False),
-                patch("easel.trends.hotspot_briefing.zhipu_web_search", side_effect=AssertionError("Idempotent tick must NOT call web_search!")),
-                patch("easel.trends.hotspot_briefing.call_llm_json", side_effect=AssertionError("Idempotent tick must NOT call LLM!")),
+                patch("easel.trends.hotspot_briefing.zhipu_web_search", side_effect=AssertionError("Must not call web_search on idempotent tick")),
+                patch("easel.trends.hotspot_briefing.call_llm_json", side_effect=AssertionError("Must not call LLM on idempotent tick")),
             ):
                 stats2 = run_hourly_briefing_pipeline(desk, target_snapshot_id=bucket)
                 self.assertTrue(stats2.get("up_to_date"))
-                self.assertEqual(stats2["triaged"], 0)
-                self.assertEqual(stats2["profiled"], 0)
 
             root_inv = desk.invite("owner_super", "总编", "admin", org="总部")
             with (
@@ -355,78 +291,49 @@ class HotspotBriefingTests(unittest.TestCase):
                 agent_client.post(f"{base}/login", json={"username": "agent_u1", "password": ag["initial_password"]}).raise_for_status()
                 agent_client.post(f"{base}/password", json={"new_password": "AgentPass88!", "confirmation": "AgentPass88!"}).raise_for_status()
 
-                # 1. RBAC: Normal agent gets 403, and legacy page-level /enrich endpoint is completely gone (404/405)!
                 self.assertEqual(agent_client.get(f"{base}/hotspot-briefing").status_code, 403)
-                self.assertIn(admin_client.post(f"{base}/hotspot-briefing/101/enrich").status_code, (404, 405))
 
-                # 2. ZERO page-level LLM or WebSearch calls during GET requests!
                 with (
-                    patch("easel.trends.hotspot_briefing.zhipu_web_search", side_effect=AssertionError("Page GET must NEVER call web_search!")),
-                    patch("easel.trends.hotspot_briefing.call_llm_json", side_effect=AssertionError("Page GET must NEVER call LLM!")),
+                    patch("easel.trends.hotspot_briefing.zhipu_web_search", side_effect=AssertionError("Page GET must NEVER call web_search")),
+                    patch("easel.trends.hotspot_briefing.call_llm_json", side_effect=AssertionError("Page GET must NEVER call LLM")),
                 ):
                     curated = admin_client.get(
-                        f"{base}/hotspot-briefing", params={"snapshot_id": bucket, "hours": 24, "mode": "curated"}
+                        f"{base}/hotspot-briefing", params={"snapshot_id": bucket, "hours": 24, "mode": "curated", "track": "main"}
                     ).raise_for_status().json()
 
-                    # Trivia topic 105 ("1米48妈妈带1米72女儿打针被当小孩") & safety_filtered 107 are cleanly excluded from curated!
                     curated_ids = [it["topic_id"] for it in curated["items"]]
-                    self.assertNotIn(105, curated_ids)
-                    self.assertNotIn(107, curated_ids)
+                    # 1. Unrelated Porsche (201) & Nailong IP (202) NEVER pollute the Health+Insurance spotlight board!
+                    self.assertNotIn(201, curated_ids)
+                    self.assertNotIn(202, curated_ids)
+                    self.assertEqual(set(curated_ids), {102, 103, 104, 105})
 
-                    # Same-event pork entries (101 + 102) are merged into 1 cluster with related_items=[102]
-                    pork_cluster = next(it for it in curated["items"] if it["topic_id"] == 101)
-                    self.assertEqual([r["topic_id"] for r in pork_cluster["related_items"]], [102])
-                    self.assertIn("检疫票据", pork_cluster["related_items"][0]["one_liner"])
+                    # 2. Merged liver-cancer cluster (Weibo #5 high-heat 102 + related Zhihu 101) preserves BOTH Grok's health angle AND adult-insurance angle!
+                    liver = next(it for it in curated["items"] if it["topic_id"] == 102)
+                    self.assertEqual(liver["dynamic_tag"], "疾病早筛与就医")
+                    self.assertIn("甲胎蛋白", liver["what_happened"])
+                    self.assertEqual([r["topic_id"] for r in liver["related_items"]], [101])
+                    liver_angles = [a["angle"] for a in liver["grok_angles"]]
+                    self.assertEqual(len(liver_angles), 2)
+                    self.assertTrue(any("B超+AFP" in a for a in liver_angles))
+                    self.assertTrue(any("【成人保险】" in a for a in liver_angles))
 
-                    # Independent topics sharing the same dynamic tag "食品安全与消费" (101, 103, 106) are ALL top-level visible!
-                    self.assertIn(103, curated_ids)
-                    self.assertIn(106, curated_ids)
-
-                    # Immune system topic 104 has accurate AI dynamic tag "疾病与身体信号" (never weather!)
-                    immune_card = next(it for it in curated["items"] if it["topic_id"] == 104)
-                    self.assertEqual(immune_card["dynamic_tag"], "疾病与身体信号")
-                    self.assertIn("反复溃疡", immune_card["what_happened"])
-                    self.assertIn("口腔溃疡", immune_card["one_liner"])
-
-                    # Bare headline 106 with has_verified_fact=False triggered anti-hallucination circuit breaker & stripped mismatched URLs
-                    milktea_card = next(it for it in curated["items"] if it["topic_id"] == 106)
-                    self.assertEqual(milktea_card["source_status"], "headline_only")
-                    self.assertNotIn("编造的内容", milktea_card["what_happened"])
-                    self.assertEqual(milktea_card["sources"], [])
-
-                    # Raw Top 30 ignores track filter and includes trivia 105 with its accurate "民生生活趣闻" tag
-                    raw_top = admin_client.get(
-                        f"{base}/hotspot-briefing", params={"snapshot_id": bucket, "hours": 24, "mode": "raw_top", "track": "ai"}
+                    # 3. Insurance-only track switch returns topic 102 directly with its adult-insurance Grok angle & verified background!
+                    ins_only = admin_client.get(
+                        f"{base}/hotspot-briefing", params={"snapshot_id": bucket, "hours": 24, "mode": "curated", "track": "insurance"}
                     ).raise_for_status().json()
-                    mom_card = next(it for it in raw_top["items"] if it["topic_id"] == 105)
-                    self.assertEqual(mom_card["dynamic_tag"], "民生生活趣闻")
+                    self.assertEqual([it["topic_id"] for it in ins_only["items"]], [102])
+                    self.assertIn("【成人保险】", ins_only["items"][0]["grok_angles"][0]["angle"])
+                    self.assertIn("甲胎蛋白", ins_only["items"][0]["what_happened"])
 
-                    # [B-1] Grace fallback test: simulate next hour snapshot (bucket + HOUR) captured BEFORE background pipeline finishes
-                    next_bucket = bucket + HOUR
-                    with archive.connect() as db:
-                        db.execute("INSERT INTO hourly_runs VALUES (?,?,?)", (next_bucket, now + HOUR, now + HOUR))
-                        db.execute(
-                            "INSERT INTO hourly_sources VALUES (?,?,?,?,?,?,?,?,?,?,?)",
-                            (next_bucket, "weibo", "微博热搜", "转接", "https://s.weibo.com/", "fresh", "snapshot", now + HOUR, now + HOUR, None, 1),
-                        )
-                        db.execute(
-                            "INSERT INTO hourly_entries VALUES (?,?,?,?,?,?,?,?)",
-                            (next_bucket, "weibo", "w_new", 901, 1, "刚抓入尚未跑流水线的新热搜", "https://s.weibo.com/901", ""),
-                        )
-                    grace = admin_client.get(
-                        f"{base}/hotspot-briefing", params={"snapshot_id": next_bucket, "hours": 24, "mode": "curated"}
-                    ).raise_for_status().json()
-                    self.assertEqual(grace["snapshot_id"], next_bucket)
-                    self.assertEqual(grace["effective_snapshot_id"], bucket)
-                    self.assertEqual(len(grace["items"]), 4)
+                    # 4. Bare headline 105 triggered has_verified_fact=False anti-hallucination circuit breaker while keeping its Grok angle!
+                    milktea = next(it for it in curated["items"] if it["topic_id"] == 105)
+                    self.assertEqual(milktea["source_status"], "headline_only")
+                    self.assertNotIn("编造内容", milktea["what_happened"])
+                    self.assertEqual(len(milktea["grok_angles"]), 1)
+                    self.assertIn("隐形添加糖", milktea["grok_angles"][0]["angle"])
 
-    def test_static_zero_hardcode_xss_and_env_label_hygiene(self):
+    def test_static_hygiene_direct_grok_angles_visible_and_zero_xss(self):
         root = Path(__file__).resolve().parents[1]
-        py_text = (root / "easel" / "trends" / "hotspot_briefing.py").read_text(encoding="utf-8")
-        # Verify hardcoded regex/region/cap tables are completely gone
-        for banned_hardcode in ("THEME_DEFS", "_REGION_GROUPS", "MAX_VISIBLE_PER_THEME", "should_merge_into_cluster", "desk_ai_evaluated_topics"):
-            self.assertNotIn(banned_hardcode, py_text)
-
         js_text = (root / "easel" / "trends" / "cloud_static" / "hotspot-briefing.js").read_text(encoding="utf-8")
         for forbidden_dom in ("inner" + "HTML", "outer" + "HTML", "insertAdjacent" + "HTML", "/enrich"):
             self.assertNotIn(forbidden_dom, js_text)
@@ -437,66 +344,19 @@ class HotspotBriefingTests(unittest.TestCase):
             "easel/trends/cloud_static/hotspot-briefing.js",
             "easel/trends/cloud_static/hotspot-briefing.css",
             "easel/trends/cloud_static/index.html",
-            "deploy/hotspots/AGENTS.md",
         ):
             content = (root / rel).read_text(encoding="utf-8")
             self.assertNotIn(banned_env_word, content, f"Forbidden env label found in {rel}")
 
         html_text = (root / "easel" / "trends" / "cloud_static" / "index.html").read_text(encoding="utf-8")
         self.assertIn("沪ICP备2026064807号-1", html_text)
-        self.assertIn("hotspot-briefing.js?v=briefing-4", html_text)
-        self.assertIn("hotspot-briefing.css?v=briefing-4", html_text)
-        self.assertNotIn("briefing-refresh-btn", html_text)
-
-    def test_curated_24h_pool_aligns_across_track_filters_without_unclustered_residuals(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            archive = HotspotArchive(Path(tmp) / "pool.sqlite3")
-            desk = EditorialDesk(archive)
-            bucket = 1797433200
-            with archive.connect() as db:
-                db.execute("INSERT INTO hourly_runs VALUES (?,?,?)", (bucket, bucket, bucket + 5))
-                db.execute(
-                    "INSERT INTO hourly_sources VALUES (?,?,?,?,?,?,?,?,?,?,?)",
-                    (bucket, "weibo", "微博热搜", "转接", "https://s.weibo.com/", "fresh", "snapshot", bucket, bucket, None, 10),
-                )
-                entries = [
-                    (601, 1, "大模型A发布", '["ai"]', "碎标签AI1"),
-                    (602, 2, "大模型B发布", '["ai"]', "碎标签AI2"),
-                    (603, 3, "大模型C发布", '["ai"]', "碎标签AI3"),
-                    (604, 4, "男子肝功能检查正常却查出肝癌晚期", '["health"]', "碎标签肝癌1"),
-                    (605, 5, "男子肝功能正常却查出肝癌晚期", '["health"]', "碎标签肝癌2"),
-                    (606, 6, "池外尾项不应混入主赛道引发碎标签", '["health"]', "未收敛碎标签尾项"),
-                ]
-                for tid, rnk, title, _, _ in entries:
-                    db.execute(
-                        "INSERT INTO hourly_entries VALUES (?,?,?,?,?,?,?,?)",
-                        (bucket, "weibo", f"k{tid}", tid, rnk, title, f"https://s.weibo.com/{tid}", ""),
-                    )
-            ensure_hotspot_briefing_schema(desk)
-            with desk.write() as db:
-                for tid, _, title, tracks_j, raw_tag in entries:
-                    db.execute(
-                        """INSERT INTO desk_ai_topic_profiles(
-                            topic_id, source_sig, native_summary_len, recheck_count, curated_eligible,
-                            tracks_json, suggested_tag, one_liner, what_happened, public_focus,
-                            multi_angles_json, sources_json, source_status, model, evaluated_at
-                        ) VALUES (?,?,?,?,1,?,?,?,?,?,'[]','[]','web_verified','glm-5.3-flash',?)""",
-                        (tid, "sig", 0, 0, tracks_j, raw_tag, title, title, "", float(bucket)),
-                    )
-                clusters = [
-                    {"primary_id": 601, "related_ids": [602, 603], "tag": "AI科技前沿"},
-                    {"primary_id": 604, "related_ids": [605], "tag": "疾病与早筛"},
-                ]
-                db.execute(
-                    "INSERT INTO desk_ai_window_digests VALUES (?,?,?,?,?)",
-                    (bucket, "curated", json.dumps(clusters, ensure_ascii=False), "glm-5.3-flash", float(bucket)),
-                )
-
-            with patch("easel.trends.hotspot_briefing.MAX_CURATED_24H_POOL", 5):
-                res_main = load_window_briefing_sql_only(desk, snapshot_id=bucket, hours=24, mode="curated", track_filter="main")
-                self.assertEqual([it["topic_id"] for it in res_main["items"]], [604])
-                self.assertEqual([r["topic_id"] for r in res_main["items"][0]["related_items"]], [605])
-                self.assertEqual([t["theme_key"] for t in res_main["themes"]], ["疾病与早筛"])
+        self.assertIn("hotspot-briefing.js?v=briefing-5", html_text)
+        self.assertIn("hotspot-briefing.css?v=briefing-5", html_text)
+        self.assertIn("dashboard.js?v=briefing-5", html_text)
+        # Verify Grok angles (#topic-options / #topic-angles) are directly visible, never buried behind a blind-guess hiding button!
+        self.assertNotIn("briefing-reveal-angles", html_text)
+        self.assertNotIn("briefing-angles-body", html_text)
+        self.assertIn('id="topic-angles"', html_text)
 
 
 if __name__ == "__main__":

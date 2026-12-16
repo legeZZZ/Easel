@@ -146,18 +146,18 @@ def create_app(settings: CloudSettings | None = None, *, schedule: bool = True) 
                 LOGGER.exception("Hourly snapshot failed")
             if not stop.is_set() and llm_config():
                 try:
-                    brief_res = await asyncio.to_thread(run_hourly_briefing_pipeline, desk, stop)
-                    if brief_res.get("profiled") or brief_res.get("curated_clusters"):
-                        LOGGER.info("Hourly AI hotspot briefing pipeline completed: %s", brief_res)
-                except Exception:
-                    LOGGER.exception("Hourly AI hotspot briefing pipeline failed")
-            if not stop.is_set() and llm_config():
-                try:
                     res = await asyncio.to_thread(dispatch_engine.run_incremental_pipeline, stop)
                     if res.get("stage1", {}).get("evaluated") or res.get("stage2", {}).get("evaluated_topics"):
                         LOGGER.info("Incremental AI dispatch completed: %s", res)
                 except Exception:
                     LOGGER.exception("Incremental AI dispatch failed")
+            if not stop.is_set() and llm_config():
+                try:
+                    brief_res = await asyncio.to_thread(run_hourly_briefing_pipeline, desk, stop)
+                    if brief_res.get("profiled") or brief_res.get("curated_clusters"):
+                        LOGGER.info("Hourly AI hotspot briefing pipeline completed: %s", brief_res)
+                except Exception:
+                    LOGGER.exception("Hourly AI hotspot briefing pipeline failed")
             now = time.time()
             wait = min(60, max(1, hour_id(now) + HOUR - now))
             try:
