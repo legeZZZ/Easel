@@ -66,6 +66,13 @@ class HotspotBriefingTests(unittest.TestCase):
                 "山姆回应麻薯盒内发现活鼠事件",
             )
         )
+        # Hard Veto 3b: Same English tech brand, completely different incidents
+        self.assertFalse(
+            should_merge_into_cluster(
+                "DeepSeek心理医生让我崩溃",
+                "DeepSeek发布V4.1-Flash模型在榜单拿下41分",
+            )
+        )
         # Hard Veto 4: Media framing boilerplate + generic roles
         self.assertFalse(
             should_merge_into_cluster(

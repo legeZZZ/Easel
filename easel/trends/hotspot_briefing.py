@@ -127,6 +127,12 @@ _GENERIC_ASCII_TOKENS = frozenset({
     "gpt", "llm", "api", "pro", "max", "plus", "mini", "air", "web", "usb", "pdf", "ppt",
 })
 
+# High-frequency tech/consumer brand names that can have multiple distinct trending news items on the same day
+_BRAND_ASCII_TOKENS = frozenset({
+    "deepseek", "openai", "chatgpt", "claude", "gemini", "grok", "qwen", "kimi", "doubao",
+    "iphone", "apple", "ipad", "macbook", "huawei", "xiaomi", "tesla", "byd", "oppo", "vivo",
+})
+
 # Critical quantified numbers that veto merging when conflicting (e.g. 14岁 vs 3岁, 第十批 vs 第九批)
 _QUANTIFIED_NUM_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("age", re.compile(r"(\d{1,3})\s*岁")),
@@ -164,8 +170,8 @@ THEME_DEFS: tuple[tuple[str, str, re.Pattern[str]], ...] = (
         "diet_rumor",
         "饮食与消费辟谣",
         re.compile(
-            r"奶茶|珍珠|火锅|奶酪|排骨|牛腩|肥肉|抗炎|智商税|辟谣|谣言|配料表|添加剂|防腐剂|反式脂肪|"
-            r"无糖|代糖|控糖|升糖|咖啡|隔夜菜|外卖|剩菜|果蔬|食用油|致癌物|食品安全|山姆|盒马|超市|食材"
+            r"奶茶|珍珠|火锅|奶酪|排骨|牛腩|肥肉|猪肉|牛肉|鸡肉|车厘子|草莓|水果|蔬菜|抗炎|智商税|辟谣|谣言|"
+            r"配料表|添加剂|防腐剂|反式脂肪|无糖|代糖|控糖|升糖|咖啡|隔夜菜|外卖|剩菜|果蔬|食用油|致癌物|食品安全|山姆|盒马|超市|食材"
         ),
     ),
     (
@@ -330,10 +336,15 @@ def should_merge_into_cluster(centroid_title: str, candidate_title: str) -> bool
     cjk_b, bi_b, asc_b = _core_cluster_features(candidate_title)
 
     # Rule A: Shared distinctive English/model proper noun (e.g. "skydive", "jepa", "astra", "codex")
+    # Common big brands (e.g. "deepseek", "iphone") require >=2 shared CJK bigrams so distinct brand news won't collide.
     shared_asc = asc_a & asc_b
     if shared_asc:
-        longest_asc = max(len(t) for t in shared_asc)
-        if longest_asc >= 5 or (longest_asc >= 3 and len(bi_a & bi_b) >= 1):
+        non_brand_asc = shared_asc - _BRAND_ASCII_TOKENS
+        if non_brand_asc:
+            longest_asc = max(len(t) for t in non_brand_asc)
+            if longest_asc >= 5 or (longest_asc >= 3 and len(bi_a & bi_b) >= 1):
+                return True
+        elif len(bi_a & bi_b) >= 2:
             return True
 
     # Rule B: Shared >= 5-char contiguous non-boilerplate CJK core phrase (e.g. "肝功能正常", "还原碎纸文件", "抗炎三件套")
