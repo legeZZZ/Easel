@@ -180,13 +180,13 @@ STAGE2_CLUSTER_PROMPT = """你是内容团队的总编，正在为每天 15 分�
 3. **标签准确性自检**：每个簇的 `tag` 必须 100% 符合该簇的真实新闻内容，严禁张冠李戴（如讲免疫系统报警/肝癌早筛/肠胃镜陪诊应归入健康医疗/疾病早筛类标签，绝不能标成天气或职场；讲断骨增高致残归入健康医疗/医美避坑类，绝不能标成职场心理）。
 
 【三、完整性要求】：
-- 输入中的每一个 `id` 都必须且只能出现在某一个簇的 `primary_id` 或 `related_ids` 中，不重不漏。
+- 输入中的每一个 `id` 都必须且只能出现在某一个簇的主 ID（`p`）或关联列表（`r`）中，不重不漏。
 
-仅输出严格紧凑的 JSON 对象（不要复述标题和背景，不要任何解释文字）：
+仅输出严格紧凑的 JSON 对象（使用短键名 `p`=主词条ID、`r`=同事件折叠关联ID数组、`t`=4~6字收敛动态标签；不要复述标题和背景，不要任何解释文字）：
 {
   "clusters": [
-    {"primary_id": 101, "related_ids": [201, 305], "tag": "4~6字收敛动态标签"},
-    {"primary_id": 102, "related_ids": [], "tag": "4~6字收敛动态标签"}
+    {"p": 101, "r": [201, 305], "t": "4~6字收敛动态标签"},
+    {"p": 102, "r": [], "t": "4~6字收敛动态标签"}
   ]
 }"""
 
@@ -385,13 +385,14 @@ def reconcile_cluster_partition(
         if not isinstance(entry, dict):
             continue
         raw_members: list[int] = []
-        p_raw = entry.get("primary_id")
+        p_raw = entry.get("primary_id") if "primary_id" in entry else entry.get("p")
         try:
             if p_raw is not None:
                 raw_members.append(int(p_raw))
         except (TypeError, ValueError):
             pass
-        for r_id in entry.get("related_ids") or []:
+        rel_seq = entry.get("related_ids") if "related_ids" in entry else entry.get("r")
+        for r_id in rel_seq or []:
             try:
                 raw_members.append(int(r_id))
             except (TypeError, ValueError):
@@ -423,7 +424,8 @@ def reconcile_cluster_partition(
             [t for t in valid_members if t != primary_id],
             key=lambda t: (-heat_by_tid.get(t, 0.0), t),
         )
-        tag = normalize_dynamic_tag(entry.get("tag"), fallback=fallback_tag_by_tid.get(primary_id, "综合热议"))
+        raw_tag_val = entry.get("tag") if "tag" in entry else entry.get("t")
+        tag = normalize_dynamic_tag(raw_tag_val, fallback=fallback_tag_by_tid.get(primary_id, "综合热议"))
         cleaned_clusters.append({
             "primary_id": primary_id,
             "related_ids": related_ids,
@@ -973,11 +975,12 @@ def _run_stage2_window_clustering_lockfree(
         })
 
     try:
+        # Note: GLM-5.3-Flash counts internal thinking tokens + JSON output tokens toward max_tokens (supports up to 96K+)
         parsed, used_model = call_llm_json(
             STAGE2_CLUSTER_PROMPT,
             {"hotspots": llm_items},
-            max_tokens=6500,
-            timeout=140,
+            max_tokens=24000,
+            timeout=150,
             thinking=False,
             reasoning_effort="minimal",
             allow_model_fallback=False,
