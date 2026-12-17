@@ -21,7 +21,6 @@ import time
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel, ConfigDict, Field
 
 from .agent_studio_research import clean_env_labels, sanitize_external_url, web_search_enabled, zhipu_web_search
 from .archive import HOUR, HotspotArchive, PLATFORM_WEIGHTS, iso
@@ -81,16 +80,6 @@ CREATE TABLE IF NOT EXISTS desk_ai_window_digests (
 );
 CREATE INDEX IF NOT EXISTS desk_ai_window_digests_snap
     ON desk_ai_window_digests(mode, snapshot_id DESC);
-
-CREATE TABLE IF NOT EXISTS desk_briefing_reviewed_topics (
-    org TEXT NOT NULL,
-    topic_id INTEGER NOT NULL,
-    reviewed_by INTEGER NOT NULL DEFAULT 0,
-    reviewed_at REAL NOT NULL,
-    PRIMARY KEY(org, topic_id)
-);
-CREATE INDEX IF NOT EXISTS desk_briefing_reviewed_org_time
-    ON desk_briefing_reviewed_topics(org, reviewed_at DESC);
 """
 
 _SCHEMA_LOCK = threading.Lock()
@@ -1959,13 +1948,11 @@ def load_window_briefing_sql_only(
     mode: BriefingMode = "curated",
     track_filter: BriefingTrack = "main",
     platform_filter: str | None = None,
-    viewer_org: str = "总部",
 ) -> dict[str, Any]:
     """100% pure SQLite read endpoint: preserves original Grok/spotlight tracks & angles + overlays AI clustering, event/evergreen kind, news context, event sorting & mini trends."""
     ensure_hotspot_briefing_schema(desk)
     archive = desk.archive
     hours = max(1, min(int(hours or 24), 168))
-    org_key = (viewer_org or "").strip() or "总部"
 
     with archive.connect() as db:
         latest_row = db.execute(
@@ -1981,7 +1968,6 @@ def load_window_briefing_sql_only(
                 "mode": mode,
                 "track": track_filter,
                 "kind_counts": {"event": 0, "evergreen": 0},
-                "reviewed_counts": {"event": 0, "evergreen": 0},
                 "trend_meta": None,
                 "themes": [],
                 "items": [],
@@ -2054,7 +2040,6 @@ def load_window_briefing_sql_only(
             "mode": mode,
             "track": track_filter,
             "kind_counts": {"event": 0, "evergreen": 0},
-            "reviewed_counts": {"event": 0, "evergreen": 0},
             "trend_meta": None,
             "themes": [],
             "items": [],
@@ -2064,7 +2049,6 @@ def load_window_briefing_sql_only(
 
     period_start = effective_snap - (hours - 1) * HOUR
     lookback_7d = effective_snap - 7 * 86400
-    review_cutoff = time.time() - 14 * 86400
     with archive.connect() as db:
         tid_json = json.dumps(sorted(raw_topics_map.keys()))
         profiles_by_tid = {
@@ -2083,14 +2067,6 @@ def load_window_briefing_sql_only(
                   AND snapshot_id BETWEEN ? AND ?
                 GROUP BY topic_id
             """, (tid_json, lookback_7d, effective_snap)).fetchall()
-        }
-        reviewed_tids = {
-            int(r["topic_id"])
-            for r in db.execute("""
-                SELECT topic_id FROM desk_briefing_reviewed_topics
-                WHERE org = ? AND reviewed_at >= ?
-                  AND topic_id IN (SELECT value FROM json_each(?))
-            """, (org_key, review_cutoff, tid_json)).fetchall()
         }
         if hours <= 24:
             digest_rows = db.execute(
@@ -2310,8 +2286,6 @@ def load_window_briefing_sql_only(
         else:
             event_score = round(raw_event_score, 2)
 
-        is_reviewed = any(int(m) in reviewed_tids for m in ordered_members)
-
         primary_card["platform_headlines"] = combined_headlines
         primary_card["related_items"] = related_cards
         primary_card["related_count"] = len(related_cards)
@@ -2321,15 +2295,13 @@ def load_window_briefing_sql_only(
         primary_card["event_age_hours"] = event_age_hours
         primary_card["is_carryover"] = is_carryover
         primary_card["carryover_status"] = carryover_status
-        primary_card["is_reviewed"] = is_reviewed
         for rc in related_cards:
-            rc["is_reviewed"] = is_reviewed
             rc["platform_count"] = max(1, len({str(s.get("platform")) for s in (rc.get("signals") or []) if s.get("platform")}))
 
         related_folded_count += len(related_cards)
         items_out.append(primary_card)
 
-    # Guarantee clean <=8 tags per content_kind even in multi-day (72h/168h) or unclustered fallback reads
+    # Guarantee clean <=9 tags per content_kind even in multi-day (72h/168h) or unclustered fallback reads
     consolidate_excess_tags_deterministic(
         items_out, tag_field="dynamic_tag", kind_field="content_kind", max_tags=MAX_DYNAMIC_TAGS_PER_KIND
     )
@@ -2343,23 +2315,12 @@ def load_window_briefing_sql_only(
             rc["theme_label"] = tg
 
     if platform_filter:
-        # Objective single-platform rank ordering first, slice Top 30 for raw_top, then sink reviewed items to bottom
         items_out.sort(
             key=lambda c: (-int(c["in_board"]), int(c["best_rank"]), -float(c["event_score"]), int(c["topic_id"]))
         )
         if mode == "raw_top":
             items_out = items_out[:30]
-        items_out.sort(
-            key=lambda c: (
-                int(bool(c["is_reviewed"])),
-                -int(c["in_board"]),
-                int(c["best_rank"]),
-                -float(c["event_score"]),
-                int(c["topic_id"]),
-            )
-        )
     else:
-        # Objective event+hotspot composite ordering first, slice Top 30 for raw_top BEFORE sinking reviewed items
         items_out.sort(
             key=lambda c: (
                 -bool(c["grok_angles"]) if mode == "curated" else 0,
@@ -2373,13 +2334,12 @@ def load_window_briefing_sql_only(
 
         reordered: list[dict[str, Any]] = []
         for target_kind in ("event", "evergreen"):
-            unreviewed = [c for c in items_out if c.get("content_kind") == target_kind and not c.get("is_reviewed")]
-            reviewed = [c for c in items_out if c.get("content_kind") == target_kind and c.get("is_reviewed")]
-            diversified_unrev = _diversify_cards_by_tag(
-                unreviewed, curated_mode=(mode == "curated"), max_consecutive=1, min_score_ratio=0.55, top_n=16
+            kind_group = [c for c in items_out if c.get("content_kind") == target_kind]
+            reordered.extend(
+                _diversify_cards_by_tag(
+                    kind_group, curated_mode=(mode == "curated"), max_consecutive=1, min_score_ratio=0.55, top_n=16
+                )
             )
-            reordered.extend(diversified_unrev)
-            reordered.extend(reviewed)
         items_out = reordered
 
     related_folded_count = sum(len(c["related_items"]) for c in items_out)
@@ -2389,13 +2349,10 @@ def load_window_briefing_sql_only(
     )
 
     kind_counts = {"event": 0, "evergreen": 0}
-    reviewed_counts = {"event": 0, "evergreen": 0}
     tag_stats: dict[str, dict[str, Any]] = {}
     for card in items_out:
         ck = "evergreen" if card.get("content_kind") == "evergreen" else "event"
         kind_counts[ck] += 1
-        if card.get("is_reviewed"):
-            reviewed_counts[ck] += 1
         tg = card["dynamic_tag"]
         st = tag_stats.setdefault(tg, {"theme_key": tg, "theme_label": tg, "clusters": 0, "related": 0, "total": 0})
         st["clusters"] += 1
@@ -2413,19 +2370,12 @@ def load_window_briefing_sql_only(
         "mode": mode,
         "track": track_filter,
         "kind_counts": kind_counts,
-        "reviewed_counts": reviewed_counts,
         "trend_meta": trend_meta,
         "themes": themes_summary,
         "items": items_out,
         "total_clusters": len(items_out),
         "related_folded_count": related_folded_count,
     }
-
-
-class BriefingReviewUpdate(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    topic_ids: list[int] = Field(min_length=1, max_length=64)
-    reviewed: bool = True
 
 
 def hotspot_briefing_router(desk: EditorialDesk, admin_dep) -> APIRouter:
@@ -2439,9 +2389,8 @@ def hotspot_briefing_router(desk: EditorialDesk, admin_dep) -> APIRouter:
         mode: BriefingMode = "curated",
         track: BriefingTrack = "main",
         platform: Annotated[str | None, Query(pattern=r"^[a-z0-9][a-z0-9_-]{0,63}$")] = None,
-        actor: dict = Depends(admin_dep),
+        _actor: dict = Depends(admin_dep),
     ):
-        org_key = (str(actor.get("org") or "")).strip() or "总部"
         return load_window_briefing_sql_only(
             desk,
             snapshot_id=snapshot_id,
@@ -2449,46 +2398,6 @@ def hotspot_briefing_router(desk: EditorialDesk, admin_dep) -> APIRouter:
             mode=mode,
             track_filter=track,
             platform_filter=platform,
-            viewer_org=org_key,
         )
-
-    @router.put("/reviewed")
-    def set_briefing_topics_reviewed(
-        body: BriefingReviewUpdate,
-        actor: dict = Depends(admin_dep),
-    ):
-        clean_ids: list[int] = []
-        seen_ids: set[int] = set()
-        for raw_id in body.topic_ids:
-            tid = int(raw_id)
-            if not (1 <= tid <= 9223372036854775807):
-                raise HTTPException(422, "话题标识超出有效范围")
-            if tid not in seen_ids:
-                seen_ids.add(tid)
-                clean_ids.append(tid)
-
-        org_key = (str(actor.get("org") or "")).strip() or "总部"
-        actor_id = int(actor.get("id") or 0)
-        now_ts = time.time()
-        expire_before = now_ts - 14 * 86400
-
-        with desk.write() as db:
-            db.execute("DELETE FROM desk_briefing_reviewed_topics WHERE reviewed_at < ?", (expire_before,))
-            if body.reviewed:
-                db.executemany("""
-                    INSERT INTO desk_briefing_reviewed_topics(org, topic_id, reviewed_by, reviewed_at)
-                    VALUES (?, ?, ?, ?)
-                    ON CONFLICT(org, topic_id) DO UPDATE SET
-                        reviewed_by = excluded.reviewed_by,
-                        reviewed_at = excluded.reviewed_at
-                """, [(org_key, tid, actor_id, now_ts) for tid in clean_ids])
-            else:
-                tid_json = json.dumps(clean_ids)
-                db.execute(
-                    "DELETE FROM desk_briefing_reviewed_topics WHERE org = ? AND topic_id IN (SELECT value FROM json_each(?))",
-                    (org_key, tid_json),
-                )
-
-        return {"ok": True, "org": org_key, "reviewed": body.reviewed, "topic_ids": clean_ids}
 
     return router

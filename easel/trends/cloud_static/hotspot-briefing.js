@@ -40,7 +40,6 @@ const hotspotBriefing = (() => {
   let lastTopicSelected = null;
   let activeDetailCard = null;
   let hoverSlot = null;
-  let reviewBusy = false;
 
   function tagPaletteIndex(tagText) {
     const str = String(tagText || '');
@@ -79,13 +78,7 @@ const hotspotBriefing = (() => {
     cardByTopicId = new Map();
     parentClusterByTopicId = new Map();
     const compatMap = new Map();
-    let idx = 0;
     for (const item of items || []) {
-      if (typeof item._origOrder !== 'number') {
-        item._origOrder = idx++;
-      } else {
-        idx++;
-      }
       const pid = Number(item.topic_id);
       cardByTopicId.set(pid, item);
       parentClusterByTopicId.set(pid, item);
@@ -98,85 +91,6 @@ const hotspotBriefing = (() => {
       }
     }
     state.spotlight.set(spotlightKey(), compatMap);
-  }
-
-  function resortItemsWithReviewedAtBottom() {
-    if (!payload || !Array.isArray(payload.items)) return;
-    payload.items.sort((a, b) => {
-      const revDiff = Number(Boolean(a.is_reviewed)) - Number(Boolean(b.is_reviewed));
-      if (revDiff !== 0) return revDiff;
-      return (a._origOrder ?? 0) - (b._origOrder ?? 0);
-    });
-  }
-
-  function findNextUnreviewedCluster(currentParentId) {
-    const query = ($('query')?.value || '').trim().toLowerCase();
-    const visibleUnreviewed = [];
-    let currentIdx = -1;
-    for (const cl of payload?.items || []) {
-      if (cardKind(cl) !== activeKind) continue;
-      if (activeTheme && cl.dynamic_tag !== activeTheme) continue;
-      if (query && !clusterMatchesQuery(cl, query)) continue;
-      if (Number(cl.topic_id) === Number(currentParentId)) {
-        currentIdx = visibleUnreviewed.length;
-        continue;
-      }
-      if (!cl.is_reviewed) {
-        visibleUnreviewed.push(cl);
-      }
-    }
-    if (!visibleUnreviewed.length) return null;
-    if (currentIdx >= 0 && currentIdx < visibleUnreviewed.length) {
-      return visibleUnreviewed[currentIdx];
-    }
-    return visibleUnreviewed[0];
-  }
-
-  async function toggleClusterReviewed(targetCard) {
-    if (!targetCard || reviewBusy || !payload) return;
-    const parent = parentClusterByTopicId.get(Number(targetCard.topic_id)) || targetCard;
-    const prevReviewed = Boolean(parent.is_reviewed);
-    const nextReviewed = !prevReviewed;
-    const memberIds = Array.isArray(parent.cluster_member_ids) && parent.cluster_member_ids.length
-      ? parent.cluster_member_ids.map(Number)
-      : [Number(parent.topic_id), ...(parent.related_items || []).map(r => Number(r.topic_id))];
-
-    const selectedParent = state.topic ? parentClusterByTopicId.get(Number(state.topic)) : null;
-    const isSelectedCluster = selectedParent && Number(selectedParent.topic_id) === Number(parent.topic_id);
-    const nextFocusCard = (nextReviewed && isSelectedCluster)
-      ? findNextUnreviewedCluster(parent.topic_id)
-      : null;
-
-    const applyFlag = flag => {
-      parent.is_reviewed = flag;
-      for (const rel of parent.related_items || []) {
-        rel.is_reviewed = flag;
-      }
-      resortItemsWithReviewedAtBottom();
-    };
-
-    applyFlag(nextReviewed);
-    if (nextFocusCard) {
-      state.topic = Number(nextFocusCard.topic_id);
-    }
-    renderList({ preserveSelection: true });
-
-    reviewBusy = true;
-    try {
-      await api('/desk/hotspot-briefing/reviewed', 'PUT', {
-        topic_ids: memberIds,
-        reviewed: nextReviewed,
-      });
-    } catch (error) {
-      applyFlag(prevReviewed);
-      if (isSelectedCluster) {
-        state.topic = Number(targetCard.topic_id);
-      }
-      renderList({ preserveSelection: true });
-      showError(error);
-    } finally {
-      reviewBusy = false;
-    }
   }
 
   function matchesQuery(card, q) {
@@ -383,18 +297,12 @@ const hotspotBriefing = (() => {
   }
 
   function buildTopicCardNode(card, displayRank, isRelatedSub = false) {
-    const isRev = Boolean(card.is_reviewed);
-    const liCls = [
-      isRelatedSub ? 'briefing-sub-row' : 'briefing-cluster-row',
-      isRev ? 'is-reviewed' : '',
-    ].filter(Boolean).join(' ');
-    const li = el('li', undefined, liCls);
+    const li = el('li');
     const sparkNode = buildSparklineNode(card);
     const cls = [
       'ranked-topic',
       isRelatedSub ? 'is-related-sub' : '',
       sparkNode ? 'has-spark' : '',
-      isRev ? 'is-reviewed-card' : '',
     ].filter(Boolean).join(' ');
     const btn = el('button', undefined, cls);
     btn.type = 'button';
@@ -476,19 +384,6 @@ const hotspotBriefing = (() => {
       }
     });
     li.append(btn);
-
-    if (!isRelatedSub) {
-      const revBtn = el('button', isRev ? '已过 · 撤回' : '✓ 午会已过', 'briefing-review-btn');
-      revBtn.type = 'button';
-      revBtn.setAttribute('aria-pressed', String(isRev));
-      revBtn.title = isRev ? '点击取消午会已过标记并恢复原排序' : '标记团队午会已过，自动沉到列表底部';
-      revBtn.addEventListener('click', event => {
-        event.stopPropagation();
-        void toggleClusterReviewed(card);
-      });
-      li.append(revBtn);
-    }
-
     return li;
   }
 
@@ -523,7 +418,6 @@ const hotspotBriefing = (() => {
     const visibleCards = [];
     let rankCounter = 0;
     let foldedInKind = 0;
-    let reviewedInKind = 0;
 
     for (const cluster of items) {
       if (cardKind(cluster) !== activeKind) continue;
@@ -538,7 +432,6 @@ const hotspotBriefing = (() => {
 
       rankCounter += 1;
       foldedInKind += related.length;
-      if (cluster.is_reviewed) reviewedInKind += 1;
       const dispRank = state.platform && cluster.signals[0] ? cluster.signals[0].rank : rankCounter;
       visibleCards.push(cluster);
       domRows.push(buildTopicCardNode(cluster, dispRank, false));
@@ -582,9 +475,6 @@ const hotspotBriefing = (() => {
     const captionParts = [period, `${rankCounter} 个${kindName}`];
     if (!query && !activeTheme && foldedInKind > 0) {
       captionParts.push(`已折叠 ${foldedInKind} 条同事件重复热搜`);
-    }
-    if (reviewedInKind > 0) {
-      captionParts.push(`${reviewedInKind} 个午会已过已沉底`);
     }
     $('ranking-caption').textContent = payload ? captionParts.join(' · ') : period;
 
@@ -777,20 +667,7 @@ const hotspotBriefing = (() => {
       carryBadge.hidden = true;
       badgesWrap.append(carryBadge);
     }
-    let revBtn = $('briefing-detail-review-btn');
-    if (!revBtn) {
-      revBtn = el('button', '✓ 标记午会已过', 'briefing-detail-review-btn');
-      revBtn.id = 'briefing-detail-review-btn';
-      revBtn.type = 'button';
-      revBtn.hidden = true;
-      revBtn.addEventListener('click', () => {
-        if (activeDetailCard) {
-          void toggleClusterReviewed(activeDetailCard);
-        }
-      });
-      badgesWrap.append(revBtn);
-    }
-    return { resBadge, carryBadge, revBtn };
+    return { resBadge, carryBadge };
   }
 
   function clearDetailView() {
@@ -805,7 +682,6 @@ const hotspotBriefing = (() => {
     if ($('briefing-detail-kind')) $('briefing-detail-kind').hidden = true;
     if ($('briefing-detail-resonance')) $('briefing-detail-resonance').hidden = true;
     if ($('briefing-detail-carryover')) $('briefing-detail-carryover').hidden = true;
-    if ($('briefing-detail-review-btn')) $('briefing-detail-review-btn').hidden = true;
     if ($('briefing-detail-meta')) $('briefing-detail-meta').hidden = true;
     if ($('briefing-inline-trend')) $('briefing-inline-trend').hidden = true;
     if ($('briefing-what-happened')) {
@@ -839,7 +715,7 @@ const hotspotBriefing = (() => {
     }
 
     const parent = parentClusterByTopicId.get(Number(card.topic_id)) || card;
-    const { resBadge, carryBadge, revBtn } = ensureDetailExtraBadges();
+    const { resBadge, carryBadge } = ensureDetailExtraBadges();
     if (resBadge) {
       const pCount = Number(parent.platform_count || card.platform_count || 1);
       resBadge.textContent = `跨 ${pCount} 平台`;
@@ -852,12 +728,6 @@ const hotspotBriefing = (() => {
       } else {
         carryBadge.hidden = true;
       }
-    }
-    if (revBtn) {
-      const isRev = Boolean(parent.is_reviewed);
-      revBtn.setAttribute('aria-pressed', String(isRev));
-      revBtn.textContent = isRev ? '✓ 午会已过 · 点击撤回' : '✓ 标记午会已过（下一条）';
-      revBtn.hidden = false;
     }
 
     const metaEl = $('briefing-detail-meta');
@@ -1135,7 +1005,6 @@ const hotspotBriefing = (() => {
     lastTopicSelected = null;
     activeDetailCard = null;
     hoverSlot = null;
-    reviewBusy = false;
     if ($('tracks')) $('tracks').hidden = false;
     if ($('briefing-kind-switch')) $('briefing-kind-switch').hidden = false;
     if ($('topic-options')) $('topic-options').hidden = false;

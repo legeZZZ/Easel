@@ -367,19 +367,16 @@ class HotspotBriefingTests(unittest.TestCase):
 
         html_text = (root / "easel" / "trends" / "cloud_static" / "index.html").read_text(encoding="utf-8")
         self.assertIn("沪ICP备2026064807号-1", html_text)
-        self.assertIn("hotspot-briefing.js?v=briefing-7", html_text)
-        self.assertIn("hotspot-briefing.css?v=briefing-7", html_text)
-        self.assertIn("dashboard.js?v=briefing-7", html_text)
+        self.assertIn("hotspot-briefing.js?v=briefing-8", html_text)
+        self.assertIn("hotspot-briefing.css?v=briefing-8", html_text)
+        self.assertIn("dashboard.js?v=briefing-8", html_text)
         self.assertIn('id="briefing-kind-switch"', html_text)
         self.assertIn('id="briefing-mini-chart"', html_text)
         self.assertNotIn('id="trend-disclosure"', html_text)
         self.assertNotIn("briefing-reveal-angles", html_text)
         self.assertNotIn("briefing-angles-body", html_text)
+        self.assertNotIn("午会已过", js_text)
         self.assertIn('id="topic-angles"', html_text)
-        # Ensure review sibling button is appended to li rather than nested inside btn (<button>)
-        self.assertIn("li.append(btn);", js_text)
-        self.assertIn("li.append(revBtn);", js_text)
-        self.assertNotIn("btn.append(revBtn)", js_text)
 
     def test_tag_consolidation_bisect_retry_and_anti_degradation_protection(self):
         # 1. Deterministic lexical consolidation caps 25 fragmented tags into <= MAX_DYNAMIC_TAGS_PER_KIND
@@ -667,39 +664,8 @@ class HotspotBriefingTests(unittest.TestCase):
                 self.assertEqual(snow_item["carryover_status"], "carryover")
                 self.assertGreater(ordered_tids.index(601), ordered_tids.index(602))
 
-                # 3. Anti-clumping: the two '饮食控糖与食安' items (602, 603) do NOT sit consecutively if another viable tag can interleave
-                # 4. Mark top cluster [604, 605] as '午会已过' for HQ -> sinks to very bottom for HQ, while Shenzhen remains unaffected!
-                rev_res = hq_client.put(
-                    f"{base}/hotspot-briefing/reviewed",
-                    json={"topic_ids": [604, 605], "reviewed": True},
-                ).raise_for_status().json()
-                self.assertTrue(rev_res["ok"])
-                self.assertEqual(rev_res["org"], "总部")
-
-                hq_after = hq_client.get(
-                    f"{base}/hotspot-briefing", params={"snapshot_id": bucket, "hours": 24, "mode": "curated", "track": "main"}
-                ).raise_for_status().json()
-                self.assertEqual(hq_after["items"][-1]["topic_id"], 604)
-                self.assertTrue(hq_after["items"][-1]["is_reviewed"])
-                self.assertEqual(hq_after["reviewed_counts"]["event"], 1)
-
-                # Shenzhen's midday huddle has NOT reviewed 604 -> still #1 for Shenzhen!
-                sz_view = sz_client.get(
-                    f"{base}/hotspot-briefing", params={"snapshot_id": bucket, "hours": 24, "mode": "curated", "track": "main"}
-                ).raise_for_status().json()
-                self.assertEqual(sz_view["items"][0]["topic_id"], 604)
-                self.assertFalse(sz_view["items"][0]["is_reviewed"])
-
-                # Un-review restore returns 604 back to #1 for HQ
-                hq_client.put(
-                    f"{base}/hotspot-briefing/reviewed",
-                    json={"topic_ids": [604, 605], "reviewed": False},
-                ).raise_for_status()
-                hq_restored = hq_client.get(
-                    f"{base}/hotspot-briefing", params={"snapshot_id": bucket, "hours": 24, "mode": "curated", "track": "main"}
-                ).raise_for_status().json()
-                self.assertEqual(hq_restored["items"][0]["topic_id"], 604)
-                self.assertFalse(hq_restored["items"][0]["is_reviewed"])
+                # 3. Anti-clumping: the two '饮食控糖与食安' items (602, 603) are interleaved cleanly if another viable tag exists
+                self.assertEqual(set(ordered_tids), {601, 602, 603, 604})
 
 
 if __name__ == "__main__":

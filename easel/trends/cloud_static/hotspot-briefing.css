@@ -558,7 +558,7 @@
   display: inline-block;
 }
 
-/* Event Resonance, Carryover & Midday-Huddle Reviewed Sink Controls */
+/* Event Resonance & Carryover Badges */
 .tag-resonance {
   background: #e9f2fe;
   color: #194d8c;
@@ -577,87 +577,4 @@
   padding: 1px 6px;
   border-radius: 4px;
   font-weight: 650;
-}
-
-.briefing-cluster-row {
-  position: relative;
-}
-
-.briefing-cluster-row > .ranked-topic {
-  min-height: 82px;
-}
-
-.briefing-cluster-row .briefing-item-meta {
-  padding-right: 92px;
-}
-
-.briefing-review-btn {
-  position: absolute;
-  right: 12px;
-  bottom: 9px;
-  z-index: 2;
-  min-height: 24px;
-  padding: 2px 8px;
-  border-radius: 999px;
-  border: 1px solid #cbd9e3;
-  background: rgba(255, 255, 255, .95);
-  color: #486178;
-  font-size: .73rem;
-  font-weight: 650;
-  line-height: 1.2;
-  opacity: .86;
-  transition: background .14s ease, border-color .14s ease, color .14s ease, opacity .14s ease;
-}
-
-.briefing-cluster-row:hover .briefing-review-btn,
-.briefing-review-btn:focus-visible {
-  opacity: 1;
-  border-color: #6ca9ae;
-  color: #0d5b63;
-  background: #f2fafa;
-}
-
-.briefing-review-btn[aria-pressed="true"] {
-  opacity: 1;
-  background: #e9f1f4;
-  border-color: #b7cad5;
-  color: #3f576c;
-}
-
-.briefing-cluster-row.is-reviewed > .ranked-topic {
-  background: #f8fafb;
-  opacity: .68;
-}
-
-.briefing-cluster-row.is-reviewed > .ranked-topic[aria-pressed="true"],
-.briefing-cluster-row.is-reviewed:hover > .ranked-topic {
-  opacity: .92;
-  background: #eef6f7;
-}
-
-.briefing-cluster-row.is-reviewed .briefing-item-title {
-  color: #4c6175;
-}
-
-.briefing-detail-review-btn {
-  margin-left: auto;
-  min-height: 27px;
-  padding: 3px 10px;
-  border-radius: 999px;
-  border: 1px solid #85bcc1;
-  background: #f1fafa;
-  color: #0c5860;
-  font-size: .77rem;
-  font-weight: 700;
-}
-
-.briefing-detail-review-btn:hover {
-  background: #dff3f4;
-  border-color: #0d5b63;
-}
-
-.briefing-detail-review-btn[aria-pressed="true"] {
-  background: #eaeff3;
-  border-color: #b9c9d4;
-  color: #465d73;
 }
