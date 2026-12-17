@@ -18,6 +18,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from .agent_studio_pregen import daily_pregen_loop
 from .archive import ArchiveConflict, ArchiveWindow, HOUR, HotspotArchive, hour_id
 from .desk import DeskError, EditorialDesk
 from .desk_api import SESSION_COOKIE, desk_router
@@ -29,6 +30,7 @@ from .monitor import TrendMonitor, monitor_sources
 from .note_ingest import collector_router
 from .channels_ingest import collector_router as channels_collector_router
 from .douyin_ingest import collector_router as douyin_collector_router
+from .wechat_mcn_ingest import wechat_mcn_collector_router
 from .report import render_archived_markdown
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -170,12 +172,16 @@ def create_app(settings: CloudSettings | None = None, *, schedule: bool = True) 
     async def lifespan(_app: FastAPI):
         stop = asyncio.Event()
         job = asyncio.create_task(hourly(stop)) if schedule else None
+        pregen_job = asyncio.create_task(daily_pregen_loop(desk, stop)) if schedule else None
         try:
             yield
         finally:
-            if job is not None:
+            if job is not None or pregen_job is not None:
                 stop.set()
+            if job is not None:
                 await job
+            if pregen_job is not None:
+                await pregen_job
 
     app = FastAPI(title="Easel 热点走势 API", version="1.0", lifespan=lifespan)
     app.state.archive = archive
@@ -305,5 +311,13 @@ def create_app(settings: CloudSettings | None = None, *, schedule: bool = True) 
     app.include_router(collector_router(desk, SESSION_COOKIE))
     app.include_router(channels_collector_router(desk, SESSION_COOKIE))
     app.include_router(douyin_collector_router(desk, SESSION_COOKIE))
+    app.include_router(
+        wechat_mcn_collector_router(
+            desk,
+            SESSION_COOKIE,
+            write_token=settings.write_token,
+            team_owner_username=settings.team_owner_username,
+        )
+    )
     app.mount("/static", StaticFiles(directory=STATIC), name="static")
     return app

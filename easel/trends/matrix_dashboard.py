@@ -31,6 +31,15 @@ from .orgs import (
 )
 from .publishing_accounts import ensure_publishing_accounts_schema
 from .report_importer import MAX_UPLOAD_BYTES, normalize_title_for_key, parse_creator_report_bytes
+from .wechat_mcn_ingest import (
+    MAX_BATCH_BYTES as MAX_MCN_CSV_BYTES,
+    ensure_wechat_mcn_schema,
+    json_text as mcn_json_text,
+    parse_wechat_mcn_csv_bytes,
+    query_wechat_mcn_authors_page,
+    query_wechat_mcn_coverage,
+    store_wechat_mcn_batch,
+)
 
 SHANGHAI = timezone(timedelta(hours=8))
 STALE_SECONDS = 24 * 3600
@@ -528,9 +537,11 @@ def build_single_account_diagnosis(
     }
 
 
-def matrix_dashboard_router(desk: EditorialDesk, account_dep) -> APIRouter:
+def matrix_dashboard_router(desk: EditorialDesk, account_dep, hq_admin_dep=None) -> APIRouter:
     router = APIRouter(prefix="/matrix-dashboard")
     ensure_matrix_dashboard_schema(desk)
+    ensure_wechat_mcn_schema(desk.archive)
+    hq_dep = hq_admin_dep or account_dep
 
     def load_follower_delta(db, account_id: int, start_day: date, end_day: date) -> int | None:
         rows = db.execute("""
@@ -575,6 +586,7 @@ def matrix_dashboard_router(desk: EditorialDesk, account_dep) -> APIRouter:
                 int(a["id"]): load_follower_delta(db, int(a["id"]), start_day, end_day)
                 for a in accounts
             }
+            wechat_mcn_coverage = query_wechat_mcn_coverage(db, org_scope=org_scope)
 
         if account_id is not None and not any(int(a["id"]) == account_id for a in accounts):
             raise DeskError("未找到该矩阵账号或不在当前筛选权限内", 404)
@@ -684,6 +696,16 @@ def matrix_dashboard_router(desk: EditorialDesk, account_dep) -> APIRouter:
                 "completion_rate_pct": avg_optional(p_works, "completion_rate_pct", only_video=True),
                 "ctr_pct": weighted_ctr_pct(p_works) if p_code != "wechat_channels" else None,
                 "note": p_meta["note"],
+                "mcn_coverage": (
+                    {
+                        "has_mcn_data": wechat_mcn_coverage["has_mcn_data"],
+                        "mcn_total": wechat_mcn_coverage["mcn_total"],
+                        "covered_count": wechat_mcn_coverage["covered_count"],
+                        "uncovered_count": wechat_mcn_coverage["uncovered_count"],
+                        "coverage_rate_pct": wechat_mcn_coverage["coverage_rate_pct"],
+                    }
+                    if p_code == "wechat_channels" else None
+                ),
             })
 
         # Scoped KPIs (Single-Account vs Matrix Macro)
@@ -762,6 +784,7 @@ def matrix_dashboard_router(desk: EditorialDesk, account_dep) -> APIRouter:
                 "items": sorted_contents,
             },
             "single_account": single_diag,
+            "wechat_mcn_coverage": wechat_mcn_coverage,
         }
 
     @router.patch("/accounts/{account_id}/meta")
@@ -795,6 +818,18 @@ def matrix_dashboard_router(desk: EditorialDesk, account_dep) -> APIRouter:
                 SET org = ?, followers_count = ?, updated_at = ?, revision = revision + 1
                 WHERE id = ?
             """, (next_org, next_fol, now, account_id))
+            if next_org != (acc.get("org") or "总部"):
+                tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
+                if "desk_agent_posts" in tables:
+                    db.execute(
+                        "UPDATE desk_agent_posts SET org = ?, updated_at = ? WHERE publishing_account_id = ?",
+                        (next_org, now, account_id),
+                    )
+                if "desk_agent_daily_packages" in tables:
+                    db.execute(
+                        "UPDATE desk_agent_daily_packages SET org = ?, updated_at = ? WHERE publishing_account_id = ?",
+                        (next_org, now, account_id),
+                    )
 
             if next_fol is not None and "followers_count" in body.model_fields_set:
                 db.execute("""
@@ -968,9 +1003,18 @@ def matrix_dashboard_router(desk: EditorialDesk, account_dep) -> APIRouter:
         ]
 
         if "overview" in selected_dims:
+            mcn_cov = board.get("wechat_mcn_coverage") or {}
+            mcn_lines: list[str] = []
+            if mcn_cov.get("has_mcn_data") and (not platform or normalize_platform_filter(platform) == "wechat_channels"):
+                rate_txt = f"{mcn_cov['coverage_rate_pct']:.2f}%" if mcn_cov.get("coverage_rate_pct") is not None else "-"
+                mcn_lines.append(
+                    f"• 视频号 MCN 覆盖：平台已覆盖 {mcn_cov['covered_count']} / MCN在册 {mcn_cov['mcn_total']} 个"
+                    f"（覆盖率 {rate_txt}，未覆盖 {mcn_cov['uncovered_count']} 个）"
+                )
             lines.extend([
                 "① 整体大盘汇总",
                 f"• 接入账号：{macro['total_accounts']} 个（正常活跃 {macro['active_accounts']} 个）",
+                *mcn_lines,
                 f"• 周期发布：{macro['total_posts']} 篇（视频 {macro['video_posts']} 条 / 图文 {macro['image_posts']} 篇）",
                 f"• 总流量：{fmt_n(macro['views'])} | 总互动：{fmt_n(macro['interactions'])} | 净增粉：+{fmt_n(macro['net_fans'])}",
                 "",
@@ -1059,5 +1103,83 @@ def matrix_dashboard_router(desk: EditorialDesk, account_dep) -> APIRouter:
             "briefing_text": "\n".join(lines).strip(),
             "csv_content": "\ufeff" + csv_buf.getvalue(),
         }
+
+    @router.get("/wechat-mcn-authors")
+    def list_wechat_mcn_authors(
+        org: str | None = None,
+        coverage: Literal["all", "covered", "uncovered", "uncovered_active"] = "all",
+        q: str = Query(default="", max_length=120),
+        sort_by: Literal[
+            "views", "followers_count", "published_videos", "followers_gained",
+            "interactions", "recommends", "likes", "shares", "comments",
+        ] = "views",
+        sort_dir: Literal["desc", "asc"] = "desc",
+        limit: Annotated[int, Query(ge=1, le=200)] = 50,
+        offset: Annotated[int, Query(ge=0, le=100_000)] = 0,
+        actor: dict = Depends(account_dep),
+    ):
+        with desk.archive.connect() as db:
+            return query_wechat_mcn_authors_page(
+                db,
+                actor=actor,
+                requested_org=org,
+                coverage=coverage,
+                q=q,
+                sort_by=sort_by,
+                sort_dir=sort_dir,
+                limit=limit,
+                offset=offset,
+            )
+
+    @router.post("/wechat-mcn-import", status_code=201)
+    async def import_wechat_mcn_csv(
+        request: Request,
+        filename: str = Query(default="视频号机构作者视频数据.csv", max_length=240),
+        range_type: Literal["7d", "30d", "custom"] = "30d",
+        start_date: str | None = Query(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$"),
+        end_date: str | None = Query(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$"),
+        is_full_roster: bool = Query(default=True),
+        allow_roster_shrink: bool = Query(default=False),
+        actor: dict = Depends(hq_dep),
+    ):
+        if not is_hq_actor(actor) and not bool(actor.get("is_super_admin")):
+            raise DeskError("仅总部管理员或超级管理员可上传全机构 MCN 作者名录", 403)
+
+        chunks: list[bytes] = []
+        total = 0
+        async for chunk in request.stream():
+            total += len(chunk)
+            if total > MAX_MCN_CSV_BYTES:
+                raise DeskError("上传的视频号 MCN 作者表体积不能超过 8MB", 413)
+            chunks.append(chunk)
+        raw_bytes = b"".join(chunks)
+
+        def _process() -> dict:
+            import hashlib as _hashlib
+            batch = parse_wechat_mcn_csv_bytes(
+                raw_bytes,
+                filename=filename,
+                range_type=range_type,
+                start_date=start_date,
+                end_date=end_date,
+                is_full_roster=is_full_roster,
+                search_filter_empty=is_full_roster,
+            )
+            payload_dict = batch.model_dump(mode="json")
+            payload_hash = _hashlib.sha256(mcn_json_text(payload_dict).encode("utf-8")).hexdigest()
+            receipt, _ = store_wechat_mcn_batch(
+                desk,
+                int(actor["id"]),
+                batch,
+                payload_hash,
+                allow_roster_shrink=allow_roster_shrink,
+            )
+            return {
+                **receipt,
+                "period": batch.period.model_dump(mode="json"),
+                "warnings": batch.warnings,
+            }
+
+        return await run_in_threadpool(_process)
 
     return router

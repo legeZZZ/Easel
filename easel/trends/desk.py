@@ -501,6 +501,11 @@ class EditorialDesk:
                         "UPDATE desk_dreamina_tasks SET org=?, updated_at=? WHERE account_id=?",
                         (next_org, now, member_id),
                     )
+                if "desk_agent_daily_packages" in tables:
+                    db.execute(
+                        "UPDATE desk_agent_daily_packages SET org=?, updated_at=? WHERE owner_id=?",
+                        (next_org, now, member_id),
+                    )
 
             if prev_disabled and not next_disabled:
                 db.execute("DELETE FROM desk_login_attempts WHERE identity=?", (f"user:{uname}",))

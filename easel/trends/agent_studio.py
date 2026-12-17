@@ -45,6 +45,18 @@ from .agent_studio_research import (
     sanitize_external_url,
     store_research_brief,
 )
+from .agent_studio_skills import (
+    BridgeMode,
+    build_v8_angle_system_prompt,
+    build_v8_post_system_prompt,
+    get_recent_account_hook_categories,
+    pick_palette_seed_for_account,
+    select_insider_bridge_ammo,
+)
+from .agent_studio_verifier import (
+    DeadlineBudget,
+    verify_and_repair_post,
+)
 from .agent_studio_visual import (
     VALID_COVER_LAYOUTS,
     VALID_INNER_LAYOUTS,
@@ -167,7 +179,8 @@ PRESET_OPTIONS = {
 }
 
 MEDICAL_RISK_RE = re.compile(
-    r"(?:三甲|医院|门诊部?|住院部|急诊科?|(?:营养|心内|呼吸|消化|肿瘤|皮肤|妇产|骨|神经|内分泌|儿)科|主任医师|主治医师|遵医嘱|临床诊断|医疗处方|开处方|药方|包治|治愈率)"
+    r"(?:三甲(?:医院)?|(?<!公立)医院(?!普通部|国际部|特需部)|门诊部|(?<!特需)(?<!大病)门诊(?!统筹|慢特|险|报销)|住院部|急诊科|"
+    r"(?:营养|心内|呼吸|消化|肿瘤|皮肤|妇产|骨|神经|内分泌|儿|甲乳外?)科|主任医师|副主任医师|主治医师|遵医嘱|临床诊断|医疗处方|开处方|药方|包治|治愈率)"
 )
 INSURANCE_RISK_RE = re.compile(
     r"(?:100%赔|包赔|必赔|稳赚|保本高息|秒赔到账|私信我|加我微|加V|微信号|扫码领|点击链接购买)"
@@ -440,6 +453,9 @@ def ensure_agent_studio_schema(desk: EditorialDesk) -> None:
                 research_json TEXT NOT NULL DEFAULT '{}',
                 target_topic TEXT NOT NULL DEFAULT '',
                 suite_style_json TEXT NOT NULL DEFAULT '{}',
+                bridge_hook_type TEXT NOT NULL DEFAULT '',
+                bridge_mode TEXT NOT NULL DEFAULT '',
+                verifier_report_json TEXT NOT NULL DEFAULT '{}',
                 source_kind TEXT NOT NULL CHECK(source_kind IN ('hotspot', 'question', 'imitate')),
                 source_input TEXT NOT NULL,
                 topic_id INTEGER,
@@ -496,6 +512,12 @@ def ensure_agent_studio_schema(desk: EditorialDesk) -> None:
             db.execute("ALTER TABLE desk_agent_posts ADD COLUMN target_topic TEXT NOT NULL DEFAULT ''")
         if "suite_style_json" not in cols:
             db.execute("ALTER TABLE desk_agent_posts ADD COLUMN suite_style_json TEXT NOT NULL DEFAULT '{}'")
+        if "bridge_hook_type" not in cols:
+            db.execute("ALTER TABLE desk_agent_posts ADD COLUMN bridge_hook_type TEXT NOT NULL DEFAULT ''")
+        if "bridge_mode" not in cols:
+            db.execute("ALTER TABLE desk_agent_posts ADD COLUMN bridge_mode TEXT NOT NULL DEFAULT ''")
+        if "verifier_report_json" not in cols:
+            db.execute("ALTER TABLE desk_agent_posts ADD COLUMN verifier_report_json TEXT NOT NULL DEFAULT '{}'")
         db.execute(
             "CREATE INDEX IF NOT EXISTS desk_agent_posts_pub_acc ON desk_agent_posts(publishing_account_id, updated_at DESC)"
         )
@@ -1575,6 +1597,8 @@ class SelectedAngleInput(StudioInput):
     id: str = Field(default="angle_1", max_length=32)
     hook_type: str = Field(default="", max_length=32)
     draft_title: str = Field(min_length=2, max_length=60)
+    traffic_hook: str = Field(default="", max_length=240)
+    bridge_hook: str = Field(default="", max_length=240)
     core_thesis: str = Field(default="", max_length=240)
     cover_layout: str = Field(default="", max_length=24)
     cover_headline: str = Field(default="", max_length=30)
@@ -1595,6 +1619,7 @@ class AnglesGenerateInput(StudioInput):
     topic_id: PositiveID | None = None
     hotspot_summary: str = Field(default="", max_length=1500)
     account_bridge: str = Field(default="", max_length=300)
+    bridge_mode: Literal["", "stealth_9_1", "soft_8_2", "direct_5_5"] = ""
 
 
 class PostCreateInput(StudioInput):
@@ -1610,6 +1635,11 @@ class PostCreateInput(StudioInput):
     selected_title: str | None = Field(default=None, max_length=60)
     visual_style: VisualStyleId | None = None
     extra_note: str = Field(default="", max_length=500)
+    bridge_mode: Literal["", "stealth_9_1", "soft_8_2", "direct_5_5"] = ""
+
+
+class DailyReadyWakeupInput(StudioInput):
+    publishing_account_id: PositiveID
 
 
 class CardTextEditInput(StudioInput):
@@ -1820,6 +1850,13 @@ def _serialize_post(row, *, include_cards: bool = True) -> dict:
     except ValueError:
         suite_style_obj = {}
 
+    try:
+        verifier_report_obj = json.loads((row["verifier_report_json"] if "verifier_report_json" in keys else "") or "{}")
+        if not isinstance(verifier_report_obj, dict):
+            verifier_report_obj = {}
+    except ValueError:
+        verifier_report_obj = {}
+
     return {
         "id": post_id,
         "owner_id": int(row["owner_id"]),
@@ -1831,6 +1868,9 @@ def _serialize_post(row, *, include_cards: bool = True) -> dict:
         "positioning_snapshot": pos_snap,
         "selected_angle": angle_obj,
         "suite_style_spec": suite_style_obj,
+        "bridge_hook_type": (row["bridge_hook_type"] if "bridge_hook_type" in keys else "") or "",
+        "bridge_mode": (row["bridge_mode"] if "bridge_mode" in keys else "") or "",
+        "verifier_report": verifier_report_obj,
         "research_brief": _sanitize_research_brief_for_client(raw_research),
         "target_topic": (row["target_topic"] if "target_topic" in keys else "") or "",
         "persona_id": int(row["persona_id"]) if row["persona_id"] else None,
@@ -1856,22 +1896,30 @@ def _serialize_post(row, *, include_cards: bool = True) -> dict:
     }
 
 
-def _quota_snapshot(db, account_id: int, now: float | None = None) -> dict:
-    ts = now if now is not None else time.time()
-    day_key = shanghai_day_key(ts)
-    limit = dreamina_daily_limit()
-    used_row = db.execute(
-        """
+def _count_manual_dreamina_used(db, account_id: int, day_key: str, ts: float) -> int:
+    """Authoritative manual Dreamina quota counter excluding background `is_auto_pregen = 1` tasks."""
+    t_cols = {r["name"] for r in db.execute("PRAGMA table_info(desk_dreamina_tasks)").fetchall()}
+    auto_filter = "AND COALESCE(is_auto_pregen, 0) = 0" if "is_auto_pregen" in t_cols else ""
+    row = db.execute(
+        f"""
         SELECT COUNT(*) AS cnt
         FROM desk_dreamina_tasks
         WHERE account_id = ?
           AND day_key = ?
+          {auto_filter}
           AND status != 'RESERVE_FAILED'
           AND NOT (status = 'RESERVING' AND created_at < ?)
         """,
         (account_id, day_key, ts - RESERVATION_STALE_SECONDS),
     ).fetchone()
-    used = int(used_row["cnt"] or 0)
+    return int(row["cnt"] or 0)
+
+
+def _quota_snapshot(db, account_id: int, now: float | None = None) -> dict:
+    ts = now if now is not None else time.time()
+    day_key = shanghai_day_key(ts)
+    limit = dreamina_daily_limit()
+    used = _count_manual_dreamina_used(db, account_id, day_key, ts)
     return {
         "day_key": day_key,
         "used": used,
@@ -1891,21 +1939,38 @@ def _can_read_row(actor: dict, row) -> bool:
 
 
 def _lookup_best_topic_summary(db, topic_id: int | None) -> tuple[str, str]:
-    """Fetch longest non-empty news summary across all platforms + Stage 1 anchor for topic_id ([H-3])."""
+    """Fetch verified hourly AI briefing context (`what_happened + public_focus`) or longest raw summary + Stage 1 anchor."""
     if not topic_id:
         return "", ""
     best_sum = ""
     anchor = ""
-    s_row = db.execute(
-        """
-        SELECT summary FROM hourly_entries
-        WHERE topic_id = ? AND summary IS NOT NULL AND TRIM(summary) != ''
-        ORDER BY LENGTH(summary) DESC, snapshot_id DESC LIMIT 1
-        """,
-        (topic_id,),
+    has_profile = db.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='desk_ai_topic_profiles'"
     ).fetchone()
-    if s_row and s_row["summary"]:
-        best_sum = clean_env_labels(re.sub(r"\s+", " ", str(s_row["summary"]).strip()))[:700]
+    if has_profile:
+        p_row = db.execute(
+            """
+            SELECT one_liner, what_happened, public_focus, source_status
+            FROM desk_ai_topic_profiles WHERE topic_id = ?
+            """,
+            (topic_id,),
+        ).fetchone()
+        if p_row and p_row["source_status"] in ("native_summary", "web_verified"):
+            wh = clean_env_labels(str(p_row["what_happened"] or p_row["one_liner"] or "").strip())
+            pf = clean_env_labels(str(p_row["public_focus"] or "").strip())
+            if wh:
+                best_sum = f"{wh} 舆论关注焦点：{pf}"[:700].strip() if pf else wh[:700]
+    if not best_sum:
+        s_row = db.execute(
+            """
+            SELECT summary FROM hourly_entries
+            WHERE topic_id = ? AND summary IS NOT NULL AND TRIM(summary) != ''
+            ORDER BY LENGTH(summary) DESC, snapshot_id DESC LIMIT 1
+            """,
+            (topic_id,),
+        ).fetchone()
+        if s_row and s_row["summary"]:
+            best_sum = clean_env_labels(re.sub(r"\s+", " ", str(s_row["summary"]).strip()))[:700]
     has_eval = db.execute(
         "SELECT 1 FROM sqlite_master WHERE type='table' AND name='desk_ai_evaluated_topics'"
     ).fetchone()
@@ -2019,7 +2084,15 @@ def _normalize_angles_output(
         if not draft_title:
             continue
         who_stops = clean_env_labels(str(item.get("who_stops") or fb.get("who_stops") or "").strip())[:160]
+        traffic_hook = clean_env_labels(str(item.get("traffic_hook") or "").strip())[:180]
+        bridge_hook = clean_env_labels(str(item.get("bridge_hook") or "").strip())[:180]
         inner_value = clean_env_labels(str(item.get("inner_value") or fb.get("inner_value") or "").strip())[:160]
+        if len(inner_value) < 10 or re.search(r"^[（(]?\s*(?:见上|同上|如上|略)\s*[）)]?$", inner_value):
+            t_clean = re.sub(r"^[🔥\s]+", "", traffic_hook).strip()
+            b_clean = re.sub(r"^[🌉\s]+", "", bridge_hook).strip()
+            synthesized = f"{t_clean} {b_clean}".strip()
+            if synthesized:
+                inner_value = synthesized[:160]
         who_replies = clean_env_labels(str(item.get("who_replies") or fb.get("who_replies") or "").strip())[:160]
         core_thesis = clean_env_labels(
             str(item.get("core_thesis") or fb.get("core_thesis") or inner_value or draft_title).strip()
@@ -2058,6 +2131,8 @@ def _normalize_angles_output(
             "id": f"angle_{idx}",
             "hook_type": clean_env_labels(str(item.get("hook_type") or fb.get("hook_type") or "差异化切口").strip())[:16],
             "draft_title": draft_title,
+            "traffic_hook": traffic_hook,
+            "bridge_hook": bridge_hook,
             "core_thesis": core_thesis,
             "cover_layout": cov_layout_out,
             "cover_headline": cover_head,
@@ -2113,7 +2188,16 @@ def _validate_post_llm_output(raw: dict) -> None:
 
 
 def agent_studio_router(desk: EditorialDesk, current_account) -> APIRouter:
-    ensure_agent_studio_schema(desk)
+    from .agent_studio_pregen import (
+        ensure_agent_pregen_schema,
+        get_daily_packages_for_accounts,
+        is_branch_actor_eligible,
+        promote_daily_package_if_post_ready,
+        touch_daily_studio_activity,
+        trigger_manual_daily_ready_wakeup,
+    )
+
+    ensure_agent_pregen_schema(desk)
     router = APIRouter(prefix="/agent-studio", tags=["代理人创作台"])
 
     # [B-1] Separate write/generate POST mutex from GET recommendation Singleflight caches
@@ -2333,6 +2417,16 @@ def agent_studio_router(desk: EditorialDesk, current_account) -> APIRouter:
                 (actor["id"],),
             ).fetchone()
             quota = _quota_snapshot(db, int(actor["id"]))
+            daily_ready_enabled = is_branch_actor_eligible(actor) and scope == "mine"
+            my_acc_list = [dict(r) for r in my_accounts]
+            daily_packages = (
+                get_daily_packages_for_accounts(db, [int(r["id"]) for r in my_acc_list])
+                if daily_ready_enabled and my_acc_list
+                else {}
+            )
+
+        if daily_ready_enabled:
+            touch_daily_studio_activity(desk, int(actor["id"]), action="agent_studio_active")
 
         return {
             "actor": {
@@ -2342,13 +2436,44 @@ def agent_studio_router(desk: EditorialDesk, current_account) -> APIRouter:
                 "org": actor.get("org") or "总部",
                 "model_enabled": llm_enabled_for_desk(),
             },
+            "daily_ready_enabled": daily_ready_enabled,
+            "daily_packages": daily_packages,
             "quota": quota,
             "presets": PRESET_OPTIONS,
-            "my_accounts": [dict(r) for r in my_accounts],
+            "my_accounts": my_acc_list,
             "inactive_account_count": int(inactive_cnt_row["cnt"] or 0),
             "last_custom_positioning": (last_pos_row["positioning_snapshot"] if last_pos_row else "") or "",
             "personas": [_serialize_persona(r) for r in persona_rows],
             "posts": [_serialize_post(r, include_cards=True) for r in post_rows],
+        }
+
+    @router.get("/daily-ready")
+    def get_account_daily_ready_package(
+        account_id: PositiveID,
+        actor: dict = Depends(current_account),
+    ):
+        daily_enabled = is_branch_actor_eligible(actor)
+        with desk.archive.connect() as db:
+            _verify_owned_publishing_account(db, actor, account_id)
+            pkgs = get_daily_packages_for_accounts(db, [int(account_id)]) if daily_enabled else {}
+        return {
+            "daily_ready_enabled": daily_enabled,
+            "package": pkgs.get(str(account_id)),
+        }
+
+    @router.post("/daily-ready/generate")
+    def generate_account_daily_ready_package(
+        data: DailyReadyWakeupInput,
+        actor: dict = Depends(current_account),
+    ):
+        pkg = trigger_manual_daily_ready_wakeup(
+            desk,
+            actor=actor,
+            publishing_account_id=int(data.publishing_account_id),
+        )
+        return {
+            "daily_ready_enabled": True,
+            "package": pkg,
         }
 
     # Keep PATCH positioning route intact for API contract compatibility ([M-2])
@@ -2731,8 +2856,20 @@ def agent_studio_router(desk: EditorialDesk, current_account) -> APIRouter:
                 custom_positioning=data.custom_positioning,
             )
             db_summary, db_anchor = _lookup_best_topic_summary(db, data.topic_id)
+            recent_hooks = get_recent_account_hook_categories(
+                db,
+                owner_id=int(actor["id"]),
+                publishing_account_id=acc_dict["id"] if acc_dict else None,
+            )
 
         merged_summary = (db_summary or data.hotspot_summary.strip())[:700]
+        bridge_ammo = select_insider_bridge_ammo(
+            positioning=effective_pos,
+            topic_text=f"{data.source_input} {data.target_topic}".strip(),
+            news_summary=merged_summary,
+            recent_hook_types=recent_hooks,
+            requested_bridge_mode=data.bridge_mode,
+        )
 
         with _user_llm_guard(int(actor["id"])):
             # Step 0: Run ~1s concurrent Dual-Track Live Web Search + Factual Guardrails outside DB lock & inside per-user concurrency guard!
@@ -2761,34 +2898,42 @@ def agent_studio_router(desk: EditorialDesk, current_account) -> APIRouter:
                     if data.target_topic.strip():
                         mode_guide = (
                             f"用户粘贴了一篇参考好作品文案，并指定想借它的开篇钩子与分页推进节奏，写一个全新的具体主题：「{data.target_topic.strip()}」。"
-                            "请结合当前账号人设本行与已核实专业口径策划 3 个切入角度，严禁照抄参考帖原句！"
+                            "请结合当前账号真实生活身份视角策划 3 个切入角度，严禁照抄参考帖原句！"
                         )
                     else:
                         mode_guide = (
                             "用户粘贴了一篇参考好作品文案（未指定新题）。请拆解其吸引停顿的钩子结构与清单节奏，"
-                            "严格结合当前账号的「一句话人设本行」与专业口径卡，迁移衍生出 3 个适合该账号本人写的全新选题切入角度！"
+                            "严格结合当前账号的生活身份定位衍生出 3 个全新高点击切入角度！"
                         )
                 elif data.source_kind == "hotspot":
                     mode_guide = (
-                        "这是一条热点或行业热议话题。请务必先消化 `research_brief` 中的真实新闻来龙去脉，再按 `account_bridge_hint` "
-                        "把切口 100% 落回当前账号的「一句话人设本行」干货上（热点只做引子，绝不跑偏去写与账号本行无关的法律/社会八卦评论）！"
+                        "这是一条实时热点话题。请先吃透 `research_brief` 中的真实新闻来龙去脉，用当前账号的生活身份视角挖掘前80%纯粹利他二阶干货拿流量，"
+                        "并在后20%顺手埋好站在读者买方立场的就医/留单/医保/护档内行门道（严禁顺着老谣言写正面常识水文，严禁写买保险硬广）！"
                     )
                 else:
                     mode_guide = (
-                        "这是创作者围绕本账号定位想写的具体问题。请结合 `research_brief` 中的已核实依据与专业防错标尺，提炼 3 个差异化高点击切口！"
+                        "这是创作者围绕本账号定位想写的具体问题。请结合 `research_brief` 与买方内行认知差提炼 3 个差异化高点击切口！"
                     )
 
                 food_track = is_food_lifestyle_track(effective_pos, research_brief)
+                v8_angle_prompt = build_v8_angle_system_prompt(bridge_ammo)
                 llm_payload = {
                     "account_name": acc_name,
                     "account_one_sentence_positioning": effective_pos,
                     "is_insurance_account": research_brief["is_insurance_account"],
                     "is_food_recipe_account": food_track,
+                    "bridge_mode": bridge_ammo["bridge_mode"],
                     "source_kind": data.source_kind,
                     "mode_guidance": mode_guide,
                     "input_material": data.source_input,
                     "target_new_topic": data.target_topic,
                     "account_bridge_hint": data.account_bridge,
+                    "insider_bridge_ammo": {
+                        "scenario": bridge_ammo["scenario_label"],
+                        "primary_hook_label": bridge_ammo["selected_hook_label"],
+                        "primary_hook_fact": bridge_ammo["selected_hook_fact"],
+                        "alternate_hooks": bridge_ammo["alternate_hooks"],
+                    },
                     "research_brief": {
                         "event_facts": research_brief["event_facts"],
                         "domain_guardrails": research_brief["domain_guardrails"],
@@ -2796,12 +2941,13 @@ def agent_studio_router(desk: EditorialDesk, current_account) -> APIRouter:
                 }
                 try:
                     raw, used_model = call_llm_json(
-                        ANGLE_SYSTEM_PROMPT,
+                        v8_angle_prompt,
                         llm_payload,
-                        max_tokens=5400,
-                        timeout=60,
+                        max_tokens=4800,
+                        timeout=55,
                         purpose="agent_studio_angles",
                         thinking=True,
+                        reasoning_effort="low",
                         required_keys=("angles",),
                         validator=_validate_angles_llm_output,
                     )
@@ -2829,6 +2975,9 @@ def agent_studio_router(desk: EditorialDesk, current_account) -> APIRouter:
 
         return {
             "angles": angles,
+            "bridge_mode": bridge_ammo["bridge_mode"],
+            "bridge_hook_category": bridge_ammo["selected_hook_category"],
+            "bridge_hook_label": bridge_ammo["selected_hook_label"],
             "research_brief": _sanitize_research_brief_for_client(research_brief),
             "research_token": research_token,
             "effective_positioning": effective_pos,
@@ -3022,6 +3171,7 @@ def agent_studio_router(desk: EditorialDesk, current_account) -> APIRouter:
 
     @router.post("/posts")
     def create_post(data: PostCreateInput, actor: dict = Depends(current_account)):
+        budget = DeadlineBudget(58.0)
         with desk.archive.connect() as db:
             acc_dict, persona_dict, acc_name, effective_pos = _resolve_account_and_positioning(
                 db,
@@ -3031,6 +3181,19 @@ def agent_studio_router(desk: EditorialDesk, current_account) -> APIRouter:
                 persona_id=data.persona_id,
             )
             db_summary, db_anchor = _lookup_best_topic_summary(db, data.topic_id)
+            recent_hooks = get_recent_account_hook_categories(
+                db,
+                owner_id=int(actor["id"]),
+                publishing_account_id=acc_dict["id"] if acc_dict else None,
+            )
+
+        bridge_ammo = select_insider_bridge_ammo(
+            positioning=effective_pos,
+            topic_text=f"{data.source_input} {data.target_topic}".strip(),
+            news_summary=db_summary,
+            recent_hook_types=recent_hooks,
+            requested_bridge_mode=data.bridge_mode,
+        )
 
         # [B-4] Retrieve immutable server-stored research_brief by research_token; re-derive safely if missing
         research_brief = get_stored_research_brief(int(actor["id"]), data.research_token)
@@ -3062,6 +3225,7 @@ def agent_studio_router(desk: EditorialDesk, current_account) -> APIRouter:
             if data.selected_angle
             else ""
         )
+        verifier_report: dict = {}
 
         with _user_llm_guard(int(actor["id"])):
             # Step 2 Targeted Deep Research (~0.9s outside SQLite lock & inside per-user concurrency guard)
@@ -3082,28 +3246,31 @@ def agent_studio_router(desk: EditorialDesk, current_account) -> APIRouter:
                     if data.target_topic.strip():
                         mode_instruction = (
                             f"这是一篇参考好作品文案，请只借鉴其开篇停顿节奏与分页信息密度，围绕全新指定主题「{data.target_topic.strip()}」"
-                            "结合本账号人设本行与专业防错标尺100%重新原创，严禁照抄参考帖原句！"
+                            "结合本账号生活身份视角与买方内行认知差100%重新原创，严禁照抄参考帖原句！"
                         )
                     else:
                         mode_instruction = (
-                            "这是一篇参考好作品文案，请只借鉴其叙事结构与卡片信息密度，严格结合创作者人设本行与已确认切口100%重新原创，严禁照抄原句！"
+                            "这是一篇参考好作品文案，请只借鉴其叙事结构与卡片信息密度，严格结合创作者身份定位与已确认切口100%重新原创，严禁照抄原句！"
                         )
                 elif data.source_kind == "hotspot":
                     mode_instruction = (
-                        "这是一条热点话题。请结合 `research_brief.event_facts`（热点完整背景）与 `research_brief.angle_facts`（针对已拍板切口专项查证的专业机理/分级/条款依据），"
-                        "严格围绕 `confirmed_title` 与 `confirmed_angle` 协同定稿 P1 封面与 P2~P4 内页（热点只做引子，P1 封面对比与载体必须 100% 紧扣内页真实核心论点，严禁脱离主题画泛化排队网图）！"
+                        "这是一条热点话题。请结合 `research_brief.event_facts`（热点完整背景）与 `research_brief.angle_facts`（专项核实数据），"
+                        "严格围绕 `confirmed_title` 与 `confirmed_angle` 协同定稿：前80%给有具体换算数字/替换口令的二阶干货拿高点击收藏（P1封面严禁泄底），"
+                        "尾页最后1项丝滑落入买方立场内行提醒（严禁写快买保险硬广，严禁编造小票看配料表或第一人称假经历）！"
                     )
                 else:
                     mode_instruction = (
-                        "这是创作者围绕本账号定位要解答的具体问题，请结合 `research_brief.angle_facts` 与专业防错标尺，按四页单线递进逻辑协同写出 P1 封面与 P2~P4 机理、对照矩阵与增量核对清单！"
+                        "这是创作者围绕本账号定位要解答的具体问题，请结合 `research_brief.angle_facts` 与买方内行认知差协同写出高密度图文卡！"
                     )
 
                 food_track_for_llm = is_food_lifestyle_track(effective_pos, research_brief)
+                v8_post_prompt = build_v8_post_system_prompt(bridge_ammo)
                 llm_payload = {
                     "account_name": acc_name,
                     "account_positioning": effective_pos,
                     "is_insurance_account": research_brief["is_insurance_account"],
                     "is_food_recipe_account": food_track_for_llm,
+                    "bridge_mode": bridge_ammo["bridge_mode"],
                     "creation_mode": data.source_kind,
                     "mode_guidance": mode_instruction,
                     "input_material": data.source_input,
@@ -3112,6 +3279,11 @@ def agent_studio_router(desk: EditorialDesk, current_account) -> APIRouter:
                     "visual_photography_style": VISUAL_STYLES[visual_style]["label"],
                     "confirmed_angle": data.selected_angle.model_dump() if data.selected_angle else None,
                     "confirmed_title": locked_title,
+                    "insider_bridge_ammo": {
+                        "hook_label": bridge_ammo["selected_hook_label"],
+                        "hook_title_hint": bridge_ammo["selected_hook_title_hint"],
+                        "verified_insider_fact": bridge_ammo["selected_hook_fact"],
+                    },
                     "research_brief": {
                         "event_facts": research_brief["event_facts"],
                         "angle_facts": research_brief.get("angle_facts") or [],
@@ -3120,12 +3292,13 @@ def agent_studio_router(desk: EditorialDesk, current_account) -> APIRouter:
                 }
                 try:
                     raw, used_model = call_llm_json(
-                        POST_SYSTEM_PROMPT,
+                        v8_post_prompt,
                         llm_payload,
-                        max_tokens=5600,
-                        timeout=52,
+                        max_tokens=4400,
+                        timeout=42,
                         purpose="agent_studio_post",
                         thinking=True,
+                        reasoning_effort="low",
                         required_keys=("cards", "caption_body"),
                         validator=_validate_post_llm_output,
                     )
@@ -3167,16 +3340,29 @@ def agent_studio_router(desk: EditorialDesk, current_account) -> APIRouter:
                         "cards": raw_cards,
                         "caption_body": raw_caption,
                         "hashtags": tags,
-                        "first_comment": first_cmt or f"关于「{locked_title or topic_subj}」，你或家里人平时遇到过类似情况吗？",
+                        "first_comment": first_cmt or f"关于「{locked_title or topic_subj}」，你或家里人平时最常选哪种做法？",
                     }
 
+            # Stage 2.5: Adversarial Editor-in-Chief Verifier + Single-Pass Surgical Repair Gate
+            user_ctx_str = f"{data.source_input} {data.extra_note} {persona_dict.get('experience_note', '') if persona_dict else ''}"
+            built, verifier_report = verify_and_repair_post(
+                built,
+                positioning=effective_pos,
+                topic_text=data.source_input,
+                bridge_ammo=bridge_ammo,
+                user_context=user_ctx_str,
+                budget=budget,
+                llm_enabled=llm_enabled_for_desk(),
+                llm_caller=call_llm_json,
+            )
+
             title_options = list(built["title_options"])
-            if locked_title:
+            if locked_title and not verifier_report.get("title_patched"):
                 title_options = [locked_title] + [t for t in title_options if t != locked_title]
             selected_title = title_options[0]
 
             food_track = is_food_lifestyle_track(effective_pos, research_brief)
-            effective_subj = locked_title or topic_subj
+            effective_subj = selected_title or topic_subj
             cards = _normalize_generated_cards(
                 built["cards"],
                 visual_style,
@@ -3194,6 +3380,12 @@ def agent_studio_router(desk: EditorialDesk, current_account) -> APIRouter:
                 )
 
             # Stage 3 & Stage 4: Dedicated AI Visual Art Director + VisualPromptAuditor (outside SQLite locks!)
+            acc_org = (acc_dict.get("org") if acc_dict else None) or actor.get("org") or "总部"
+            palette_seed = (
+                pick_palette_seed_for_account(acc_dict["id"], acc_org, effective_pos)
+                if (acc_dict and not research_brief.get("is_insurance_account"))
+                else None
+            )
             suite_style_spec, cards = direct_suite_visual_prompts(
                 cards,
                 positioning=effective_pos,
@@ -3201,6 +3393,8 @@ def agent_studio_router(desk: EditorialDesk, current_account) -> APIRouter:
                 core_thesis=angle_thesis or (data.selected_angle.inner_value if data.selected_angle else ""),
                 is_food_track=food_track,
                 is_insurance=bool(research_brief.get("is_insurance_account")),
+                palette_seed=palette_seed,
+                skip_llm_director=(budget.elapsed > 46.0),
                 llm_enabled=llm_enabled_for_desk(),
                 llm_caller=call_llm_json,
             )
@@ -3217,10 +3411,10 @@ def agent_studio_router(desk: EditorialDesk, current_account) -> APIRouter:
                 """
                 INSERT INTO desk_agent_posts(
                     owner_id, org, persona_id, publishing_account_id, positioning_snapshot, angle_json, research_json, target_topic,
-                    suite_style_json, source_kind, source_input, topic_id, visual_style,
+                    suite_style_json, bridge_hook_type, bridge_mode, verifier_report_json, source_kind, source_input, topic_id, visual_style,
                     selected_title, title_options_json, cards_json, caption_body, hashtags_json,
                     first_comment, generator, revision, created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
                 """,
                 (
                     actor["id"],
@@ -3232,6 +3426,9 @@ def agent_studio_router(desk: EditorialDesk, current_account) -> APIRouter:
                     json.dumps(clean_research_to_save, ensure_ascii=False),
                     clean_env_labels(data.target_topic[:200]),
                     json.dumps(suite_style_spec, ensure_ascii=False),
+                    bridge_ammo["selected_hook_category"],
+                    bridge_ammo["bridge_mode"],
+                    json.dumps(verifier_report, ensure_ascii=False),
                     data.source_kind,
                     clean_env_labels(data.source_input[:3500]),
                     data.topic_id,
@@ -3424,13 +3621,28 @@ def agent_studio_router(desk: EditorialDesk, current_account) -> APIRouter:
 
         food_track = is_food_lifestyle_track(pos_snap, saved_research)
         explicitly_edits_title_or_cover = bool(TITLE_COVER_EDIT_HINT_RE.search(data.instruction))
+        explicitly_changes_page_count = bool(re.search(r"(?:[2345二三四五]\s*[页张]|加一[页张]|删一[页张]|精简成|缩成)", data.instruction))
+        locked_cnt = None if explicitly_changes_page_count else (len(current_cards) if len(current_cards) in (3, 4, 5) else None)
+        saved_b_mode = (row["bridge_mode"] if "bridge_mode" in row.keys() else "") or ""
+        refine_ammo = select_insider_bridge_ammo(
+            positioning=pos_snap,
+            topic_text=f"{row['source_input']} {row['selected_title']}",
+            requested_bridge_mode=saved_b_mode,
+        )
         prev_by_page = {int(c.get("page_no") or i): c for i, c in enumerate(current_cards, 1)}
+        refine_budget = DeadlineBudget(58.0)
 
         with _user_llm_guard(int(actor["id"])):
             payload = {
                 "account_positioning": pos_snap,
                 "is_insurance_account": bool(saved_research.get("is_insurance_account", is_insurance_positioning(pos_snap))),
                 "is_food_recipe_account": food_track,
+                "bridge_mode": refine_ammo["bridge_mode"],
+                "insider_bridge_ammo": {
+                    "hook_label": refine_ammo["selected_hook_label"],
+                    "hook_title_hint": refine_ammo["selected_hook_title_hint"],
+                    "verified_insider_fact": refine_ammo["selected_hook_fact"],
+                },
                 "research_brief": {
                     "event_facts": saved_research.get("event_facts") or [],
                     "angle_facts": saved_research.get("angle_facts") or [],
@@ -3457,18 +3669,19 @@ def agent_studio_router(desk: EditorialDesk, current_account) -> APIRouter:
                 "current_first_comment": row["first_comment"],
             }
             refine_guide = (
-                "\n\n请严格根据 user_edit_instruction 修改上述图文稿（严守账号人设本行、research_brief 防错口径与医疗/保险防限流红线；"
-                "必须完整返回整套所有页面的 cards 列表而不能只返回被改动的单页；内页保持 2~3 个结构化分块 blocks 高信息密度干货；"
-                "若指令未要求改标题或封面，请保持原 current_selected_title 与第1页封面文案及载体不变）。"
+                "\n\n请严格根据 user_edit_instruction 修改上述图文稿（严守创作者生活身份、二阶真数据干货、买方立场内行软桥接与医疗防限流红线；"
+                "必须完整返回整套所有页面的 cards 列表；若指令未要求改标题或封面，请保持原 current_selected_title 与第1页封面文案及载体不变）。"
             )
+            v8_refine_prompt = build_v8_post_system_prompt(refine_ammo, locked_card_count=locked_cnt) + refine_guide
             try:
                 raw, used_model = call_llm_json(
-                    POST_SYSTEM_PROMPT + refine_guide,
+                    v8_refine_prompt,
                     payload,
-                    max_tokens=5600,
-                    timeout=52,
+                    max_tokens=4400,
+                    timeout=42,
                     purpose="agent_studio_refine",
                     thinking=True,
+                    reasoning_effort="low",
                     required_keys=("cards",),
                 )
             except ContentSafetyFilterError as err:
@@ -3481,6 +3694,25 @@ def agent_studio_router(desk: EditorialDesk, current_account) -> APIRouter:
 
             raw_titles = raw.get("title_options") if isinstance(raw.get("title_options"), list) else []
             titles = [clean_env_labels(str(t).strip())[:30] for t in raw_titles if str(t).strip()][:5] or current_titles or [row["selected_title"]]
+            refined_built = {
+                "title_options": titles,
+                "cards": raw.get("cards") if isinstance(raw.get("cards"), list) and raw.get("cards") else current_cards,
+                "caption_body": clean_env_labels(str(raw.get("caption_body") or row["caption_body"]).strip())[:4500],
+                "hashtags": current_tags,
+                "first_comment": clean_env_labels(str(raw.get("first_comment") or row["first_comment"]).strip())[:450],
+            }
+            refined_built, _ = verify_and_repair_post(
+                refined_built,
+                positioning=pos_snap,
+                topic_text=row["source_input"],
+                bridge_ammo=refine_ammo,
+                user_context=f"{row['source_input']} {data.instruction}",
+                budget=refine_budget,
+                llm_enabled=False,  # Run 0ms deterministic gate + lexical sanitization on /refine to keep edit snappy
+                llm_caller=None,
+                lock_card_count=locked_cnt,
+            )
+            titles = refined_built["title_options"] or [row["selected_title"]]
             if not explicitly_edits_title_or_cover and row["selected_title"]:
                 selected_title_out = row["selected_title"]
                 if selected_title_out not in titles:
@@ -3488,7 +3720,9 @@ def agent_studio_router(desk: EditorialDesk, current_account) -> APIRouter:
             else:
                 selected_title_out = titles[0]
 
-            new_raw_cards = raw.get("cards") if isinstance(raw.get("cards"), list) and raw.get("cards") else current_cards
+            new_raw_cards = refined_built["cards"]
+            raw["caption_body"] = refined_built["caption_body"]
+            raw["first_comment"] = refined_built["first_comment"]
             rebuilt = _normalize_generated_cards(
                 new_raw_cards,
                 visual_style,
@@ -3651,12 +3885,7 @@ def agent_studio_router(desk: EditorialDesk, current_account) -> APIRouter:
             if in_flight and (in_flight["status"] == "RESERVING" or not data.force_regenerate):
                 raise DeskError("该页配图正在生成中，请勿重复点击", 409)
 
-            used_cnt = int(
-                db.execute(
-                    "SELECT COUNT(*) AS cnt FROM desk_dreamina_tasks WHERE account_id = ? AND day_key = ? AND status != 'RESERVE_FAILED'",
-                    (actor_id, day_key),
-                ).fetchone()["cnt"]
-            )
+            used_cnt = _count_manual_dreamina_used(db, actor_id, day_key, now)
             if used_cnt >= limit:
                 raise DeskError(f"今日高清配图额度（{limit} 张）已用完，明日 0 点自动恢复", 429)
 
@@ -3974,6 +4203,7 @@ def agent_studio_router(desk: EditorialDesk, current_account) -> APIRouter:
                             "UPDATE desk_agent_posts SET cards_json = ?, revision = revision + 1, updated_at = ? WHERE id = ?",
                             (json.dumps(cards, ensure_ascii=False), upd_ts, post_id),
                         )
+                        promote_daily_package_if_post_ready(db, post_id, cards, upd_ts)
                     decorated = _decorate_cards_for_client(
                         post_id,
                         cards,
@@ -4029,6 +4259,9 @@ def agent_studio_router(desk: EditorialDesk, current_account) -> APIRouter:
         utf8_name = quote(f"{page_no:02d}-{role_label}{ext}")
         disp_header = f"{disposition}; filename=\"{ascii_name}\"; filename*=UTF-8''{utf8_name}"
 
+        if disposition == "attachment" and is_branch_actor_eligible(actor):
+            touch_daily_studio_activity(desk, int(actor["id"]), action="agent_card_download", object_id=post_id)
+
         return Response(
             content=raw_bytes,
             media_type=media_type,
@@ -4081,6 +4314,9 @@ def agent_studio_router(desk: EditorialDesk, current_account) -> APIRouter:
 
             if not ready_targets:
                 raise DeskError("当前稿件还没有已生成的配图，请先生成配图后再下载发布包", 409)
+
+            if is_branch_actor_eligible(actor):
+                touch_daily_studio_activity(desk, actor_id, action="agent_package_download", object_id=post_id)
 
             acquired = _PACKAGE_SEMAPHORE.acquire(timeout=2.5)
             if not acquired:

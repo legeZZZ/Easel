@@ -8,6 +8,7 @@ from __future__ import annotations
 from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
+import itertools
 import json
 import logging
 import os
@@ -455,6 +456,83 @@ _SEARCH_CACHE_MAX = 256
 _MCP_SESSION_LOCK = threading.Lock()
 _MCP_SESSION_CACHE: dict[str, object] = {"key_sig": "", "session_id": "", "created_at": 0.0}
 _MCP_SESSION_TTL = 600.0  # 10 minutes
+_MCP_RPC_ID_SEQ = itertools.count(2)
+_MCP_PREFERRED_LOCK = threading.Lock()
+_MCP_PREFERRED_KEYS: dict[str, float] = {}
+
+# Polysemous everyday nouns where dropping the modifier causes severe cross-domain search pollution
+POLYSEMOUS_SUBJECT_RULES: tuple[tuple[re.Pattern[str], str, tuple[str, ...], tuple[str, ...]], ...] = (
+    (
+        re.compile(r"珍珠奶茶|奶茶.*珍珠|波霸奶茶"),
+        "珍珠奶茶",
+        ("奶茶", "茶饮", "木薯", "粉圆", "波霸", "淀粉", "饮品", "果茶"),
+        ("护肤", "面膜", "化妆品", "珍珠粉", "项链", "首饰", "珠宝", "耳环", "吊坠", "蚌"),
+    ),
+    (
+        re.compile(r"无糖(?:可乐|饮料|茶|汽水)|代糖饮料"),
+        "无糖饮料",
+        ("饮料", "可乐", "代糖", "甜味剂", "阿斯巴甜", "赤藓糖醇", "血糖", "胰岛素"),
+        ("工业溶剂", "化工原料批发"),
+    ),
+    (
+        re.compile(r"玻璃纤维"),
+        "日用品玻璃纤维",
+        ("扎手", "拆快递", "帐篷", "支架", "蚊帐", "皮肤", "胶带"),
+        ("期货报价", "建材招投标", "股价涨停"),
+    ),
+)
+
+
+def extract_subject_qualifier(topic_text: str) -> dict | None:
+    """Detect polysemous compound subjects (e.g. '珍珠奶茶') that must never degrade into bare ambiguous nouns ('珍珠')."""
+    cleaned = clean_env_labels((topic_text or "").strip())
+    if not cleaned:
+        return None
+    for pat, anchor, in_domain, blacklist in POLYSEMOUS_SUBJECT_RULES:
+        if pat.search(cleaned):
+            return {
+                "anchor": anchor,
+                "in_domain": in_domain,
+                "blacklist": blacklist,
+            }
+    return None
+
+
+UNTRUSTED_SEARCH_DOMAIN_RE = re.compile(
+    r"(?:youtube\.com|youtu\.be|facebook\.com|tiktok\.com|twitter\.com|x\.com|instagram\.com|pinterest\.com)",
+    re.IGNORECASE,
+)
+
+
+def _is_stale_or_polluted_hit(
+    *,
+    title: str,
+    content: str,
+    pub_date: str,
+    url: str = "",
+    qualifier: dict | None = None,
+) -> bool:
+    """Reject pre-2021 archival web pages, overseas UGC spam, and cross-domain polysemy pollution."""
+    if url and UNTRUSTED_SEARCH_DOMAIN_RE.search(url):
+        return True
+    if re.search(r"^(?:199\d|200\d|201\d|2020)[-年/.]", pub_date or ""):
+        return True
+    if re.search(r"/(?:199\d|200\d|201\d|2020)[-/]?\d{2}[-/]", url or ""):
+        return True
+    if re.search(r"(?:199\d|200\d|201\d|2020)年", title or "") and not re.search(r"202[1-9]年?", title or ""):
+        return True
+    if re.search(r"^.{0,32}(?:199\d|200\d|201\d|2020)[年/\-.]\d{1,2}", content or ""):
+        return True
+    if qualifier:
+        lead_zone = f"{title} {(content or '')[:110]}"
+        combined = f"{title} {content}"
+        has_black = any(bw in combined for bw in qualifier["blacklist"])
+        has_in_lead = any(iw in lead_zone for iw in qualifier["in_domain"])
+        if not has_in_lead:
+            return True
+        if has_black and qualifier["anchor"] not in combined:
+            return True
+    return False
 
 
 def web_search_enabled() -> bool:
@@ -483,17 +561,26 @@ def _parse_mcp_sse_or_json(raw_body: str) -> dict:
     return {}
 
 
-def _get_or_init_mcp_search_session(api_key: str, mcp_url: str, opener, timeout: float, *, force_new: bool = False) -> str:
+def _get_or_init_mcp_search_session(
+    api_key: str,
+    mcp_url: str,
+    opener,
+    timeout: float,
+    *,
+    force_new: bool = False,
+    failed_sid: str = "",
+) -> str:
     key_sig = hashlib.sha1(f"{api_key}|{mcp_url}".encode("utf-8")).hexdigest()[:16]
     now = time.time()
     with _MCP_SESSION_LOCK:
-        if (
-            not force_new
-            and _MCP_SESSION_CACHE.get("key_sig") == key_sig
-            and _MCP_SESSION_CACHE.get("session_id")
+        cached_sid = str(_MCP_SESSION_CACHE.get("session_id") or "")
+        cached_fresh = (
+            _MCP_SESSION_CACHE.get("key_sig") == key_sig
+            and bool(cached_sid)
             and (now - float(_MCP_SESSION_CACHE.get("created_at") or 0.0)) < _MCP_SESSION_TTL
-        ):
-            return str(_MCP_SESSION_CACHE["session_id"])
+        )
+        if cached_fresh and (not force_new or (failed_sid and cached_sid != failed_sid)):
+            return cached_sid
 
         init_payload = {
             "jsonrpc": "2.0",
@@ -529,11 +616,20 @@ def _get_or_init_mcp_search_session(api_key: str, mcp_url: str, opener, timeout:
 def _call_zhipu_mcp_web_search_prime(api_key: str, clean_q: str, opener, *, timeout: float) -> list[dict]:
     """Invoke Zhipu Coding Plan's built-in `web_search_prime` MCP endpoint (zero cash-balance requirement)."""
     mcp_url = os.getenv("HOTSPOT_ZHIPU_MCP_SEARCH_URL", "").strip() or DEFAULT_ZHIPU_MCP_WEB_SEARCH_URL
+    prev_sid = ""
     for attempt in range(2):
-        sid = _get_or_init_mcp_search_session(api_key, mcp_url, opener, timeout, force_new=(attempt > 0))
+        sid = _get_or_init_mcp_search_session(
+            api_key,
+            mcp_url,
+            opener,
+            timeout,
+            force_new=(attempt > 0),
+            failed_sid=prev_sid,
+        )
+        prev_sid = sid
         call_payload = {
             "jsonrpc": "2.0",
-            "id": 2,
+            "id": next(_MCP_RPC_ID_SEQ),
             "method": "tools/call",
             "params": {
                 "name": "web_search_prime",
@@ -578,7 +674,13 @@ def _call_zhipu_mcp_web_search_prime(api_key: str, clean_q: str, opener, *, time
     return []
 
 
-def zhipu_web_search(query: str, *, count: int = 4, timeout: float = 4.8) -> list[dict]:
+def zhipu_web_search(
+    query: str,
+    *,
+    count: int = 4,
+    timeout: float = 4.8,
+    qualifier: dict | None = None,
+) -> list[dict]:
     """Execute real-time Zhipu web search outside SQLite locks (supports both Standard `web_search` and Coding Plan `web_search_prime` MCP)."""
     if not web_search_enabled():
         return []
@@ -587,7 +689,8 @@ def zhipu_web_search(query: str, *, count: int = 4, timeout: float = 4.8) -> lis
     if len(clean_q) < 2:
         return []
 
-    cache_key = hashlib.sha1(f"{clean_q}|{count}".encode("utf-8")).hexdigest()[:20]
+    qual_anchor = str((qualifier or {}).get("anchor") or "")
+    cache_key = hashlib.sha1(f"{clean_q}|{count}|{qual_anchor}".encode("utf-8")).hexdigest()[:20]
     now = time.time()
     with _SEARCH_CACHE_LOCK:
         hit = _SEARCH_CACHE.get(cache_key)
@@ -596,8 +699,13 @@ def zhipu_web_search(query: str, *, count: int = 4, timeout: float = 4.8) -> lis
             return list(hit[1])
 
     api_key = os.getenv("ZHIPU_API_KEY", "").strip()
+    key_sig = hashlib.sha1(api_key.encode("utf-8")).hexdigest()[:16]
+    with _MCP_PREFERRED_LOCK:
+        memo_ts = _MCP_PREFERRED_KEYS.get(key_sig, 0.0)
+        memo_mcp = (now - memo_ts) < 3600.0
     prefer_coding_mcp = (
-        "/coding/" in os.getenv("HOTSPOT_GLM_URL", "").lower()
+        memo_mcp
+        or "/coding/" in os.getenv("HOTSPOT_GLM_URL", "").lower()
         or os.getenv("HOTSPOT_ZHIPU_SEARCH_MODE", "").strip().lower() == "mcp"
     )
     t0 = time.time()
@@ -632,6 +740,8 @@ def zhipu_web_search(query: str, *, count: int = 4, timeout: float = 4.8) -> lis
                     raw_items = returned.get("search_result") if isinstance(returned, dict) else None
             except HTTPError as std_err:
                 if std_err.code in (401, 403, 429):
+                    with _MCP_PREFERRED_LOCK:
+                        _MCP_PREFERRED_KEYS[key_sig] = time.time()
                     search_model_used = "web_search_prime"
                     raw_items = _call_zhipu_mcp_web_search_prime(api_key, clean_q, opener, timeout=timeout)
                 else:
@@ -651,10 +761,8 @@ def zhipu_web_search(query: str, *, count: int = 4, timeout: float = 4.8) -> lis
     if not isinstance(raw_items, list):
         return []
 
-    stale_year_re = re.compile(r"^(?:199\d|200\d|201[0-8])[-年/.]")
     fresh_results: list[dict] = []
-    older_results: list[dict] = []
-    for item in raw_items[: max(count + 2, 5)]:
+    for item in raw_items[: max(count + 4, 8)]:
         if not isinstance(item, dict):
             continue
         title = clean_env_labels(re.sub(r"\s+", " ", str(item.get("title") or "")).strip())[:90]
@@ -664,19 +772,19 @@ def zhipu_web_search(query: str, *, count: int = 4, timeout: float = 4.8) -> lis
         pub_date = clean_env_labels(str(item.get("publish_date") or "").strip())[:20]
         if not title and not content:
             continue
-        rec = {
+        if _is_stale_or_polluted_hit(title=title, content=content, pub_date=pub_date, url=safe_url, qualifier=qualifier):
+            continue
+        fresh_results.append({
             "title": title or "相关报道",
             "media": media or "公开报道",
             "content": content,
             "url": safe_url,
             "publish_date": pub_date,
-        }
-        if stale_year_re.search(pub_date) or re.search(r"(?:200\d|201[0-7])年\d{1,2}月\d{1,2}日", content[:60]):
-            older_results.append(rec)
-        else:
-            fresh_results.append(rec)
+        })
+        if len(fresh_results) >= count:
+            break
 
-    results = (fresh_results + older_results)[:count]
+    results = fresh_results
 
     _emit_llm_telemetry({
         "purpose": "agent_studio_web_search",
@@ -709,6 +817,7 @@ def run_dual_track_research(
     """Run ~1s concurrent dual-track research: Track 1 (event facts) + Track 2 (user positioning domain facts)."""
     subject_raw = (target_topic.strip() if source_kind == "imitate" and target_topic.strip() else topic_text).strip()
     subject_line = re.split(r"[\r\n]+", subject_raw)[0][:68].strip()
+    qualifier = extract_subject_qualifier(subject_line)
     card = match_domain_card(positioning, f"{subject_line} {db_news_summary[:120]}")
 
     event_hits: list[dict] = []
@@ -719,14 +828,17 @@ def run_dual_track_research(
         short_subj = extract_topic_core_entities(subject_line, max_len=32)
         q_domain = f"{short_subj} {card['search_hint']}"[:68].strip()
 
+        def _ws(q: str, cnt: int) -> list[dict]:
+            return zhipu_web_search(q, count=cnt, qualifier=qualifier) if qualifier else zhipu_web_search(q, count=cnt)
+
         if source_kind == "imitate" and not target_topic.strip():
-            domain_hits = zhipu_web_search(card["search_hint"][:65], count=3)
+            domain_hits = _ws(card["search_hint"][:65], 3)
         elif q_event == q_domain:
-            event_hits = zhipu_web_search(q_event, count=4)
+            event_hits = _ws(q_event, 4)
         else:
             with ThreadPoolExecutor(max_workers=2) as pool:
-                fut_ev = pool.submit(zhipu_web_search, q_event, count=3)
-                fut_dm = pool.submit(zhipu_web_search, q_domain, count=2)
+                fut_ev = pool.submit(_ws, q_event, 3)
+                fut_dm = pool.submit(_ws, q_domain, 2)
                 event_hits = fut_ev.result()
                 domain_hits = fut_dm.result()
 
@@ -814,25 +926,37 @@ def enrich_research_brief_for_angle(
     if not web_search_enabled() or len(focus_title) < 3:
         return enriched
 
+    # Pin polysemous core subject anchor (e.g. '珍珠奶茶') if the short angle title dropped the modifier ('珍珠真是塑料做的？')
+    qualifier = extract_subject_qualifier(f"{topic_text} {focus_title}")
+    pinned_prefix = ""
+    if qualifier and qualifier["anchor"] not in focus_title:
+        if not any(iw in focus_title for iw in qualifier["in_domain"][:2]):
+            pinned_prefix = f"{qualifier['anchor']} "
+
     clean_head = clean_env_labels((angle_headline or "").strip())
     head_part = clean_head if (clean_head and clean_head not in focus_title) else ""
     inner_clean = re.sub(
-        r"^(?:首张|第1张|第一张)内页(?:直接)?(?:纠偏|拆解|回答|给出|点明|讲清|对比)?",
+        r"^(?:[🔥🌉\s]+|(?:首张|第1张|第一张|首)(?:内页|图|页)(?:直接)?(?:纠偏|拆解|回答|给出|点明|讲清|对比|拆)?)+",
         "",
         clean_env_labels((angle_inner_value or "").strip()),
     )
-    inner_clause = re.split(r"[；;。！!\n]", inner_clean)[0][:22].strip()
+    inner_clause = re.split(r"[；;。！!\n]", inner_clean)[0][:20].strip()
+    if re.search(r"^(?:[（(]?见上|同上|如上)", inner_clause):
+        inner_clause = ""
 
     if card["is_insurance"]:
-        q_angle = f"{focus_title} {head_part} {card['search_hint']}"
+        q_angle = f"{pinned_prefix}{focus_title} {head_part} {card['search_hint']}"
     elif card["is_food_recipe"]:
-        q_angle = f"{focus_title} {inner_clause} 食材搭配 关键步骤 避坑技巧"
+        q_angle = f"{pinned_prefix}{focus_title} {inner_clause} 食材搭配 关键步骤 避坑技巧"
     else:
-        pos_core = extract_positioning_core(positioning, 12)
-        q_angle = f"{focus_title} {head_part} {inner_clause} {pos_core} 科学原理 正确步骤 注意事项"
+        q_angle = f"{pinned_prefix}{focus_title} {head_part} {inner_clause} 科学原理 真实数据"
 
     q_angle = re.sub(r"\s+", " ", q_angle).strip()[:68]
-    angle_hits = zhipu_web_search(q_angle, count=3, timeout=3.8)
+    angle_hits = (
+        zhipu_web_search(q_angle, count=3, timeout=3.8, qualifier=qualifier)
+        if qualifier
+        else zhipu_web_search(q_angle, count=3, timeout=3.8)
+    )
     if not angle_hits:
         return enriched
 

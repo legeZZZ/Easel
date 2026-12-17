@@ -471,7 +471,7 @@ def desk_router(desk: EditorialDesk, read_machine, team_owner_username: str = ""
     router.include_router(accounts_overview_router(desk, admin_actor))
     router.include_router(hotspot_briefing_router(desk, admin_actor))
     router.include_router(hotspot_dispatch_router(desk, admin_actor, hq_admin_actor))
-    router.include_router(matrix_dashboard_router(desk, admin_actor))
+    router.include_router(matrix_dashboard_router(desk, admin_actor, hq_admin_actor))
     router.include_router(spark_studio_router(desk, admin_actor))
     router.include_router(platform_insights_router(desk, admin_actor))
     router.include_router(agent_studio_router(desk, account))

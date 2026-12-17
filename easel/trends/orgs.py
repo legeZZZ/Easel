@@ -11,12 +11,53 @@ ORGANIZATIONS: tuple[str, ...] = (
     "总部",
     "北京", "上海", "天津", "重庆",
     "广东", "深圳", "浙江", "江苏", "四川",
-    "湖北", "陕西", "河南", "湖南",
+    "湖北", "陕西", "河南", "河北", "湖南",
     "山东", "安徽", "福建", "江西",
     "辽宁", "山西", "内蒙古", "云南",
     "贵州", "广西", "海南", "西藏",
 )
 ORG_SET = frozenset(ORGANIZATIONS)
+
+# Single-listed cities and municipal aliases evaluated BEFORE province scan
+# so e.g. "广东深圳..." -> "深圳", "江苏苏州..." -> "江苏", "东莞..." -> "广东", "内蒙..." -> "内蒙古".
+MCN_CITY_TO_ORG: tuple[tuple[str, str], ...] = (
+    ("深圳", "深圳"),
+    ("苏州", "江苏"), ("南京", "江苏"), ("无锡", "江苏"), ("常州", "江苏"), ("南通", "江苏"), ("徐州", "江苏"),
+    ("东莞", "广东"), ("广州", "广东"), ("佛山", "广东"), ("珠海", "广东"), ("惠州", "广东"), ("中山", "广东"), ("汕头", "广东"), ("江门", "广东"),
+    ("宁波", "浙江"), ("杭州", "浙江"), ("温州", "浙江"), ("嘉兴", "浙江"), ("绍兴", "浙江"), ("金华", "浙江"),
+    ("青岛", "山东"), ("济南", "山东"), ("烟台", "山东"),
+    ("沈阳", "辽宁"), ("大连", "辽宁"),
+    ("厦门", "福建"), ("福州", "福建"), ("泉州", "福建"),
+    ("石家庄", "河北"), ("唐山", "河北"), ("保定", "河北"),
+    ("郑州", "河南"), ("洛阳", "河南"),
+    ("武汉", "湖北"), ("成都", "四川"), ("长沙", "湖南"), ("合肥", "安徽"),
+    ("南昌", "江西"), ("太原", "山西"), ("西安", "陕西"), ("昆明", "云南"),
+    ("贵阳", "贵州"), ("南宁", "广西"), ("海口", "海南"), ("三亚", "海南"), ("拉萨", "西藏"),
+    ("呼和浩特", "内蒙古"), ("包头", "内蒙古"), ("内蒙", "内蒙古"),
+)
+_BRANCH_ORGS_BY_LEN: tuple[str, ...] = tuple(
+    sorted((o for o in ORGANIZATIONS if o != "总部"), key=len, reverse=True)
+)
+
+
+def map_wechat_mcn_manager_to_org(manager_raw: str | None) -> str | None:
+    """Deterministically map WeChat MCN manager/architecture label to a standard org.
+
+    Returns None when no province/city/HQ marker can be identified so unrecognized
+    entries never pollute the '总部' denominator.
+    """
+    text = (manager_raw or "").strip()
+    if not text:
+        return None
+    for token, target_org in MCN_CITY_TO_ORG:
+        if token in text:
+            return target_org
+    for branch in _BRANCH_ORGS_BY_LEN:
+        if branch in text:
+            return branch
+    if "总部" in text:
+        return "总部"
+    return None
 
 PLATFORMS_ORDER: tuple[PlatformCode, ...] = (
     "douyin",

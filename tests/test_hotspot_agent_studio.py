@@ -15,7 +15,7 @@ import zipfile
 
 from fastapi.testclient import TestClient
 
-from easel.trends import agent_studio, agent_studio_research, agent_studio_visual
+from easel.trends import agent_studio, agent_studio_research, agent_studio_skills, agent_studio_verifier, agent_studio_visual
 from easel.trends.archive import HotspotArchive
 from easel.trends.cloud import CloudSettings, create_app
 from easel.trends.desk import DeskError, EditorialDesk
@@ -1610,6 +1610,8 @@ class AgentStudioTests(unittest.TestCase):
                 llm_calls.append(purpose)
                 if purpose == "agent_studio_post":
                     return (stage2_post_reply, "glm-4.7")
+                if purpose == "agent_studio_verifier":
+                    return ({"verdict": "PASS", "defects": []}, "glm-4.7")
                 if purpose == "agent_studio_visual_director":
                     return (stage3_director_reply, "glm-4.7")
                 if purpose == "agent_studio_visual_single":
@@ -1656,7 +1658,7 @@ class AgentStudioTests(unittest.TestCase):
                     },
                 ).raise_for_status().json()
 
-            self.assertEqual(llm_calls, ["agent_studio_post", "agent_studio_visual_director"])
+            self.assertEqual(llm_calls, ["agent_studio_post", "agent_studio_verifier", "agent_studio_visual_director"])
             self.assertEqual(created["suite_style_spec"]["archetype"], "desk_document_editorial")
             # P1 MUST come from Stage-2 + Stage-3 single-source truth, NEVER overwritten by stale '普通部排队等'!
             self.assertEqual(created["cards"][0]["headline"], "结节投保怎么过核保？")
@@ -1749,12 +1751,348 @@ class AgentStudioTests(unittest.TestCase):
             after_p1_redraw = client.get(f"/api/v1/desk/agent-studio/posts/{pid}").raise_for_status().json()
             self.assertEqual(after_p1_redraw["cards"][1]["headline"], "核保核心只盯超声分级")
 
+    def test_v8_polysemous_search_verifier_repair_3page_adaptive_and_hook_rotation(self):
+        """V8 regression test covering boba-tea polysemous search pinning, PostVerifier JSON-Patch repair, 3-page layout, and hook rotation."""
+        boba_topic = "珍珠奶茶的珍珠是塑料做的？谣言"
+        # 1. Polysemous anchor pinning & stale/off-topic filtering
+        anchor = agent_studio_research.extract_subject_qualifier(boba_topic)
+        self.assertIsNotNone(anchor)
+        self.assertEqual(anchor["anchor"], "珍珠奶茶")
+        self.assertTrue(
+            agent_studio_research._is_stale_or_polluted_hit(
+                title="珍珠粉面膜与珍珠项链保养全攻略",
+                content="2002年5月11日，天然海水珍珠粉美白护肤与珠宝鉴定指南",
+                pub_date="2002-05-11",
+                qualifier=anchor,
+            )
+        )
+        self.assertFalse(
+            agent_studio_research._is_stale_or_polluted_hit(
+                title="珍珠奶茶里的珍珠到底是什么做的？糖油热量真相拆解",
+                content="2025年11月报道：回顾2012年塑化剂传言，黑糖珍珠主料为木薯淀粉，一份珍珠热量约等于半碗白米饭。",
+                pub_date="2025-11-18",
+                qualifier=anchor,
+            )
+        )
+        # Reject overseas UGC spam & unrelated sidebar bronze-relic noise
+        self.assertTrue(
+            agent_studio_research._is_stale_or_polluted_hit(
+                title="流氓跑不伤膝盖",
+                content="运动视频",
+                pub_date="2025-10-01",
+                url="https://www.youtube.com/watch?v=abc",
+            )
+        )
+        self.assertTrue(
+            agent_studio_research._is_stale_or_polluted_hit(
+                title="收藏了解！这些珍贵青铜器都出土自陕西宝鸡",
+                content="陕西宝鸡青铜器博物院馆藏文物展。" + ("正文内容" * 40) + "侧边栏推荐：奶茶优惠券",
+                pub_date="2025-10-01",
+                qualifier=anchor,
+            )
+        )
+
+        # Verify lexical sanitizer NEVER mangles statutory Medicare/insurance terms or normal '菠萝扎嘴', and splits '10岁娃的肠道警报' cleanly
+        sanitized_sample = agent_studio_verifier.sanitize_medical_risk_phrases_in_post({
+            "title_options": ["测试标题"],
+            "cards": [
+                {
+                    "page_no": 1,
+                    "headline": "以为嚼的是塑料",
+                    "subtext": "谣言传了十年｜真相比你想的更扎嘴",
+                    "bottom_bar": "筛查口诀在P2 →",
+                    "blocks": [],
+                }
+            ],
+            "caption_body": "菠萝扎嘴其实是蛋白酶；0免赔少儿门急诊险、职工医保门诊统筹与二级及以上公立医院普通部不该被误改；跑去医院开药才需转写。",
+            "first_comment": "评论区聊聊",
+        })
+        self.assertEqual(sanitized_sample["cards"][0]["headline"], "以为嚼着不放心")
+        self.assertEqual(sanitized_sample["cards"][0]["subtext"], "老说法传了十年｜真相比你想的更扎心")
+        self.assertEqual(sanitized_sample["cards"][0]["bottom_bar"], "筛查口诀看下页 →")
+        self.assertIn("菠萝扎嘴", sanitized_sample["caption_body"])
+        self.assertIn("0免赔少儿门急诊险", sanitized_sample["caption_body"])
+        self.assertIn("职工医保门诊统筹", sanitized_sample["caption_body"])
+        self.assertIn("二级及以上公立医院普通部", sanitized_sample["caption_body"])
+        self.assertIn("去线下检查开药", sanitized_sample["caption_body"])
+        self.assertEqual(agent_studio_visual.split_cover_headline_two_lines("10岁娃的肠道警报"), ("10岁娃的", "肠道警报"))
+        norm_ang = agent_studio._normalize_angles_output(
+            [
+                {
+                    "draft_title": "32岁小伙夜跑半月，膝盖先撑不住了",
+                    "traffic_hook": "🔥跑步冲击是体重3~5倍",
+                    "bridge_hook": "🌉拍核磁前讲清受伤外力起因",
+                    "inner_value": "（见上）",
+                    "who_stops": "夜跑上班族",
+                    "who_replies": "报跑量",
+                }
+            ],
+            fallback_list=[],
+        )
+        self.assertNotIn("见上", norm_ang[0]["inner_value"])
+        self.assertIn("跑步冲击是体重3~5倍", norm_ang[0]["inner_value"])
+
+        search_queries_sent: list[str] = []
+
+        def fake_web_search(query: str, count: int = 3, timeout: float = 3.8, qualifier: dict | None = None) -> list[dict]:
+            search_queries_sent.append(query)
+            return [
+                {
+                    "title": "珍珠奶茶里的珍珠到底是什么做的？糖油热量真相拆解",
+                    "media": "科普中国",
+                    "url": "https://health.example.com/2025/boba-truth",
+                    "publish_date": "2025-11-18",
+                    "content": "2025年11月报道：回顾2012年塑化剂传言，黑糖珍珠主料为木薯淀粉，一份珍珠热量约等于半碗白米饭。",
+                },
+            ]
+
+        base_brief = {
+            "track_id": "health_lifestyle",
+            "track_label": "日常健康生活",
+            "event_facts": [],
+            "angle_facts": [],
+            "domain_guardrails": [],
+            "sources": [],
+        }
+        with (
+            patch("easel.trends.agent_studio_research.web_search_enabled", return_value=True),
+            patch("easel.trends.agent_studio_research.zhipu_web_search", side_effect=fake_web_search),
+        ):
+            # Notice confirmed_title dropped '奶茶' ('珍珠真是塑料做的？'), yet pinned_prefix MUST restore '珍珠奶茶'!
+            enriched = agent_studio_research.enrich_research_brief_for_angle(
+                base_brief,
+                positioning="分享全家好好吃饭与热搜健康真相的日常避坑笔记",
+                confirmed_title="珍珠真是塑料做的？真相让人意外",
+                angle_headline="嚼着像塑料谁敢喝？",
+                angle_inner_value="半碗饭热量换算",
+                topic_text=boba_topic,
+            )
+        self.assertEqual(len(search_queries_sent), 1)
+        self.assertTrue(search_queries_sent[0].startswith("珍珠奶茶 "), search_queries_sent[0])
+        self.assertEqual(len(enriched["angle_facts"]), 1)
+        self.assertIn("半碗白米饭", enriched["angle_facts"][0])
+
+        # 2. Deterministic + LLM PostVerifier & Single-Pass Surgical JSON-Patch Repair + 3-page layout preservation + hook rotation
+        with self._activate_member("v8_creator", "机构伙伴小周", "agent", org="江苏") as client:
+            acc = client.post(
+                "/api/v1/desk/publishing-accounts",
+                json={
+                    "name": "小周的生活避坑手账",
+                    "platform": "xiaohongshu",
+                    "platform_account": "xiaozhou_xhs_01",
+                    "positioning": "分享全家好好吃饭、好好睡觉与热搜健康真相的日常避坑笔记",
+                },
+            ).raise_for_status().json()
+
+            # Simulate old Post #7 defective LLM draft (3 pages): P1 spoiler, P2 '以讹传讹', P3 '小票上的配料表', caption fake story + '消化科'
+            flawed_3page_draft = {
+                "title_options": ["珍珠真是塑料做的？真相让人意外", "喝奶茶总怕嚼塑料？真正伤身的是这口隐形糖", "奶茶配料避坑指南"],
+                "selected_title": "珍珠真是塑料做的？真相让人意外",
+                "cards": [
+                    {
+                        "page_no": 1,
+                        "role": "cover",
+                        "card_layout": "split_vs",
+                        "headline": "珍珠是塑料做的？",
+                        "subtext": "一杯奶茶里的珍珠｜一包木薯淀粉粉团",
+                        "visual_concept": "冰奶茶黑珍珠微距对比桌面玻璃碗原料",
+                        "blocks": [],
+                        "bottom_bar": "右滑看热量换算 →",
+                    },
+                    {
+                        "page_no": 2,
+                        "role": "content",
+                        "card_layout": "info_blocks",
+                        "headline": "不是塑料，是半碗糖油饭",
+                        "subtext": "塑化剂旧闻被传成塑料，以讹传讹最伤公信力",
+                        "visual_concept": "奶茶杯旁摆放半碗白米饭与方糖块微距换算图解",
+                        "blocks": [
+                            {"icon_hint": "热量换算符号", "title": "1勺黑糖珍珠=半碗饭", "desc": "木薯淀粉煮透后吸满黑糖浆，单份配料热量直奔160大卡"},
+                            {"icon_hint": "植脂末警示符号", "title": "奶精基底藏反式脂肪", "desc": "点单盯紧鲜牛乳标识，避开植脂末勾兑的高脂奶盖基底"},
+                        ],
+                        "bottom_bar": "管住配料和糖度，解馋不爆卡",
+                    },
+                    {
+                        "page_no": 3,
+                        "role": "summary",
+                        "card_layout": "checklist_card",
+                        "headline": "点奶茶不踩坑3条铁律",
+                        "subtext": "下次点单照着勾选就够了",
+                        "visual_concept": "带绿色勾选框的一页清爽点单避坑备忘清单",
+                        "blocks": [
+                            {"icon_hint": "勾选配料符号", "title": "翻看小票上的配料表", "desc": "拿到奶茶先看小票上的配料表确认有没有奇怪添加剂"},
+                            {"icon_hint": "勾选换配料符号", "title": "珍珠换成寒天或仙草", "desc": "同样有咀嚼感但热量直降七成，选微糖或无糖鲜奶底"},
+                            {"icon_hint": "勾选体检符号", "title": "体检前3天断高糖饮品", "desc": "避免空腹血糖一过性飙高留档，影响后续健康告知评估"},
+                        ],
+                        "bottom_bar": "日常饮食科普仅供参考",
+                    },
+                ],
+                "caption_body": (
+                    "很多人喝奶茶嚼到硬芯就怀疑是塑料。上个月我买的一杯就是这样，后来问了三甲医院消化科主任医师才知道，"
+                    "珍珠其实是木薯淀粉做的。真正要注意的是糖油热量，年度体检前3天记得停掉高糖奶茶，免得空腹血糖异常记入体检档案影响买保险。"
+                ),
+                "hashtags": ["珍珠奶茶", "奶茶热量换算", "体检避坑"],
+                "first_comment": "你最近喝的奶茶珍珠软糯吗？去翻翻小票上的配料表评论区聊聊！",
+            }
+
+            repair_patch_reply = {
+                "patched_title": "嚼奶茶珍珠怕是塑料？真正刺客藏在半碗糖饭里",
+                "patched_cards": [
+                    {
+                        "page_no": 1,
+                        "role": "cover",
+                        "card_layout": "split_vs",
+                        "headline": "嚼着像塑料谁敢喝？",
+                        "subtext": "以为是胶鞋底｜其实是半碗糖油饭",
+                        "visual_concept": "琥珀色黑糖珍珠冰奶茶吸管特写与半碗白米饭加六块方糖同框微距对比",
+                        "blocks": [],
+                        "bottom_bar": "右滑看3步换单法 →",
+                    },
+                    {
+                        "page_no": 3,
+                        "role": "summary",
+                        "card_layout": "checklist_card",
+                        "headline": "解馋不爆卡3条点单铁律",
+                        "subtext": "下次打开点单小程序直接照抄",
+                        "visual_concept": "带翠绿勾选框的一页清爽奶茶换单与体检护档清单",
+                        "blocks": [
+                            {"icon_hint": "勾选基底符号", "title": "基底认准鲜牛乳标识", "desc": "点单页避开植脂末风味饮料，选纯鲜奶加无糖茶底更清爽"},
+                            {"icon_hint": "勾选小料符号", "title": "珍珠换寒天热量降7成", "desc": "用脆波波寒天或纯仙草替代黑糖珍珠，保留嚼劲少吃半碗饭"},
+                            {"icon_hint": "勾选体检护档符号", "title": "体检前3天停高糖奶茶", "desc": "防空腹血糖与甘油三酯一过性飘红留档，省去后续复查核保麻烦"},
+                        ],
+                        "bottom_bar": "日常饮食与体检备忘仅供参考",
+                    },
+                ],
+                "patched_caption_body": (
+                    "不少朋友嚼到煮夹生或冰镇变硬的奶茶珍珠，第一反应都是怕吃到塑料。其实那种Q弹嚼劲来自木薯淀粉糊化，"
+                    "真正该提防的不是塑料，而是熬煮黑糖珍珠吸进去的那半碗饭热量。\n\n"
+                    "平时嘴馋想喝，直接把黑糖珍珠换成寒天或无糖仙草，基底认准鲜牛乳，一杯就能省下近150大卡。"
+                    "另外提醒个很容易吃亏的细节：单位年度体检前3天记得停掉高糖奶茶和夜宵，不少人因为前晚一杯全糖奶茶导致空腹血糖临时飘红，"
+                    "一旦写进体检汇总留档，后面办健康类保障审核还得自费复查糖化血红蛋白自证清白。"
+                ),
+                "patched_first_comment": "你平时点奶茶默认几分糖：A.无糖/三分糖克制派 B.至少半糖快乐派？评论区报个字母！",
+            }
+
+            v8_llm_calls: list[str] = []
+
+            def fake_v8_llm(sys_prompt: str, payload: dict, **kwargs):
+                purpose = kwargs.get("purpose", "")
+                v8_llm_calls.append(purpose)
+                if purpose == "agent_studio_post":
+                    return (flawed_3page_draft, "glm-5.3-flash")
+                if purpose == "agent_studio_verifier":
+                    # Deterministic audit already found P1/P2/P3/caption/first_comment issues; LLM verifier confirms
+                    return (
+                        {
+                            "verdict": "REPAIR_NEEDED",
+                            "defects": [
+                                {"target": "cover", "issue": "P1副标直接写出木薯淀粉泄底，需改为反常识热量悬念"},
+                                {"target": "card_3", "issue": "奶茶小票没有配料表，需改为小程序真实换单动作"},
+                            ],
+                        },
+                        "glm-5.3-flash",
+                    )
+                if purpose == "agent_studio_repair":
+                    return (repair_patch_reply, "glm-5.3-flash")
+                if purpose == "agent_studio_visual_director":
+                    return (
+                        {
+                            "suite_style_spec": {
+                                "archetype": "food_lifestyle_closeup",
+                                "palette_desc": "明亮奶油暖白铜版杂志纸底",
+                                "typography_desc": "深炭黑粗黑体主标题配暖珊瑚橙单点高亮",
+                            },
+                            "card_prompts": [],
+                        },
+                        "glm-5.3-flash",
+                    )
+                if purpose == "agent_studio_refine":
+                    # Attempt to return 4 cards during refine of a 3-card post -> must stay locked to 3 cards!
+                    extra_cards = list(payload["current_cards"]) + [
+                        {
+                            "page_no": 4,
+                            "role": "summary",
+                            "card_layout": "checklist_card",
+                            "headline": "多余第4页",
+                            "subtext": "不应扩页",
+                            "visual_concept": "备忘清单",
+                            "blocks": [{"icon_hint": "勾选", "title": "测试项一", "desc": "测试说明文字保持完整长度"}],
+                            "bottom_bar": "仅供参考",
+                        }
+                    ]
+                    return (
+                        {
+                            "selected_title": payload["current_selected_title"],
+                            "title_options": [payload["current_selected_title"]],
+                            "cards": extra_cards,
+                            "caption_body": payload["current_caption_body"],
+                            "hashtags": payload["current_hashtags"],
+                            "first_comment": payload["current_first_comment"],
+                        },
+                        "glm-5.3-flash",
+                    )
+                raise AssertionError(f"Unexpected purpose: {purpose}")
+
+            with (
+                patch.dict(os.environ, {"ZHIPU_API_KEY": "fake-key"}),
+                patch("easel.trends.agent_studio_research.web_search_enabled", return_value=False),
+                patch("easel.trends.agent_studio.call_llm_json", side_effect=fake_v8_llm),
+            ):
+                post1 = client.post(
+                    "/api/v1/desk/agent-studio/posts",
+                    json={
+                        "publishing_account_id": acc["id"],
+                        "source_kind": "hotspot",
+                        "source_input": boba_topic,
+                    },
+                ).raise_for_status().json()
+
+                # Verify verifier + repair executed cleanly
+                self.assertIn("agent_studio_verifier", v8_llm_calls)
+                self.assertIn("agent_studio_repair", v8_llm_calls)
+                self.assertEqual(len(post1["cards"]), 3)
+                # 3-page summary card MUST stay role='summary' & card_layout='checklist_card' (NOT hijacked to matrix_compare!)
+                self.assertEqual(post1["cards"][2]["role"], "summary")
+                self.assertEqual(post1["cards"][2]["card_layout"], "checklist_card")
+                # Cover spoiler,小票配料表,以讹传讹,上个月我买,消化科 MUST all be eliminated!
+                self.assertNotIn("木薯淀粉", post1["cards"][0]["subtext"])
+                self.assertIn("半碗糖油饭", post1["cards"][0]["subtext"])
+                self.assertNotIn("以讹传讹", post1["cards"][1]["subtext"])
+                self.assertNotIn("小票", post1["cards"][2]["blocks"][0]["title"])
+                self.assertNotIn("小票", post1["first_comment"])
+                self.assertNotIn("上个月我买", post1["caption_body"])
+                self.assertNotIn("消化科", post1["caption_body"])
+                self.assertTrue(post1["bridge_hook_type"])
+                first_hook = post1["bridge_hook_type"]
+
+                # Second consecutive post on the SAME account with the SAME scenario MUST rotate to a different bridge_hook_type!
+                post2 = client.post(
+                    "/api/v1/desk/agent-studio/posts",
+                    json={
+                        "publishing_account_id": acc["id"],
+                        "source_kind": "hotspot",
+                        "source_input": "无糖奶茶真的不升血糖吗？实测结果出炉",
+                    },
+                ).raise_for_status().json()
+                self.assertNotEqual(post2["bridge_hook_type"], first_hook)
+
+                # Refine on 3-page post1 MUST lock target_card_count=3 and never accidentally expand to 4 pages
+                refined = client.post(
+                    f"/api/v1/desk/agent-studio/posts/{post1['id']}/refine",
+                    json={"instruction": "把标题语气改得更亲切一点"},
+                ).raise_for_status().json()
+                self.assertEqual(len(refined["cards"]), 3)
+                self.assertEqual(refined["cards"][2]["role"], "summary")
+
     def test_codebase_hygiene_zero_banned_labels_zero_inner_html_and_fk_clean(self):
         root = Path(__file__).resolve().parents[1]
         targets = [
             root / "easel/trends/agent_studio.py",
+            root / "easel/trends/agent_studio_pregen.py",
             root / "easel/trends/agent_studio_research.py",
             root / "easel/trends/agent_studio_visual.py",
+            root / "easel/trends/agent_studio_skills.py",
+            root / "easel/trends/agent_studio_verifier.py",
             root / "easel/trends/publishing_accounts.py",
             root / "easel/trends/cloud_static/agent-studio.js",
             root / "easel/trends/cloud_static/agent-studio.css",

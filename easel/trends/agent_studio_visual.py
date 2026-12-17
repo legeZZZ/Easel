@@ -95,11 +95,12 @@ VISUAL_DIRECTOR_SYSTEM_PROMPT = """你是小红书百万粉视觉艺术总监，
      * 严禁画“门诊走廊一群人排队”“排队叫号”“穿白大褂假笑的真人医生坐诊”“空洞办公室假人聊天”等塑料网图重灾区！
      * 严禁画“社区宣传栏式扁平矢量卡通小人”！
      * 严禁拿无关的咖啡杯、绿植、板栗坚果、干花、空笔记本、书包、毛绒玩具充当主体或桌面边角摆设！
-     * 保险核保/理赔/体检题：一律转化为**桌面45度近景真实单据/检查单几何局部（用色块等级条示意，禁密麻小字） vs 保障卡/三色核保结论签的直观实物对照**，或**高颜值杂志级对比矩阵表**！
-     * 疾病机理/身体信号/老人防摔题：转化为**干净现代科学立体剖面示意图解、风险刻度条或温和肌理编辑插画**！
-     * 仅当 `is_food_recipe_account = true` 时，使用 **45度餐桌刚出锅中式熟食微距摄影**。
-2. 【整套视觉统一 + 四页按功能差异化构图（拒绝4页千篇一律）】：
-   - 先定 `suite_style_spec`（整套统一底色质感、主字颜色、单点强调色、光影调性），全套 4 张图严守同一套配色美学：
+     * 保险核保/理赔/保单对比题：转化为**桌面45度近景真实单据/检查单几何局部（用色块等级条示意，禁密麻小字） vs 保障卡/三色核保结论签的直观实物对照**，或**高颜值杂志级对比矩阵表**！
+     * 饮食热量/生活消费辟谣/日常器物题：**严禁画两张枯燥白纸单据！必须占画幅75%呈现让人一眼被吸引的高反差真实生活实物45度微距对决**（例如透明冰杯底黑糖珍珠特写 vs 半碗晶莹白米饭与方糖并列；高反差食材/器物微距特写）！
+     * 运动损伤/疾病机理/身体信号/老人防摔题：转化为**干净现代科学立体剖面示意图解、具体运动装备与关节受力点微距对照或风险刻度条**！
+     * 菜谱号（`is_food_recipe_account = true`）使用 **45度餐桌刚出锅中式熟食微距摄影**。
+2. 【整套视觉统一 + 3~4页按功能差异化构图（拒绝千篇一律）】：
+   - 先定 `suite_style_spec`（整套统一底色质感、主字颜色、单点强调色、光影调性），全套卡片严守同一套配色美学：
    - 按每页角色采用最匹配的卡型 `card_layout`：
      * **第 1 页封面（`role="cover"`）**：
        - 必须严格使用输入卡片已拆分好的 `headline_line1` 与 `headline_line2`：若 `headline_line2` 非空，写 `第一行“{headline_line1}”，第二行“{headline_line2}”`；若 `headline_line2` 为空，只写单行大标题 `“{headline_line1}”`（严禁写“双行/第二行”）！
@@ -192,6 +193,7 @@ def infer_default_suite_style(
     post_title: str,
     is_food_track: bool = False,
     is_insurance: bool = False,
+    palette_seed: dict[str, str] | None = None,
 ) -> dict[str, str]:
     """Select cohesive visual archetype deterministically when initializing or migrating legacy posts."""
     combined = f"{positioning} {post_title}"
@@ -202,17 +204,25 @@ def infer_default_suite_style(
     ):
         arch_key = "desk_document_editorial"
     elif any(
-        k in combined for k in ("摔", "骨折", "血管", "心脑", "血压", "血糖", "睡眠", "结节", "疼痛", "疱疹", "信号", "神经", "关节")
+        k in combined for k in ("摔", "骨折", "血管", "心脑", "血压", "血糖", "睡眠", "结节", "息肉", "白发", "运动", "膝盖", "疼痛", "疱疹", "信号", "神经", "关节")
     ):
         arch_key = "medical_mechanism_diagram"
     else:
         arch_key = "wellness_ledger_contrast"
 
     spec = SUITE_ARCHETYPES[arch_key]
+    if isinstance(palette_seed, dict) and palette_seed.get("surface") and not is_food_track:
+        return {
+            "archetype": arch_key,
+            "palette_desc": f"{palette_seed['surface']}，{spec['lighting']}",
+            "typography_desc": f"{palette_seed['ink']}，搭配{palette_seed['accent']}",
+            "highlight_word": str(palette_seed.get("highlight_word") or "暖琥珀黄"),
+        }
     return {
         "archetype": arch_key,
         "palette_desc": f"{spec['surface']}，{spec['lighting']}",
         "typography_desc": f"{spec['ink']}，搭配{spec['accent']}",
+        "highlight_word": "暖琥珀黄",
     }
 
 
@@ -249,6 +259,8 @@ def split_cover_headline_two_lines(headline: str) -> tuple[str, str]:
         for am in A_NOT_A_SPAN_RE.finditer(cleaned):
             if am.start() < split_at < am.end():
                 split_at = am.end() if am.end() <= len(cleaned) - 2 else am.start()
+        while split_at < len(cleaned) - 2 and cleaned[split_at] in "的了着地得吗呢吧呀啊":
+            split_at += 1
         if 2 <= split_at <= len(cleaned) - 2:
             return cleaned[:split_at].strip(), cleaned[split_at:].strip()
     return cleaned, ""
@@ -291,6 +303,8 @@ def _sanitize_unquoted_zone(segment: str, fallback_carrier: str = "") -> str:
     out = AMBIGUOUS_DUAL_COLOR_RE.sub("暖琥珀黄", out)
     out = OCR_RISKY_SIGNBOARD_RE.sub("干净室内桌面环境", out)
     out = NEGATIVE_CLICHE_CLAUSE_RE.sub("", out)
+    out = re.sub(r"[（(]\s*[，、；,;]*\s*[）)]", "", out)
+    out = out.replace("谣言", "传言").replace("辟谣", "实测")
     if BANNED_CLICHE_SCENE_RE.search(out):
         replacement = fallback_carrier or "紧扣主题的核心单据色块与关键实物45度微距对照"
         out = BANNED_CLICHE_SCENE_RE.sub(replacement, out)
@@ -414,6 +428,7 @@ def compile_editorial_card_prompt(
     )
     palette_desc = _sanitize_unquoted_zone(style.get("palette_desc") or "温润暖杏米白编辑纸底，柔和自然侧逆光")
     typo_desc = _sanitize_unquoted_zone(style.get("typography_desc") or "深墨黑端正粗黑体主标题，琥珀黄单点高亮")
+    hl_word = _sanitize_unquoted_zone(style.get("highlight_word") or "暖琥珀黄") or "暖琥珀黄"
 
     if not render_text:
         return (
@@ -467,9 +482,9 @@ def compile_editorial_card_prompt(
                 f"画面上方约百分之二十四为紧凑饱满的温润米白标题区（上下无多余死白），居中排版大号深墨粗黑体标题：第一行“{line1}”"
             )
             if line2:
-                parts.append(f"，紧接第二行“{line2}”（仅在第二行核心词底部垫一抹单色暖琥珀黄荧光笔刷高亮）")
+                parts.append(f"，紧接第二行“{line2}”（仅在第二行核心词底部垫一抹单色{hl_word}荧光笔刷高亮）")
             else:
-                parts.append("（仅在标题末尾核心词底部垫一抹单色暖琥珀黄荧光笔刷高亮）")
+                parts.append(f"（仅在标题末尾核心词底部垫一抹单色{hl_word}荧光笔刷高亮）")
             parts.append(
                 f"。画面下方约百分之七十六为细白线利落分隔的左右近景实物与单据直观对决画面（严禁画走廊人群与白大褂假人）：{concept}。"
             )
@@ -500,7 +515,7 @@ def compile_editorial_card_prompt(
         if bottom_bar:
             parts.append(f"画面底部配温和提示条“{bottom_bar}”。")
 
-    elif layout == "matrix_compare" or (page_no == 3 and role == "content" and len(blocks) >= 2):
+    elif layout == "matrix_compare" or (not layout and page_no == 3 and total_cards >= 4 and role == "content" and len(blocks) >= 2):
         # High-save Red/Amber/Green Triage & Clause Comparison Matrix Card (零卡通小人！一眼秒收藏)
         badge_colors = ("松石绿圆角状态色标", "暖琥珀黄圆角状态色标", "珊瑚红圆角状态色标")
         parts.append(
@@ -563,7 +578,7 @@ def compile_editorial_card_prompt(
             parts.append(f"，标题正下方配一条温润琥珀米黄重点横条，排醒目深棕黑粗体“{subtext}”")
         parts.append(
             f"。横条下方配一幅紧凑精致的横版核心视觉示意框（展示{concept}的极简几何刻度或实物局部特写，示意框内无任何文字），"
-            f"示意框下方整齐排列{len(blocks)}张白底极简编辑要点卡："
+            f"示意框下方纵向单列上下堆叠排列{len(blocks)}张全宽通栏白底极简编辑要点卡（严禁排成左右并排三列窄竖栏）："
         )
         for idx, blk in enumerate(blocks[:3], start=1):
             b_title = clean_env_labels(LEADING_NUM_RE.sub("", str(blk.get("title") or "")).strip())
@@ -668,7 +683,7 @@ def _normalize_card_layout_choice(
         if layout in ("checklist_card", "info_blocks", "matrix_compare"):
             return layout
         return "checklist_card"
-    if page_no == 3 and blocks_count >= 2:
+    if page_no == 3 and total_cards >= 4 and blocks_count >= 2:
         if layout in ("matrix_compare", "info_blocks", "editorial_diagram"):
             return layout
         return "matrix_compare"
@@ -685,13 +700,16 @@ def direct_suite_visual_prompts(
     core_thesis: str = "",
     is_food_track: bool = False,
     is_insurance: bool = False,
+    palette_seed: dict[str, str] | None = None,
+    skip_llm_director: bool = False,
     llm_enabled: bool = False,
     llm_caller: Callable | None = None,
 ) -> tuple[dict[str, str], list[dict]]:
     """Stage-3 AI Visual Art Director: author cohesive suite_style_spec + per-card visual_concept & image_prompt.
 
     Falls back seamlessly to the deterministic editorial compiler ([B-1]) when offline, in single-mock unit tests,
-    or on transient Stage-3 timeout (<12s bounded, [H-1]), so Stage-2 editorial copy is NEVER lost or 502'd.
+    when budget is tight (`skip_llm_director=True`), or on transient Stage-3 timeout (<12s bounded, [H-1]),
+    so Stage-2 editorial copy is NEVER lost or 502'd.
     """
     total = len(cards)
     default_style = infer_default_suite_style(
@@ -699,6 +717,7 @@ def direct_suite_visual_prompts(
         post_title=f"{post_title} {core_thesis}",
         is_food_track=is_food_track,
         is_insurance=is_insurance,
+        palette_seed=palette_seed,
     )
 
     # Pre-assign smart differentiated functional card_layouts before calling VisualDirector
@@ -727,7 +746,7 @@ def direct_suite_visual_prompts(
     suite_style = dict(default_style)
     llm_authored_pages: set[int] = set()
 
-    if llm_enabled and llm_caller is not None and prepared_cards:
+    if llm_enabled and llm_caller is not None and prepared_cards and not skip_llm_director:
         director_payload = {
             "account_one_sentence_positioning": positioning,
             "is_insurance_account": is_insurance,
@@ -735,6 +754,8 @@ def direct_suite_visual_prompts(
             "post_confirmed_title": post_title,
             "post_core_thesis": core_thesis or post_title,
             "recommended_default_archetype": default_style["archetype"],
+            "recommended_palette_desc": default_style["palette_desc"],
+            "recommended_typography_desc": default_style["typography_desc"],
             "finalized_cards": [
                 {
                     "page_no": idx,

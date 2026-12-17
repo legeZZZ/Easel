@@ -345,6 +345,9 @@ def publishing_accounts_router(desk: EditorialDesk, account) -> APIRouter:
             """, (actor["id"], *data.values(), json.dumps(data.audience_ids), assigned_org, data.followers_count, now, now)).fetchone()
             if row is None:
                 raise DeskError("该平台账号已登记，请核对账号标识或主页链接", 409)
+            if data.platform == "wechat_channels":
+                from .wechat_mcn_ingest import reconcile_wechat_mcn_matches
+                reconcile_wechat_mcn_matches(db, now)
             desk.activity(db, actor["id"], "publishing_account_create", row["id"])
             return serialize(db.execute(FIELDS + " WHERE p.id=?", (row["id"],)).fetchone())
 
@@ -352,7 +355,7 @@ def publishing_accounts_router(desk: EditorialDesk, account) -> APIRouter:
     def edit(account_id: PositiveId, data: PublishingAccountUpdate, actor: dict = Depends(account)):
         with desk.write() as db:
             current = db.execute("""
-                SELECT revision, org, followers_count FROM desk_publishing_accounts WHERE id=? AND owner_id=?
+                SELECT revision, org, followers_count, platform FROM desk_publishing_accounts WHERE id=? AND owner_id=?
             """, (account_id, actor["id"])).fetchone()
             if current is None:
                 raise DeskError("找不到你的发布账号", 404)
@@ -364,17 +367,33 @@ def publishing_accounts_router(desk: EditorialDesk, account) -> APIRouter:
             new_org = (data.org if can_assign_org else None) if "org" in data.model_fields_set else None
             has_fol = "followers_count" in data.model_fields_set
             new_fol = data.followers_count if has_fol else current["followers_count"]
+            edit_now = time.time()
             try:
                 db.execute("""
                     UPDATE desk_publishing_accounts SET platform=?,name=?,platform_account=?,profile_url=?,profile_key=?,
                         positioning=?,active=?,audience_ids=COALESCE(?,audience_ids),org=COALESCE(?,org),
                         followers_count=?,updated_at=?,revision=revision+1
                         WHERE id=? AND owner_id=?
-                """, (*data.values(), audience, new_org, new_fol, time.time(), account_id, actor["id"]))
+                """, (*data.values(), audience, new_org, new_fol, edit_now, account_id, actor["id"]))
+                if new_org and new_org != (current["org"] or "总部"):
+                    tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
+                    if "desk_agent_posts" in tables:
+                        db.execute(
+                            "UPDATE desk_agent_posts SET org=?, updated_at=? WHERE publishing_account_id=?",
+                            (new_org, edit_now, account_id),
+                        )
+                    if "desk_agent_daily_packages" in tables:
+                        db.execute(
+                            "UPDATE desk_agent_daily_packages SET org=?, updated_at=? WHERE publishing_account_id=?",
+                            (new_org, edit_now, account_id),
+                        )
             except sqlite3.IntegrityError as error:
                 if error.sqlite_errorcode != sqlite3.SQLITE_CONSTRAINT_UNIQUE:
                     raise
                 raise DeskError("该平台账号已登记，请核对账号标识或主页链接", 409) from None
+            if data.platform == "wechat_channels" or current["platform"] == "wechat_channels":
+                from .wechat_mcn_ingest import reconcile_wechat_mcn_matches
+                reconcile_wechat_mcn_matches(db, edit_now)
             desk.activity(db, actor["id"], "publishing_account_edit", account_id)
             return serialize(db.execute(FIELDS + " WHERE p.id=?", (account_id,)).fetchone())
 

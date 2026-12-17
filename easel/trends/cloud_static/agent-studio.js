@@ -23,15 +23,24 @@ const agentStudio = (() => {
     checklist_card: '一页勾选核对单',
     recipe_dual: '双菜谱步骤卡',
   };
+  const BRIDGE_MODES = [
+    { id: 'stealth_9_1', label: '9:1 纯干货轻点拨' },
+    { id: 'soft_8_2', label: '8:2 买方内行软桥接（推荐）' },
+    { id: 'direct_5_5', label: '5:5 保障核保直切' },
+  ];
 
   let sessionSeq = 0;
   let opened = false;
   let initialized = false;
   let pollTimer = null;
+  let dailyPollTimer = null;
   const activeControllers = new Set();
 
   let boot = null;
   let scopeMode = 'mine'; // 'mine' | 'org'
+  let studioWorkMode = 'free_create'; // 'daily_ready' | 'free_create'
+  let studioModeInitialized = false;
+  let dailyWakeupSubmitting = false;
   let selectedAccountId = null;
   let lastAccountSig = '';
 
@@ -56,6 +65,7 @@ const agentStudio = (() => {
   let currentResearchBrief = null;
   let currentResearchToken = '';
   let anglesLoading = false;
+  let selectedBridgeMode = 'soft_8_2';
   let refineLoading = false;
   let customRefineText = '';
 
@@ -136,12 +146,15 @@ const agentStudio = (() => {
     a.remove();
   }
 
-  function openLightbox(imgUrl, captionText) {
+  function openLightbox(imgUrl, captionText, saveHintText = '') {
     closeLightbox();
     const overlay = el('div', undefined, 'as-lightbox');
     overlay.id = 'as-lightbox-modal';
     overlay.setAttribute('role', 'dialog');
     overlay.setAttribute('aria-label', '高清配图预览');
+    if (saveHintText) {
+      overlay.append(el('div', saveHintText, 'as-save-sheet-tip'));
+    }
     const img = el('img');
     img.src = imgUrl;
     img.alt = captionText || '高清配图';
@@ -155,6 +168,48 @@ const agentStudio = (() => {
       if (e.target === overlay) closeLightbox();
     });
     document.body.append(overlay);
+  }
+
+  async function saveCardImageSmart(card, pageIdx, totalCnt) {
+    if (!card?.preview_url) return;
+    const roleTag = card.page_no === 1 ? '封面' : (card.role === 'summary' && card.page_no === totalCnt ? '尾页清单' : `内页${card.page_no - 1}`);
+    const fname = `0${card.page_no}-${roleTag}.jpg`;
+    const ua = navigator.userAgent || '';
+    const isWeChat = /MicroMessenger/i.test(ua);
+    const isMobile = /iPhone|iPad|iPod|Android|Mobile/i.test(ua);
+
+    if (isWeChat) {
+      openLightbox(card.preview_url, fname, '👆 请长按下方高清原图 → 选择「保存到手机 / 存储图像」即可存入相册');
+      return;
+    }
+
+    if (isMobile && typeof navigator.canShare === 'function' && typeof navigator.share === 'function') {
+      try {
+        // Fetch cached inline image URL without cache:'no-store' so WebKit gesture activation stays alive (<30ms)
+        const resp = await fetch(card.preview_url);
+        if (resp.ok) {
+          const blob = await resp.blob();
+          const file = new File([blob], fname, { type: blob.type || 'image/jpeg' });
+          if (navigator.canShare({ files: [file] })) {
+            await navigator.share({ files: [file], title: fname });
+            setStatus(`第 ${pageIdx} 张配图已唤起系统存图面板！`, 'ok');
+            return;
+          }
+        }
+      } catch (err) {
+        if (err?.name === 'AbortError') return;
+      }
+      openLightbox(card.preview_url, fname, '👆 请长按下方高清原图 → 选择「存储图像 / 保存图片」存入系统相册');
+      return;
+    }
+
+    if (isMobile) {
+      openLightbox(card.preview_url, fname, '👆 请长按下方高清原图 → 选择「存储图像 / 保存图片」存入系统相册');
+      return;
+    }
+
+    triggerDownload(card.download_url || card.preview_url, fname);
+    setStatus(`已开始下载「${fname}」`, 'ok');
   }
 
   function closeLightbox() {
@@ -206,15 +261,41 @@ const agentStudio = (() => {
     if (idx >= 0) list[idx] = updatedPost;
     else list.unshift(updatedPost);
     boot.posts = list;
+
+    if (boot.daily_packages) {
+      for (const pkg of Object.values(boot.daily_packages)) {
+        if (pkg?.post && pkg.post.id === updatedPost.id) {
+          pkg.post = updatedPost;
+          const allReady = Array.isArray(updatedPost.cards) && updatedPost.cards.length > 0 &&
+            updatedPost.cards.every(c => c.image_status === 'success');
+          if (allReady && (pkg.status === 'partial' || pkg.status === 'generating')) {
+            pkg.status = 'ready';
+          }
+        }
+      }
+    }
   }
 
   function updateCachedPostCard(targetPostId, updatedCard) {
     if (!boot?.posts || !updatedCard) return;
     const postItem = boot.posts.find(p => p.id === targetPostId);
-    if (!postItem || !Array.isArray(postItem.cards)) return;
-    const idx = postItem.cards.findIndex(c => c.page_no === updatedCard.page_no);
-    if (idx >= 0) postItem.cards[idx] = updatedCard;
-    postItem.ready_image_count = postItem.cards.filter(c => c.image_status === 'success').length;
+    if (postItem && Array.isArray(postItem.cards)) {
+      const idx = postItem.cards.findIndex(c => c.page_no === updatedCard.page_no);
+      if (idx >= 0) postItem.cards[idx] = updatedCard;
+      postItem.ready_image_count = postItem.cards.filter(c => c.image_status === 'success').length;
+    }
+    if (boot.daily_packages) {
+      for (const pkg of Object.values(boot.daily_packages)) {
+        if (pkg?.post && pkg.post.id === targetPostId && Array.isArray(pkg.post.cards)) {
+          const cIdx = pkg.post.cards.findIndex(c => c.page_no === updatedCard.page_no);
+          if (cIdx >= 0) pkg.post.cards[cIdx] = updatedCard;
+          pkg.post.ready_image_count = pkg.post.cards.filter(c => c.image_status === 'success').length;
+          if (pkg.post.ready_image_count >= pkg.post.cards.length && pkg.post.cards.length > 0) {
+            pkg.status = 'ready';
+          }
+        }
+      }
+    }
   }
 
   function updateQuotaBadges() {
@@ -251,25 +332,92 @@ const agentStudio = (() => {
   }
 
   /* -------------------- Polling Engine for In-Flight Images -------------------- */
-  function clearPolling() {
+  function clearCardPolling() {
     if (pollTimer) {
       clearTimeout(pollTimer);
       pollTimer = null;
     }
   }
 
+  function clearPolling() {
+    clearCardPolling();
+    if (dailyPollTimer) {
+      clearTimeout(dailyPollTimer);
+      dailyPollTimer = null;
+    }
+  }
+
+  function activeDailyPackage() {
+    if (!boot?.daily_ready_enabled) return null;
+    const acc = activeAccount();
+    if (!acc) return null;
+    return (boot.daily_packages && boot.daily_packages[String(acc.id)]) || {
+      status: 'empty',
+      stage_text: '今日成品包尚未生成，可一键立即备好全套图文',
+      post: null,
+    };
+  }
+
+  function scheduleDailyPackagePolling() {
+    if (dailyPollTimer) {
+      clearTimeout(dailyPollTimer);
+      dailyPollTimer = null;
+    }
+    if (!opened || scopeMode !== 'mine' || !boot?.daily_ready_enabled) return;
+    const acc = activeAccount();
+    const pkg = activeDailyPackage();
+    if (!acc || !pkg || pkg.status !== 'generating') return;
+
+    const seq = sessionSeq;
+    const targetAccId = acc.id;
+    dailyPollTimer = setTimeout(async () => {
+      if (!opened || seq !== sessionSeq) return;
+      try {
+        const res = await studioApi(`/daily-ready?account_id=${targetAccId}`);
+        if (seq !== sessionSeq || !boot) return;
+        if (res?.package) {
+          boot.daily_packages = boot.daily_packages || {};
+          boot.daily_packages[String(targetAccId)] = res.package;
+          if (res.package.post) {
+            updateCachedPost(res.package.post);
+          }
+          renderWorkspace();
+          if (res.package.status === 'ready') {
+            setStatus('今日全套高清图文成品已备好！可直接保存配图并复制标题正文发布。', 'ok');
+          } else if (res.package.status === 'partial') {
+            setStatus('今日成品文案与部分配图已备好！剩余配图可一键补齐。', 'ok');
+          }
+        }
+      } catch (err) {
+        if (err?.name === 'AbortError') return;
+      }
+      scheduleDailyPackagePolling();
+    }, 2500);
+  }
+
+  function activePollingPost() {
+    if (boot?.daily_ready_enabled && studioWorkMode === 'daily_ready') {
+      const pkg = activeDailyPackage();
+      if (pkg?.post && Array.isArray(pkg.post.cards)) return pkg.post;
+    }
+    return currentPost;
+  }
+
   function schedulePolling() {
-    clearPolling();
-    if (!opened || !currentPost || !Array.isArray(currentPost.cards)) return;
-    const withTask = currentPost.cards.filter(c => c.image_status === 'processing' && c.active_task_id);
-    const awaitingStageC = currentPost.cards.filter(c => c.image_status === 'processing' && !c.active_task_id);
+    clearCardPolling();
+    const pollPost = activePollingPost();
+    if (!opened || !pollPost || !Array.isArray(pollPost.cards)) return;
+    const withTask = pollPost.cards.filter(c => c.image_status === 'processing' && c.active_task_id);
+    const awaitingStageC = pollPost.cards.filter(c => c.image_status === 'processing' && !c.active_task_id);
     if (!withTask.length && !awaitingStageC.length) return;
 
     const seq = sessionSeq;
-    const targetPostId = currentPost.id;
+    const targetPostId = pollPost.id;
 
     pollTimer = setTimeout(async () => {
-      if (!opened || seq !== sessionSeq || !currentPost || currentPost.id !== targetPostId) return;
+      const latestPollPost = activePollingPost();
+      if (!opened || seq !== sessionSeq || !latestPollPost || latestPollPost.id !== targetPostId) return;
+      let readyViewDirty = false;
 
       if (awaitingStageC.length > 0) {
         try {
@@ -289,13 +437,17 @@ const agentStudio = (() => {
               }
             }
           }
+          if (boot?.daily_ready_enabled && studioWorkMode === 'daily_ready') {
+            readyViewDirty = true;
+          }
         } catch (err) {
           if (err?.name === 'AbortError') return;
         }
       }
 
       for (const card of withTask) {
-        if (!opened || seq !== sessionSeq || !currentPost || currentPost.id !== targetPostId) return;
+        const curPoll = activePollingPost();
+        if (!opened || seq !== sessionSeq || !curPoll || curPoll.id !== targetPostId) return;
         try {
           const res = await studioApi(`/tasks/${encodeURIComponent(card.active_task_id)}`);
           if (res.quota && boot) {
@@ -303,6 +455,7 @@ const agentStudio = (() => {
             updateQuotaBadges();
           }
           if (res.card) {
+            const prevSt = card.image_status;
             updateCachedPostCard(targetPostId, res.card);
             if (currentPost && currentPost.id === targetPostId) {
               const idx = currentPost.cards.findIndex(item => item.page_no === card.page_no);
@@ -312,12 +465,19 @@ const agentStudio = (() => {
                 refreshSingleCardVisualDom(res.card);
               }
             }
+            if (boot?.daily_ready_enabled && studioWorkMode === 'daily_ready' && res.card.image_status !== prevSt) {
+              readyViewDirty = true;
+            }
           }
         } catch (err) {
           if (err?.name === 'AbortError') return;
         }
       }
-      schedulePolling();
+      if (readyViewDirty) {
+        renderWorkspace();
+      } else {
+        schedulePolling();
+      }
     }, 3000);
   }
 
@@ -416,7 +576,9 @@ const agentStudio = (() => {
         selectedHotspot = null;
         draftInputText = '';
         renderWorkspace();
-        ensureActiveTabRecommendationsLoaded();
+        if (studioWorkMode === 'free_create') {
+          ensureActiveTabRecommendationsLoaded();
+        }
       });
       leftGroup.append(accSel);
 
@@ -565,6 +727,7 @@ const agentStudio = (() => {
         topic_id: createMode === 'hotspot' && selectedHotspot?.topic_id ? selectedHotspot.topic_id : null,
         hotspot_summary: createMode === 'hotspot' && selectedHotspot?.news_summary ? selectedHotspot.news_summary : '',
         account_bridge: createMode === 'hotspot' && selectedHotspot?.account_bridge ? selectedHotspot.account_bridge : '',
+        bridge_mode: selectedBridgeMode,
       });
       angleCandidates = (res.angles || []).map(a => ({ ...a }));
       currentResearchBrief = res.research_brief || null;
@@ -592,15 +755,17 @@ const agentStudio = (() => {
     const panelBtns = Array.from(document.querySelectorAll('#as-angles-panel button'));
     for (const b of panelBtns) b.disabled = true;
     if (triggerBtn) {
-      triggerBtn.textContent = '正在专项核实该切口依据、协同定稿全篇并由视觉总监定制 4 页专属画面（约 15~25 秒）…';
+      triggerBtn.textContent = '正在专项核实切口依据、总编审校定稿并定制全套专属画面（约 18~35 秒）…';
     }
-    setStatus(`已锁定《${finalTitle}》，正在针对该切口专项联网查证机理/条款依据，协同定稿四页文案并由视觉总监定制专属画面…`);
+    setStatus(`已锁定《${finalTitle}》，正在专项联网查证机理/规则依据，协同定稿全套图文并由视觉总监定制专属画面…`);
 
     try {
       const anglePayload = {
         id: angleItem.id || 'angle_1',
         hook_type: angleItem.hook_type || '',
         draft_title: finalTitle,
+        traffic_hook: angleItem.traffic_hook || '',
+        bridge_hook: angleItem.bridge_hook || '',
         core_thesis: angleItem.core_thesis || angleItem.inner_value || '',
         cover_layout: angleItem.cover_layout || '',
         cover_headline: angleItem.cover_headline || '',
@@ -620,6 +785,7 @@ const agentStudio = (() => {
         research_token: currentResearchToken,
         selected_angle: anglePayload,
         selected_title: finalTitle,
+        bridge_mode: selectedBridgeMode,
       });
 
       currentPost = created;
@@ -736,6 +902,22 @@ const agentStudio = (() => {
     const researchNode = buildResearchBriefBox(currentResearchBrief);
     if (researchNode) sec.append(researchNode);
 
+    const bridgeBar = el('div', undefined, 'as-header-meta');
+    bridgeBar.style.marginBottom = '12px';
+    bridgeBar.append(el('span', '业务桥接浓度：', 'as-label'));
+    BRIDGE_MODES.forEach(m => {
+      const mBtn = el('button', m.label, selectedBridgeMode === m.id ? 'as-btn sm primary' : 'as-btn sm');
+      mBtn.type = 'button';
+      mBtn.disabled = anglesLoading;
+      mBtn.addEventListener('click', () => {
+        if (selectedBridgeMode === m.id) return;
+        selectedBridgeMode = m.id;
+        void requestTopicAngles();
+      });
+      bridgeBar.append(mBtn);
+    });
+    sec.append(bridgeBar);
+
     const grid = el('div', undefined, 'as-angles-grid');
     angleCandidates.forEach((ang, idx) => {
       const card = el('article', undefined, 'as-angle-card');
@@ -759,14 +941,32 @@ const agentStudio = (() => {
       titleField.append(titleLbl, titleInp);
       top.append(titleField);
 
-      const thesisText = (ang.core_thesis || ang.inner_value || '').trim();
-      if (thesisText) {
-        const thesisBox = el('div', undefined, 'as-angle-cover-box');
-        thesisBox.append(
-          el('div', '🎯 核心切入主线', 'as-angle-cover-sub'),
-          el('div', thesisText, 'as-angle-cover-scene')
-        );
-        top.append(thesisBox);
+      const trafficText = String(ang.traffic_hook || '').replace(/^🔥\s*/, '').trim();
+      const bridgeText = String(ang.bridge_hook || '').replace(/^🌉\s*/, '').trim();
+      if (trafficText || bridgeText) {
+        const dualBox = el('div', undefined, 'as-angle-cover-box');
+        if (trafficText) {
+          dualBox.append(
+            el('div', '🔥 前 80% 拿流量二阶干货切口', 'as-angle-cover-sub'),
+            el('div', trafficText, 'as-angle-cover-scene')
+          );
+        }
+        if (bridgeText) {
+          const bTitle = el('div', '🌉 后 20% 买方内行软桥接', 'as-angle-cover-sub');
+          if (trafficText) bTitle.style.marginTop = '6px';
+          dualBox.append(bTitle, el('div', bridgeText, 'as-angle-cover-scene'));
+        }
+        top.append(dualBox);
+      } else {
+        const thesisText = (ang.core_thesis || ang.inner_value || '').trim();
+        if (thesisText) {
+          const thesisBox = el('div', undefined, 'as-angle-cover-box');
+          thesisBox.append(
+            el('div', '🎯 核心切入主线', 'as-angle-cover-sub'),
+            el('div', thesisText, 'as-angle-cover-scene')
+          );
+          top.append(thesisBox);
+        }
       }
 
       const qList = el('ul', undefined, 'as-angle-qlist');
@@ -936,6 +1136,9 @@ const agentStudio = (() => {
       if (pageNo === 1) syncFeedMockPreview(card);
       updateDownloadButtonsState();
     }
+    if (boot?.daily_ready_enabled && studioWorkMode === 'daily_ready') {
+      renderWorkspace();
+    }
 
     try {
       const res = await studioApi(`/posts/${targetPostId}/cards/${pageNo}/image`, 'POST', payload);
@@ -949,6 +1152,10 @@ const agentStudio = (() => {
           const idx = currentPost.cards.findIndex(c => c.page_no === pageNo);
           if (idx >= 0) currentPost.cards[idx] = res.card;
           refreshSingleCardVisualDom(res.card);
+        }
+        if (boot?.daily_ready_enabled && studioWorkMode === 'daily_ready') {
+          renderWorkspace();
+        } else {
           schedulePolling();
         }
       }
@@ -960,6 +1167,11 @@ const agentStudio = (() => {
       if (currentPost && currentPost.id === targetPostId) {
         refreshSingleCardVisualDom(card);
         setStatus(err.message, 'error');
+      } else {
+        setStatus(err.message, 'error');
+      }
+      if (boot?.daily_ready_enabled && studioWorkMode === 'daily_ready') {
+        renderWorkspace();
       }
     }
   }
@@ -1761,6 +1973,293 @@ const agentStudio = (() => {
     return wrap;
   }
 
+  async function requestDailyReadyWakeup(accId) {
+    if (!accId || dailyWakeupSubmitting) return;
+    dailyWakeupSubmitting = true;
+    renderWorkspace();
+    setStatus('正在为你启动今日成品包自动创作与高清生图（约 45~75 秒）…');
+    try {
+      const res = await studioApi('/daily-ready/generate', 'POST', {
+        publishing_account_id: accId,
+      });
+      if (boot && res?.package) {
+        boot.daily_packages = boot.daily_packages || {};
+        boot.daily_packages[String(accId)] = res.package;
+        if (res.package.post) updateCachedPost(res.package.post);
+      }
+    } catch (err) {
+      if (err?.name !== 'AbortError') setStatus(err.message, 'error');
+    } finally {
+      dailyWakeupSubmitting = false;
+      renderWorkspace();
+      scheduleDailyPackagePolling();
+    }
+  }
+
+  function buildBranchDualModeBar() {
+    if (!boot?.daily_ready_enabled || scopeMode !== 'mine' || !activeAccount()) return null;
+    const pkg = activeDailyPackage();
+    let badgeTxt = '一键领用';
+    if (pkg?.status === 'ready') badgeTxt = '今日已备好';
+    else if (pkg?.status === 'partial') badgeTxt = '文案已备好';
+    else if (pkg?.status === 'generating') badgeTxt = '生成中…';
+
+    const bar = el('div', undefined, 'as-dual-mode-bar');
+    bar.setAttribute('role', 'tablist');
+
+    const readyBtn = el('button', undefined, `as-dual-mode-btn${studioWorkMode === 'daily_ready' ? ' active' : ''}`);
+    readyBtn.type = 'button';
+    readyBtn.setAttribute('role', 'tab');
+    readyBtn.setAttribute('aria-selected', String(studioWorkMode === 'daily_ready'));
+    readyBtn.append(
+      document.createTextNode('🎁 今日备好成品（进来直接发）'),
+      el('span', badgeTxt, pkg?.status === 'ready' ? 'as-badge green' : 'as-badge orange')
+    );
+    readyBtn.addEventListener('click', () => {
+      if (studioWorkMode === 'daily_ready') return;
+      studioWorkMode = 'daily_ready';
+      renderWorkspace();
+    });
+
+    const freeBtn = el('button', '✍️ 自由选题创作（自选热点 / 写想法）', `as-dual-mode-btn${studioWorkMode === 'free_create' ? ' active' : ''}`);
+    freeBtn.type = 'button';
+    freeBtn.setAttribute('role', 'tab');
+    freeBtn.setAttribute('aria-selected', String(studioWorkMode === 'free_create'));
+    freeBtn.addEventListener('click', () => {
+      if (studioWorkMode === 'free_create') return;
+      studioWorkMode = 'free_create';
+      renderWorkspace();
+      ensureActiveTabRecommendationsLoaded();
+    });
+
+    bar.append(readyBtn, freeBtn);
+    return bar;
+  }
+
+  function buildDailyReadySection() {
+    const acc = activeAccount();
+    if (!acc || !boot?.daily_ready_enabled) return null;
+    const pkg = activeDailyPackage() || { status: 'empty', post: null };
+
+    const sec = el('section', undefined, 'as-ready-hero');
+    sec.id = 'as-daily-ready-panel';
+
+    const head = el('div', undefined, 'as-card-head');
+    const hLeft = el('div');
+    hLeft.append(
+      el('h2', `🎁 「${acc.name}」今日直发成品笔记`),
+      el('p', '无需构思与排版，系统已结合你的账号人设与当日热点为你备齐高清图卡、标题正文与首评，下载复制即可直接发小红书。')
+    );
+    head.append(hLeft);
+
+    if (pkg.post && (pkg.status === 'ready' || pkg.status === 'partial')) {
+      const editSwitchBtn = el('button', '✏️ 我想微调这篇文字或重绘配图 →', 'as-btn sm');
+      editSwitchBtn.type = 'button';
+      editSwitchBtn.addEventListener('click', () => {
+        currentPost = pkg.post;
+        studioWorkMode = 'free_create';
+        renderWorkspace();
+        $('as-active-post-card')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
+      head.append(editSwitchBtn);
+    }
+    sec.append(head);
+
+    if (pkg.status === 'generating') {
+      const genBox = el('div', undefined, 'as-ready-empty-box');
+      genBox.append(
+        el('span', '⏳ 正在为你定制今日专属成品图文', 'as-badge orange'),
+        el('strong', pkg.stage_text || '正在匹配今日对口热点、审校文案并渲染全套高清配图…'),
+        el('p', '全程约需 45~75 秒（切到微信或其他页面不影响后台继续生成，完成后自动刷新展示）。', 'as-header-sub')
+      );
+      sec.append(genBox);
+      return sec;
+    }
+
+    if (!pkg.post || ['empty', 'dormant', 'deleted', 'failed'].includes(pkg.status)) {
+      const emptyBox = el('div', undefined, 'as-ready-empty-box');
+      const badgeLabel = pkg.status === 'dormant'
+        ? '已自动省流暂停（一键可唤醒）'
+        : (pkg.status === 'failed' ? '上次生成未完成' : '待一键领用');
+      emptyBox.append(
+        el('span', badgeLabel, 'as-badge neutral'),
+        el('strong', pkg.fail_reason || pkg.stage_text || '点击下方按钮，立即为本账号生成今日全套成品图文与高清配图'),
+        el('p', '唤醒生成后，未来 5 天内每天清晨早会前系统都会自动为你提前备好 1 篇不撞题成品。', 'as-header-sub')
+      );
+      const btnRow = el('div', undefined, 'as-header-meta');
+      const wakeBtn = el(
+        'button',
+        dailyWakeupSubmitting ? '⏳ 正在启动生成…' : '⚡ 立即生成今日成品图文包（含全套高清图）',
+        'as-btn primary lg'
+      );
+      wakeBtn.type = 'button';
+      wakeBtn.disabled = dailyWakeupSubmitting;
+      wakeBtn.addEventListener('click', () => { void requestDailyReadyWakeup(acc.id); });
+
+      const goFreeBtn = el('button', '去「自由选题创作」自选话题 →', 'as-btn');
+      goFreeBtn.type = 'button';
+      goFreeBtn.addEventListener('click', () => {
+        studioWorkMode = 'free_create';
+        renderWorkspace();
+        ensureActiveTabRecommendationsLoaded();
+      });
+      btnRow.append(wakeBtn, goFreeBtn);
+      emptyBox.append(btnRow);
+      sec.append(emptyBox);
+      return sec;
+    }
+
+    const post = pkg.post;
+    const cards = post.cards || [];
+    const totalCnt = cards.length || 3;
+    const readyCnt = cards.filter(c => c.image_status === 'success').length;
+
+    // Brief Fit Explanation Banner
+    const angleInfo = post.selected_angle || {};
+    const trafficTxt = String(angleInfo.traffic_hook || '').replace(/^🔥\s*/, '').trim();
+    const bridgeTxt = String(angleInfo.bridge_hook || '').replace(/^🌉\s*/, '').trim();
+    const fitBox = el('div', undefined, 'as-research-box');
+    fitBox.style.marginBottom = '0';
+    const fitBadges = el('div', undefined, 'as-header-meta');
+    fitBadges.append(
+      el('span', post.source_kind === 'hotspot' ? '🔥 今日热点直出' : '🌿 账号常青痛点直出', 'as-badge orange'),
+      el('span', `选题原委：${post.source_input || post.selected_title}`, 'as-header-sub')
+    );
+    fitBox.append(fitBadges);
+    if (trafficTxt || bridgeTxt) {
+      const ul = el('ul', undefined, 'as-research-list');
+      if (trafficTxt) {
+        const li1 = el('li');
+        li1.append(el('strong', '拿流量切口：'), document.createTextNode(trafficTxt));
+        ul.append(li1);
+      }
+      if (bridgeTxt) {
+        const li2 = el('li');
+        li2.append(el('strong', '买方软桥接：'), document.createTextNode(bridgeTxt));
+        ul.append(li2);
+      }
+      fitBox.append(ul);
+    }
+    sec.append(fitBox);
+
+    // Step 1: Save Ordered HD Images
+    const step1 = el('div', undefined, 'as-ready-step-box');
+    const s1Head = el('div', undefined, 'as-ready-step-head');
+    s1Head.append(
+      el('span', `第一步：保存排好序的 1080×1440 高清配图（已就绪 ${readyCnt}/${totalCnt} 张）`, 'as-ready-step-title')
+    );
+    const zipDirectBtn = el('button', packageDownloading ? '📦 正在打包…' : '📦 电脑一键下载整套发布包 (.zip)', 'as-btn primary');
+    zipDirectBtn.type = 'button';
+    zipDirectBtn.disabled = packageDownloading || readyCnt === 0;
+    zipDirectBtn.addEventListener('click', () => { void downloadPostPackageZip(post); });
+    s1Head.append(zipDirectBtn);
+    step1.append(s1Head);
+    step1.append(
+      el('p', '手机端直接点每张图下方的「📲 保存到手机」（微信内弹大图后长按即可存入系统相册），按 01 → 03 顺序上传小红书。', 'as-header-sub')
+    );
+
+    const gallery = el('div', undefined, 'as-ready-gallery');
+    cards.forEach((card, idx) => {
+      const tile = el('div', undefined, 'as-ready-img-tile');
+      const roleName = card.page_no === 1 ? '封面' : (card.role === 'summary' && card.page_no === totalCnt ? '尾页清单' : `内页 ${card.page_no - 1}`);
+      const tHead = el('div', undefined, 'as-header-meta');
+      tHead.style.justifyContent = 'space-between';
+      tHead.append(
+        el('strong', `0${card.page_no} · ${roleName}`),
+        el('span', card.image_status === 'success' ? '高清就绪' : '待补图', card.image_status === 'success' ? 'as-badge green' : 'as-badge orange')
+      );
+      tile.append(tHead);
+
+      const imgWrap = el('div', undefined, 'as-ready-img-wrap');
+      if (card.image_status === 'success' && card.preview_url) {
+        const img = el('img');
+        img.src = card.preview_url;
+        img.alt = card.headline || roleName;
+        img.loading = 'lazy';
+        imgWrap.append(img);
+        imgWrap.addEventListener('click', () => {
+          openLightbox(card.preview_url, card.headline || roleName, '👆 手机端可长按下方高清原图直接存入相册');
+        });
+      } else {
+        imgWrap.append(el('span', card.image_status === 'processing' ? '配图渲染中…' : '暂未成图', 'as-header-sub'));
+      }
+      tile.append(imgWrap);
+
+      if (card.image_status === 'success' && card.preview_url) {
+        const saveBtn = el('button', `📲 保存第 ${idx + 1} 张配图`, 'as-btn sm primary');
+        saveBtn.type = 'button';
+        saveBtn.style.width = '100%';
+        saveBtn.addEventListener('click', () => { void saveCardImageSmart(card, idx + 1, totalCnt); });
+        tile.append(saveBtn);
+      } else {
+        const fixBtn = el('button', '🔄 补生本张配图', 'as-btn sm');
+        fixBtn.type = 'button';
+        fixBtn.style.width = '100%';
+        fixBtn.addEventListener('click', () => {
+          currentPost = post;
+          void submitSingleCardImage(post.id, card.page_no, true);
+        });
+        tile.append(fixBtn);
+      }
+      gallery.append(tile);
+    });
+    step1.append(gallery);
+    sec.append(step1);
+
+    // Step 2: 1-Click Copy Title & Caption + Hashtags
+    const step2 = el('div', undefined, 'as-ready-step-box');
+    const s2Head = el('div', undefined, 'as-ready-step-head');
+    s2Head.append(el('span', '第二步：一键复制发布标题与正文（直接粘贴到小红书发布页）', 'as-ready-step-title'));
+    step2.append(s2Head);
+
+    const titleRow = el('div', undefined, 'as-ready-step-head');
+    const titlePill = el('div', post.selected_title || '', 'as-ready-title-pill');
+    titlePill.style.flex = '1';
+    const copyTitleBtn = el('button', '📋 一键复制标题', 'as-btn accent');
+    copyTitleBtn.type = 'button';
+    copyTitleBtn.addEventListener('click', () => {
+      void copyText((post.selected_title || '').trim(), '发布标题已复制！可直接粘贴到小红书标题栏');
+    });
+    titleRow.append(titlePill, copyTitleBtn);
+    step2.append(titleRow);
+
+    const tagsStr = (post.hashtags || []).map(t => `#${t}`).join(' ');
+    const fullCaption = `${(post.caption_body || '').trim()}\n\n${tagsStr}`.trim();
+    step2.append(el('div', fullCaption, 'as-ready-text-preview'));
+    const copyBodyBtn = el('button', '📋 一键复制完整正文（含 #话题标签）', 'as-btn primary');
+    copyBodyBtn.type = 'button';
+    copyBodyBtn.addEventListener('click', () => {
+      void copyText(fullCaption, '完整正文与话题标签已复制！');
+    });
+    step2.append(copyBodyBtn);
+    sec.append(step2);
+
+    // Step 3: 1-Click Copy First Comment
+    if (post.first_comment) {
+      const step3 = el('div', undefined, 'as-ready-step-box');
+      step3.append(
+        el('span', '第三步：复制「作者置顶首评」（笔记发出后立刻贴到自己评论区第 1 楼破零评）', 'as-ready-step-title'),
+        el('div', post.first_comment, 'as-ready-text-preview')
+      );
+      const copyCmtBtn = el('button', '📋 一键复制置顶首评', 'as-btn accent');
+      copyCmtBtn.type = 'button';
+      copyCmtBtn.addEventListener('click', () => {
+        void copyText(post.first_comment.trim(), '作者首评已复制！发帖后立刻贴在自己评论区第 1 条即可');
+      });
+      step3.append(copyCmtBtn);
+      sec.append(step3);
+    }
+
+    const tip = el('div', undefined, 'as-publish-reminder');
+    tip.append(
+      el('strong', '📌 发布前 3 秒提醒：'),
+      document.createTextNode('上传 AI 辅助配图时，记得在发布页顺手勾选「自主声明 → AI 生成/辅助生成」，流量推荐更稳。')
+    );
+    sec.append(tip);
+
+    return sec;
+  }
+
   function buildHistorySection() {
     if (!boot?.posts?.length) return null;
     const histCard = el('section', undefined, 'as-card');
@@ -1792,6 +2291,9 @@ const agentStudio = (() => {
           const fresh = await studioApi(`/posts/${item.id}`);
           updateCachedPost(fresh);
           currentPost = fresh;
+          if (boot?.daily_ready_enabled && studioWorkMode === 'daily_ready') {
+            studioWorkMode = 'free_create';
+          }
           renderWorkspace();
           schedulePolling();
           $('as-active-post-card')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -1816,22 +2318,36 @@ const agentStudio = (() => {
 
     if (scopeMode === 'mine') {
       stack.append(buildAccountBar());
-      const composerNode = buildTopicComposerCard();
-      if (composerNode) stack.append(composerNode);
-      const anglesNode = buildAnglesSection();
-      if (anglesNode) stack.append(anglesNode);
-    }
+      const dualBar = buildBranchDualModeBar();
+      if (dualBar) stack.append(dualBar);
 
-    if (!currentPost && boot.posts?.length) {
-      currentPost = boot.posts[0];
-    }
+      if (boot.daily_ready_enabled && studioWorkMode === 'daily_ready') {
+        const readyNode = buildDailyReadySection();
+        if (readyNode) stack.append(readyNode);
+      } else {
+        const composerNode = buildTopicComposerCard();
+        if (composerNode) stack.append(composerNode);
+        const anglesNode = buildAnglesSection();
+        if (anglesNode) stack.append(anglesNode);
 
-    if (currentPost) {
-      stack.append(buildActivePostWorkspace(currentPost));
-    } else if (scopeMode === 'org') {
-      const emptyCard = el('section', undefined, 'as-card');
-      emptyCard.append(el('p', '本机构成员暂未创建图文稿件。', 'as-header-sub'));
-      stack.append(emptyCard);
+        if (!currentPost && boot.posts?.length) {
+          currentPost = boot.posts[0];
+        }
+        if (currentPost) {
+          stack.append(buildActivePostWorkspace(currentPost));
+        }
+      }
+    } else {
+      if (!currentPost && boot.posts?.length) {
+        currentPost = boot.posts[0];
+      }
+      if (currentPost) {
+        stack.append(buildActivePostWorkspace(currentPost));
+      } else if (scopeMode === 'org') {
+        const emptyCard = el('section', undefined, 'as-card');
+        emptyCard.append(el('p', '本机构成员暂未创建图文稿件。', 'as-header-sub'));
+        stack.append(emptyCard);
+      }
     }
 
     const histNode = buildHistorySection();
@@ -1840,6 +2356,7 @@ const agentStudio = (() => {
     r.append(stack);
     updateDownloadButtonsState();
     schedulePolling();
+    scheduleDailyPackagePolling();
   }
 
   async function loadBootstrap(preserveSelection = false) {
@@ -1850,6 +2367,12 @@ const agentStudio = (() => {
       if (seq !== sessionSeq) return;
       boot = data;
       initialized = true;
+      if (!studioModeInitialized) {
+        studioWorkMode = data.daily_ready_enabled ? 'daily_ready' : 'free_create';
+        studioModeInitialized = true;
+      } else if (!data.daily_ready_enabled) {
+        studioWorkMode = 'free_create';
+      }
 
       if (boot.my_accounts?.length > 0) {
         const stillValid = preserveSelection && selectedAccountId && boot.my_accounts.some(a => a.id === Number(selectedAccountId));
@@ -1877,7 +2400,9 @@ const agentStudio = (() => {
 
       setStatus('');
       renderWorkspace();
-      ensureActiveTabRecommendationsLoaded();
+      if (studioWorkMode === 'free_create') {
+        ensureActiveTabRecommendationsLoaded();
+      }
     } catch (err) {
       if (err?.name !== 'AbortError') setStatus(err.message, 'error');
     }
@@ -1922,6 +2447,9 @@ const agentStudio = (() => {
     activeControllers.clear();
     boot = null;
     scopeMode = 'mine';
+    studioWorkMode = 'free_create';
+    studioModeInitialized = false;
+    dailyWakeupSubmitting = false;
     selectedAccountId = null;
     lastAccountSig = '';
     createMode = 'hotspot';

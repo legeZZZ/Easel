@@ -1071,3 +1071,100 @@
   color: var(--eh-muted);
   font-size: 13px;
 }
+
+/* WeChat Channels MCN Coverage Card & Org Chips */
+.eh-mcn-banner {
+  background: linear-gradient(135deg, #f0fdf4 0%, #ffffff 55%, #eff6ff 100%);
+  border: 1px solid #bbf7d0;
+  border-radius: var(--eh-radius);
+  padding: 14px 18px;
+  box-shadow: var(--eh-shadow);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.eh-mcn-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.eh-mcn-bar-track {
+  width: 100%;
+  height: 8px;
+  border-radius: 999px;
+  background: #e2e8f0;
+  overflow: hidden;
+}
+
+.eh-mcn-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #10b981 0%, #2563eb 100%);
+  transition: width 0.25s ease;
+}
+
+.eh-mcn-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 18px;
+  align-items: baseline;
+  font-size: 13px;
+}
+
+.eh-mcn-org-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.eh-mcn-org-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--eh-border);
+  background: #ffffff;
+  font-size: 12px;
+  color: #334155;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+
+.eh-mcn-org-chip:hover {
+  border-color: #10b981;
+  background: #f0fdf4;
+}
+
+.eh-mcn-org-chip.active {
+  border-color: #059669;
+  background: #ecfdf5;
+  color: #065f46;
+  font-weight: 700;
+}
+
+.eh-cov-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.eh-cov-pill.covered {
+  background: #dcfce7;
+  color: #166534;
+}
+
+.eh-cov-pill.uncovered {
+  background: #f1f5f9;
+  color: #475569;
+  border: 1px solid #cbd5e1;
+}
+
