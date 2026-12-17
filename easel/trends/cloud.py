@@ -263,11 +263,10 @@ def create_app(settings: CloudSettings | None = None, *, schedule: bool = True) 
     @app.get("/api/v1/spotlight/{snapshot_id}", dependencies=[Depends(read)])
     def spotlight(snapshot_id: SnapshotId, track: Track | None = None, workbench: bool = False, unmatched: bool = False,
                   hours: Annotated[int | None, Query(ge=1, le=168)] = None, platform: PlatformId | None = None,
-                  include_angles: bool = False, group_events: bool = False):
-        """Rank topics by heat. group_events links related topics to a leader without changing topic IDs."""
+                  include_angles: bool = False):
+        """Rank topics by heat. Request include_angles to include available Grok results for each topic."""
         return {"topics": archive.spotlight(snapshot_id, track, workbench=workbench, unmatched=unmatched,
-                                            hours=hours, platform=platform, include_angles=include_angles,
-                                            group_events=group_events)}
+                                            hours=hours, platform=platform, include_angles=include_angles)}
 
     @app.get("/api/v1/storage", dependencies=[Depends(read)])
     def storage():
