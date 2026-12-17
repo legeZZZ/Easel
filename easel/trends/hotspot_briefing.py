@@ -21,6 +21,7 @@ import time
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, ConfigDict, Field
 
 from .agent_studio_research import clean_env_labels, sanitize_external_url, web_search_enabled, zhipu_web_search
 from .archive import HOUR, HotspotArchive, PLATFORM_WEIGHTS, iso
@@ -35,7 +36,9 @@ ContentKind = Literal["event", "evergreen"]
 VALID_TRACKS = ("health", "insurance", "ai")
 RAW_TOP_EXEMPT_COUNT = 42
 MAX_STAGE2_POOL = 120
-DIGEST_VERSION = 3
+MAX_DYNAMIC_TAGS_PER_KIND = 8
+CARRYOVER_AGE_HOURS = 18
+DIGEST_VERSION = 4
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS desk_ai_topic_profiles (
@@ -78,6 +81,16 @@ CREATE TABLE IF NOT EXISTS desk_ai_window_digests (
 );
 CREATE INDEX IF NOT EXISTS desk_ai_window_digests_snap
     ON desk_ai_window_digests(mode, snapshot_id DESC);
+
+CREATE TABLE IF NOT EXISTS desk_briefing_reviewed_topics (
+    org TEXT NOT NULL,
+    topic_id INTEGER NOT NULL,
+    reviewed_by INTEGER NOT NULL DEFAULT 0,
+    reviewed_at REAL NOT NULL,
+    PRIMARY KEY(org, topic_id)
+);
+CREATE INDEX IF NOT EXISTS desk_briefing_reviewed_org_time
+    ON desk_briefing_reviewed_topics(org, reviewed_at DESC);
 """
 
 _SCHEMA_LOCK = threading.Lock()
@@ -138,34 +151,49 @@ STAGE2_CLUSTER_PROMPT_MAIN = """你是健康与健康险内容团队的主编，
 - `"event"`（时效热点事件）：有具体近期发生时间、具体人物/病例、具体地点、企业/官方动作、新规/年底清零政策节点或最新灾情进展的当期事件（如多地暴雪寒潮、福建男子肝功正常查出肝癌病例、女子39万断骨增高坐轮椅、濒死病猪宰销、充电宝新规、个人养老金月底清零、名创优品分层社保、车厘子今年品质差等）。
 - `"evergreen"`（常青科普话题）：无特定新闻发生时间节点、平时随时可做的通用健康科普问答、生活习惯讨论、家常菜谱或平台常驻泛话题（如穿羽绒服两层更暖、控糖巨升糖食物、脂肪肝到肝癌4步、免疫系统报警症状、陈皮怎么泡茶、超日常美食教程速来get、家庭旅行像打副本等）。
 
-【三、开放式动态分类标签归纳与对齐（`t`）】：
-1. 为每个事件簇赋予贴合其真实健康/医疗/食养/防寒安全/医保保障主题的 **4~6 字动态归类标签**（不锁死枚举，随当天热点自然生成，如 `寒潮防冻与防摔`、`疾病早筛与防治`、`饮食控糖与食安`、`医保与养老保障`、`运动与外出防护`、`睡眠与心理作息` 等）。
-2. **近义标签严格收敛**：把全表性质相近的簇统一成同一个干净标签名，全表最终自然收敛为 **5~8 个** 清晰的分类标签（严禁留下单条孤立近义碎词，严禁张冠李戴！）。
+【三、开放式动态分类词表先行与严格收敛（`taxonomy` + `t`）】：
+1. **先归纳当期分类词表 `taxonomy`**：纵览全部输入热点，根据当天真实出现的事件主题动态归纳出 **5~8 个互斥、清晰的 4~6 字分类标签**（不设固定死枚举，随当天热点自然生成，例如 `寒潮防冻与防摔`、`疾病早筛与防治`、`饮食控糖与食安`、`医保与养老保障`、`少儿医疗与防护`、`睡眠与职场心理`、`运动与出行安全` 等）。
+2. **严格使用词表归类**：每个簇的 `"t"` **必须 100% 取自你刚拟定的 `taxonomy` 数组**，把性质相近的事件归入同一大类，**严禁每条单独起一个一次性细碎标签**（杜绝同时出现“寒潮防冻”和“雪天防摔”、“食安曝光”和“肉类造假”这类近义碎词），同时严禁张冠李戴！
 
 【四、完整性要求】：
 - 输入中的每一个 `id` 都必须且只能出现在某一个簇的 `p` 或 `r` 中，不重不漏。
 
-仅输出严格紧凑的 JSON 对象（`p`=主ID，`r`=同事件折叠ID数组，`t`=4~6字收敛动态标签，`k`="event"或"evergreen"）：
+仅输出严格紧凑的 JSON 对象（先给 5~8 个动态分类词表 `taxonomy`，再给 `clusters`：`p`=主ID，`r`=同事件折叠ID数组，`t`=取自taxonomy的分类标签，`k`="event"或"evergreen"）：
 {
+  "taxonomy": ["4~6字动态类别A", "4~6字动态类别B"],
   "clusters": [
-    {"p": 101, "r": [201, 305], "t": "4~6字动态归类标签", "k": "event"},
-    {"p": 102, "r": [], "t": "4~6字动态归类标签", "k": "evergreen"}
+    {"p": 101, "r": [201, 305], "t": "4~6字动态类别A", "k": "event"},
+    {"p": 102, "r": [], "t": "4~6字动态类别B", "k": "evergreen"}
   ]
 }"""
 
-STAGE2_CLUSTER_PROMPT_GENERIC = """你是内容团队的主编，正在对当前 24 小时热榜话题做【同一事件链去重归并】、【时效事件 vs 常青话题分档（`k`）】与【开放式动态分类标签收敛（`t`）】。
+STAGE2_CLUSTER_PROMPT_GENERIC = """你是内容团队的主编，正在对当前 24 小时热榜话题做【同一事件链去重归并】、【时效事件 vs 常青话题分档（`k`）】与【开放式动态分类词表收敛（`taxonomy` + `t`）】。
 输入是一批热点（每条含 `id`、`title`、`heat`、`fact` 一句话新闻背景）。
 
 1. **同一事件链归并**：只把同一场具体新闻事件的不同报道进展、或完全相同问题的不同标题归并进同一簇（`p` 为主词条 ID，`r` 为同事件衍生词条 ID 数组）；两件独立的事情绝对禁止合并（`r: []`）。
 2. **时效分档（`k`）**：有具体新近事件、产品发布、人物动态、赛事/政策进展的填 `"event"`；无时效限制的通用科普问答、日常讨论或平台固定口号填 `"evergreen"`。
-3. **开放式动态分类标签收敛（`t`）**：根据事件真实内容动态生成 **4~6 字分类标签**，并将全表近义标签统一收敛为 **5~8 个** 清晰类别，严禁张冠李戴，严禁留下孤立近义碎标签。
+3. **动态词表先行（`taxonomy` + `t`）**：先根据全表真实内容动态归纳 **5~8 个** 互斥的 4~6 字分类标签放入 `"taxonomy"`，再让每个簇的 `"t"` 严格取自 `"taxonomy"`，严禁张冠李戴，严禁留下单条孤立近义碎标签。
 4. **不重不漏**：输入中的每个 `id` 必须且只能出现一次。
 
 仅输出严格紧凑的 JSON 对象：
 {
+  "taxonomy": ["4~6字动态类别A", "4~6字动态类别B"],
   "clusters": [
-    {"p": 101, "r": [201], "t": "4~6字动态归类标签", "k": "event"}
+    {"p": 101, "r": [201], "t": "4~6字动态类别A", "k": "event"}
   ]
+}"""
+
+STAGE2_TAG_MERGE_PROMPT = """你是内容团队主编，正在把午会热点看板上过碎的分类标签合并收敛为 **5~8 个** 清晰、互斥的 4~6 字动态分类标签。
+输入是一组当前标签（含簇数量 `count` 与代表标题 `samples`）。
+请根据这些热点的真实主题动态归纳出 **5~8 个** 4~6 字大类标签放入 `taxonomy`，并在 `mapping` 中把输入的**每一个原标签**映射到 `taxonomy` 中的某一个标签（近义合并、严禁张冠李戴、目标标签总数绝不超过 8 个）。
+
+仅输出严格 JSON 对象：
+{
+  "taxonomy": ["4~6字大类1", "4~6字大类2"],
+  "mapping": {
+    "原标签A": "4~6字大类1",
+    "原标签B": "4~6字大类1"
+  }
 }"""
 
 
@@ -985,16 +1013,257 @@ def _save_profile_records(desk: EditorialDesk, records: list[dict[str, Any]]) ->
         ])
 
 
+_TAG_STOP_CHARS = frozenset("与和及的之类话题事件动态热闻速览科普关注指南日常")
+
+
+def _tag_core_tokens(tag: str) -> tuple[set[str], set[str]]:
+    clean = normalize_dynamic_tag(tag, fallback="")
+    core_chars = {ch for ch in clean if ch not in _TAG_STOP_CHARS}
+    if not core_chars and clean:
+        core_chars = set(clean)
+    bigrams = {
+        clean[i : i + 2]
+        for i in range(max(0, len(clean) - 1))
+        if not any(c in _TAG_STOP_CHARS for c in clean[i : i + 2])
+    }
+    return core_chars, bigrams
+
+
+def _tag_lexical_similarity(tag_a: str, tag_b: str) -> float:
+    a = normalize_dynamic_tag(tag_a, fallback="")
+    b = normalize_dynamic_tag(tag_b, fallback="")
+    if not a or not b:
+        return 0.0
+    if a == b:
+        return 1.0
+    if len(a) >= 2 and len(b) >= 2 and (a in b or b in a):
+        return 0.85
+    chars_a, bg_a = _tag_core_tokens(a)
+    chars_b, bg_b = _tag_core_tokens(b)
+    if not chars_a or not chars_b:
+        return 0.0
+    shared_bg = len(bg_a & bg_b)
+    shared_ch = len(chars_a & chars_b)
+    if shared_bg == 0 and shared_ch < 2:
+        return 0.0
+    denom = max(1.0, float(min(len(chars_a), len(chars_b))))
+    return (1.35 * shared_bg + 0.6 * shared_ch) / denom
+
+
+def _snap_clusters_to_taxonomy(raw_clusters: list[dict], raw_taxonomy: Any) -> list[dict]:
+    if not isinstance(raw_taxonomy, list) or not raw_clusters:
+        return raw_clusters
+    taxonomy: list[str] = []
+    for t_item in raw_taxonomy:
+        norm = normalize_dynamic_tag(str(t_item or ""), fallback="")
+        if len(norm) >= 2 and norm not in taxonomy:
+            taxonomy.append(norm)
+    taxonomy = taxonomy[:MAX_DYNAMIC_TAGS_PER_KIND]
+    if not taxonomy:
+        return raw_clusters
+
+    taxonomy_set = set(taxonomy)
+    out: list[dict] = []
+    for cl in raw_clusters:
+        if not isinstance(cl, dict):
+            continue
+        cl_copy = dict(cl)
+        raw_t = cl_copy.get("tag") if "tag" in cl_copy else cl_copy.get("t")
+        norm_t = normalize_dynamic_tag(str(raw_t or ""), fallback="")
+        if norm_t and norm_t not in taxonomy_set:
+            best_tax = max(taxonomy, key=lambda tx: _tag_lexical_similarity(norm_t, tx))
+            if _tag_lexical_similarity(norm_t, best_tax) >= 0.42:
+                if "tag" in cl_copy:
+                    cl_copy["tag"] = best_tax
+                else:
+                    cl_copy["t"] = best_tax
+        out.append(cl_copy)
+    return out
+
+
+def consolidate_excess_tags_deterministic(
+    clusters: list[dict[str, Any]],
+    *,
+    tag_field: str = "tag",
+    kind_field: str = "kind",
+    max_tags: int = MAX_DYNAMIC_TAGS_PER_KIND,
+) -> list[dict[str, Any]]:
+    """Zero-I/O (<1ms) tag deduplication & cap per content_kind: merges near-synonym tags & prevents 40+ singleton floods."""
+    if not clusters or max_tags < 2:
+        return clusters
+
+    by_kind: dict[str, list[dict[str, Any]]] = {"event": [], "evergreen": []}
+    for cl in clusters:
+        ck = "evergreen" if cl.get(kind_field) == "evergreen" else "event"
+        by_kind[ck].append(cl)
+
+    for ck, group in by_kind.items():
+        counts: dict[str, int] = {}
+        first_idx: dict[str, int] = {}
+        for idx, cl in enumerate(group):
+            tg = normalize_dynamic_tag(cl.get(tag_field), fallback="热点速览")
+            cl[tag_field] = tg
+            counts[tg] = counts.get(tg, 0) + 1
+            if tg not in first_idx:
+                first_idx[tg] = idx
+
+        # Pass 1: Collapse near-duplicate sibling tags (e.g. '寒潮防滑防摔' -> '寒潮防冻与防摔') into higher-count canonicals
+        ordered_initial = sorted(counts.keys(), key=lambda t: (-counts[t], first_idx[t]))
+        canonicals: list[str] = []
+        canon_counts: dict[str, int] = {}
+        syn_remap: dict[str, str] = {}
+        for tg in ordered_initial:
+            if canonicals:
+                best_c = max(canonicals, key=lambda c: _tag_lexical_similarity(tg, c))
+                if _tag_lexical_similarity(tg, best_c) >= 0.55:
+                    syn_remap[tg] = best_c
+                    canon_counts[best_c] += counts[tg]
+                    continue
+            canonicals.append(tg)
+            canon_counts[tg] = counts[tg]
+            syn_remap[tg] = tg
+
+        for cl in group:
+            cl[tag_field] = syn_remap.get(cl[tag_field], cl[tag_field])
+
+        if len(canonicals) <= max_tags:
+            continue
+
+        # Pass 2: Select mutually distinct top anchors so duplicate sub-themes never consume multiple anchor slots
+        umbrella = "综合健康科普" if ck == "evergreen" else "民生与社会热点"
+        ordered_tags = sorted(canonicals, key=lambda t: (-canon_counts[t], first_idx[t]))
+        anchor_cap = max_tags - 1
+        anchors: list[str] = []
+        for tg in ordered_tags:
+            if tg == umbrella:
+                continue
+            if len(anchors) >= anchor_cap:
+                break
+            if anchors and max(_tag_lexical_similarity(tg, a) for a in anchors) >= 0.44:
+                continue
+            anchors.append(tg)
+        if len(anchors) < anchor_cap:
+            for tg in ordered_tags:
+                if tg != umbrella and tg not in anchors and len(anchors) < anchor_cap:
+                    anchors.append(tg)
+        anchor_set = set(anchors)
+
+        remap: dict[str, str] = {}
+        unmatched_tail: list[str] = []
+        for tg in ordered_tags:
+            if tg in anchor_set:
+                remap[tg] = tg
+                continue
+            if anchors:
+                best_a = max(anchors, key=lambda a: _tag_lexical_similarity(tg, a))
+                if _tag_lexical_similarity(tg, best_a) >= 0.34:
+                    remap[tg] = best_a
+                    continue
+            unmatched_tail.append(tg)
+
+        if len(unmatched_tail) == 1 and (len(anchor_set) + 1) <= max_tags:
+            remap[unmatched_tail[0]] = unmatched_tail[0]
+        else:
+            for tg in unmatched_tail:
+                remap[tg] = umbrella
+
+        for cl in group:
+            cl[tag_field] = remap.get(cl[tag_field], cl[tag_field])
+
+    return clusters
+
+
+def _llm_merge_excess_tags_lockfree(
+    clusters: list[dict[str, Any]],
+    cand_by_tid: dict[int, dict[str, Any]],
+    *,
+    max_tags: int = MAX_DYNAMIC_TAGS_PER_KIND,
+    stop: Any = None,
+) -> list[dict[str, Any]]:
+    """Fast (~2-3s) lock-free AI pass that consolidates >8 fragmented tags per content_kind into 5~8 clean categories."""
+    if not clusters or not llm_config():
+        return clusters
+
+    by_kind: dict[str, list[dict[str, Any]]] = {"event": [], "evergreen": []}
+    for cl in clusters:
+        ck = "evergreen" if cl.get("kind") == "evergreen" else "event"
+        by_kind[ck].append(cl)
+
+    for ck, group in by_kind.items():
+        if stop is not None and stop.is_set():
+            break
+        tag_buckets: dict[str, list[str]] = {}
+        for cl in group:
+            tg = normalize_dynamic_tag(cl.get("tag"), fallback="热点速览")
+            title = (cand_by_tid.get(int(cl["primary_id"])) or {}).get("title") or ""
+            b_list = tag_buckets.setdefault(tg, [])
+            if title and len(b_list) < 2:
+                b_list.append(title[:32])
+        if len(tag_buckets) <= max_tags:
+            continue
+
+        tag_payload = [
+            {"tag": tg, "count": sum(1 for c in group if c.get("tag") == tg), "samples": samples}
+            for tg, samples in sorted(tag_buckets.items(), key=lambda kv: -len(kv[1]))
+        ]
+        try:
+            parsed, _ = call_llm_json(
+                STAGE2_TAG_MERGE_PROMPT,
+                {"kind": ck, "tags": tag_payload},
+                max_tokens=4500,
+                timeout=25,
+                thinking=False,
+                reasoning_effort="minimal",
+                allow_model_fallback=False,
+                required_keys=("mapping",),
+                purpose="hotspot_briefing_tag_merge",
+            )
+            raw_map = parsed.get("mapping") if isinstance(parsed.get("mapping"), dict) else {}
+            raw_tax = parsed.get("taxonomy") if isinstance(parsed.get("taxonomy"), list) else []
+            allowed_tax: list[str] = []
+            for tx in raw_tax:
+                nt = normalize_dynamic_tag(str(tx or ""), fallback="")
+                if len(nt) >= 2 and nt not in allowed_tax:
+                    allowed_tax.append(nt)
+            allowed_tax = allowed_tax[:max_tags]
+            allowed_set = set(allowed_tax)
+
+            clean_map: dict[str, str] = {}
+            for k_old, v_new in raw_map.items():
+                old_norm = normalize_dynamic_tag(str(k_old or ""), fallback="")
+                new_norm = normalize_dynamic_tag(str(v_new or ""), fallback="")
+                if not old_norm or len(new_norm) < 2:
+                    continue
+                if allowed_set and new_norm not in allowed_set:
+                    best_tx = max(allowed_tax, key=lambda tx: _tag_lexical_similarity(new_norm, tx))
+                    if _tag_lexical_similarity(new_norm, best_tx) >= 0.35:
+                        new_norm = best_tx
+                clean_map[old_norm] = new_norm
+
+            for cl in group:
+                cur_t = normalize_dynamic_tag(cl.get("tag"), fallback="热点速览")
+                if cur_t in clean_map:
+                    cl["tag"] = clean_map[cur_t]
+        except (ContentSafetyFilterError, LLMError) as exc:
+            LOGGER.warning("Stage-2 excess tag merge fallback to deterministic consolidation (%s): %s", ck, exc)
+
+    return consolidate_excess_tags_deterministic(clusters, tag_field="tag", kind_field="kind", max_tags=max_tags)
+
+
 def _run_stage2_window_clustering_lockfree(
     candidates: list[dict[str, Any]],
     profiles_by_tid: dict[int, dict[str, Any]],
     *,
     system_prompt: str,
     include_angle_hint: bool = False,
-) -> tuple[list[dict[str, Any]], str]:
-    """Run global Stage-2 AI event-chain clustering, content_kind classification & dynamic tag harmonization."""
+    stop: Any = None,
+) -> tuple[list[dict[str, Any]], str, bool]:
+    """Run global Stage-2 AI event-chain clustering, content_kind classification & 5~8 dynamic tag harmonization.
+
+    Returns `(clusters, used_model, is_ok)` where `is_ok=True` when clustering genuinely succeeded or pool `<= 1`.
+    """
     if not candidates:
-        return [], ""
+        return [], "", True
 
     cand_by_tid = {int(c["topic_id"]): c for c in candidates}
     universe_ids = [int(c["topic_id"]) for c in candidates]
@@ -1019,13 +1288,18 @@ def _run_stage2_window_clustering_lockfree(
         c for c in candidates
         if profiles_by_tid.get(int(c["topic_id"]), {}).get("source_status") != "safety_filtered"
     ]
-    if len(safe_for_llm) <= 1 or not llm_config():
-        return (
+    if len(safe_for_llm) <= 1:
+        trivial = reconcile_cluster_partition(
+            [], universe_ids, heat_by_tid, verified_by_tid, fallback_tag_by_tid, fallback_kind_by_tid
+        )
+        return trivial, "", True
+    if not llm_config():
+        degraded = consolidate_excess_tags_deterministic(
             reconcile_cluster_partition(
                 [], universe_ids, heat_by_tid, verified_by_tid, fallback_tag_by_tid, fallback_kind_by_tid
-            ),
-            "",
+            )
         )
+        return degraded, "", False
 
     llm_items = []
     for c in safe_for_llm[:MAX_STAGE2_POOL]:
@@ -1047,8 +1321,8 @@ def _run_stage2_window_clustering_lockfree(
         parsed, used_model = call_llm_json(
             system_prompt,
             {"hotspots": llm_items},
-            max_tokens=20000,
-            timeout=120,
+            max_tokens=16000,
+            timeout=68,
             thinking=False,
             reasoning_effort="minimal",
             allow_model_fallback=False,
@@ -1056,16 +1330,68 @@ def _run_stage2_window_clustering_lockfree(
             purpose="hotspot_briefing_cluster",
         )
         raw_clusters = parsed.get("clusters") if isinstance(parsed.get("clusters"), list) else []
+        raw_clusters = _snap_clusters_to_taxonomy(raw_clusters, parsed.get("taxonomy"))
         reconciled = reconcile_cluster_partition(
             raw_clusters, universe_ids, heat_by_tid, verified_by_tid, fallback_tag_by_tid, fallback_kind_by_tid
         )
-        return reconciled, used_model
+        reconciled = _llm_merge_excess_tags_lockfree(reconciled, cand_by_tid, stop=stop)
+        return reconciled, used_model, True
     except (ContentSafetyFilterError, LLMError) as err:
-        LOGGER.warning("Stage-2 window clustering degraded to standalone partition: %s", err)
-        reconciled = reconcile_cluster_partition(
+        LOGGER.warning("Stage-2 full-batch clustering failed (%d items): %s", len(llm_items), err)
+
+    # Pre-grouped bisect retry: group by Stage-1 (kind, suggested_tag) so same-event items land in the same half!
+    if len(llm_items) > 16 and not (stop is not None and stop.is_set()):
+        grouped_items = sorted(
+            llm_items,
+            key=lambda it: (
+                fallback_kind_by_tid.get(int(it["id"]), "event"),
+                fallback_tag_by_tid.get(int(it["id"]), ""),
+                -float(it.get("heat") or 0.0),
+                int(it["id"]),
+            ),
+        )
+        mid = len(grouped_items) // 2
+        halves = (grouped_items[:mid], grouped_items[mid:])
+        combined_raw: list[dict] = []
+        chunk_model = ""
+        bisect_ok = True
+        for half in halves:
+            if stop is not None and stop.is_set():
+                bisect_ok = False
+                break
+            try:
+                p_half, m_half = call_llm_json(
+                    system_prompt,
+                    {"hotspots": half},
+                    max_tokens=12000,
+                    timeout=52,
+                    thinking=False,
+                    reasoning_effort="minimal",
+                    allow_model_fallback=False,
+                    required_keys=("clusters",),
+                    purpose="hotspot_briefing_cluster",
+                )
+                c_half = p_half.get("clusters") if isinstance(p_half.get("clusters"), list) else []
+                combined_raw.extend(_snap_clusters_to_taxonomy(c_half, p_half.get("taxonomy")))
+                chunk_model = chunk_model or m_half
+            except (ContentSafetyFilterError, LLMError) as half_err:
+                LOGGER.warning("Stage-2 bisect chunk failed (%d items): %s", len(half), half_err)
+                bisect_ok = False
+                break
+
+        if bisect_ok and combined_raw:
+            reconciled = reconcile_cluster_partition(
+                combined_raw, universe_ids, heat_by_tid, verified_by_tid, fallback_tag_by_tid, fallback_kind_by_tid
+            )
+            reconciled = _llm_merge_excess_tags_lockfree(reconciled, cand_by_tid, stop=stop)
+            return reconciled, chunk_model or "chunked", True
+
+    reconciled = consolidate_excess_tags_deterministic(
+        reconcile_cluster_partition(
             [], universe_ids, heat_by_tid, verified_by_tid, fallback_tag_by_tid, fallback_kind_by_tid
         )
-        return reconciled, ""
+    )
+    return reconciled, "", False
 
 
 def run_hourly_briefing_pipeline(
@@ -1187,81 +1513,154 @@ def run_hourly_briefing_pipeline(
         if stop is not None and stop.is_set():
             return {"snapshot_id": snap_id, "aborted": True}
 
-        if profiled_count == 0:
-            with desk.archive.connect() as db:
-                existing_digests = {
-                    r["mode"]: dict(r)
-                    for r in db.execute(
-                        "SELECT mode, model, clusters_json, created_at FROM desk_ai_window_digests WHERE snapshot_id = ?",
-                        (snap_id,),
-                    ).fetchall()
-                }
-                latest_inf_row = db.execute("SELECT MAX(stored_at) AS max_ts FROM inference_runs").fetchone()
-                latest_inf_ts = float(latest_inf_row["max_ts"] or 0.0) if latest_inf_row else 0.0
+        with desk.archive.connect() as db:
+            existing_digests = {
+                r["mode"]: dict(r)
+                for r in db.execute(
+                    "SELECT mode, model, clusters_json, created_at FROM desk_ai_window_digests WHERE snapshot_id = ?",
+                    (snap_id,),
+                ).fetchall()
+            }
+            latest_inf_row = db.execute("SELECT MAX(stored_at) AS max_ts FROM inference_runs").fetchone()
+            latest_inf_ts = float(latest_inf_row["max_ts"] or 0.0) if latest_inf_row else 0.0
 
-            if "curated" in existing_digests and "raw_top" in existing_digests:
-                cur_row = existing_digests["curated"]
-                raw_row = existing_digests["raw_top"]
-                try:
-                    cur_parsed = json.loads(cur_row["clusters_json"] or "{}")
-                except Exception:
-                    cur_parsed = {}
-                try:
-                    raw_parsed = json.loads(raw_row["clusters_json"] or "{}")
-                except Exception:
-                    raw_parsed = {}
-                is_v3_cur = isinstance(cur_parsed, dict) and cur_parsed.get("v") == DIGEST_VERSION
-                is_v3_raw = isinstance(raw_parsed, dict) and raw_parsed.get("v") == DIGEST_VERSION
-                inf_covered = float(cur_row["created_at"]) >= latest_inf_ts
-                now_chk = time.time()
-                cur_ok = is_v3_cur and inf_covered and (
-                    bool(cur_row["model"])
-                    or (len(ordered_main) <= 1 and len(ordered_ai) <= 1)
-                    or (now_chk - float(cur_row["created_at"]) < 600)
-                )
-                raw_ok = is_v3_raw and (
-                    bool(raw_row["model"]) or len(ordered_raw_top) <= 1 or (now_chk - float(raw_row["created_at"]) < 600)
-                )
-                if cur_ok and raw_ok:
-                    return {
-                        "snapshot_id": snap_id,
-                        "triaged": 0,
-                        "profiled": 0,
-                        "curated_clusters": 0,
-                        "raw_top_clusters": 0,
-                        "up_to_date": True,
-                    }
+        prev_cur_parsed: dict[str, Any] = {}
+        prev_raw_parsed: dict[str, Any] = {}
+        if "curated" in existing_digests:
+            try:
+                cand_p = json.loads(existing_digests["curated"]["clusters_json"] or "{}")
+                if isinstance(cand_p, dict) and cand_p.get("v") == DIGEST_VERSION:
+                    prev_cur_parsed = cand_p
+            except Exception:
+                prev_cur_parsed = {}
+        if "raw_top" in existing_digests:
+            try:
+                cand_r = json.loads(existing_digests["raw_top"]["clusters_json"] or "{}")
+                if isinstance(cand_r, dict) and cand_r.get("v") == DIGEST_VERSION:
+                    prev_raw_parsed = cand_r
+            except Exception:
+                prev_raw_parsed = {}
 
-        main_clusters, main_model = _run_stage2_window_clustering_lockfree(
-            ordered_main,
-            existing_profiles,
-            system_prompt=STAGE2_CLUSTER_PROMPT_MAIN,
-            include_angle_hint=True,
+        inf_covered = (
+            "curated" in existing_digests
+            and float(existing_digests["curated"]["created_at"]) >= latest_inf_ts
         )
+        reuse_main = bool(
+            profiled_count == 0
+            and inf_covered
+            and prev_cur_parsed.get("main_ok") is True
+            and isinstance(prev_cur_parsed.get("main"), list)
+        )
+        reuse_ai = bool(
+            profiled_count == 0
+            and inf_covered
+            and prev_cur_parsed.get("ai_ok") is True
+            and isinstance(prev_cur_parsed.get("ai"), list)
+        )
+        reuse_raw = bool(
+            profiled_count == 0
+            and prev_raw_parsed.get("ok") is True
+            and isinstance(prev_raw_parsed.get("items"), list)
+        )
+
+        if reuse_main and reuse_ai and reuse_raw:
+            return {
+                "snapshot_id": snap_id,
+                "triaged": 0,
+                "profiled": 0,
+                "curated_clusters": 0,
+                "raw_top_clusters": 0,
+                "up_to_date": True,
+            }
+
+        # 10-minute cooldown before retrying failed Stage-2 sub-pools when no new profiles or inference runs arrived
+        now_chk = time.time()
+        cur_cooldown = bool(
+            profiled_count == 0
+            and inf_covered
+            and "curated" in existing_digests
+            and (now_chk - float(existing_digests["curated"]["created_at"]) < 600)
+        )
+        raw_cooldown = bool(
+            profiled_count == 0
+            and "raw_top" in existing_digests
+            and (now_chk - float(existing_digests["raw_top"]["created_at"]) < 600)
+        )
+        if (reuse_main or cur_cooldown) and (reuse_ai or cur_cooldown) and (reuse_raw or raw_cooldown):
+            return {
+                "snapshot_id": snap_id,
+                "triaged": 0,
+                "profiled": 0,
+                "curated_clusters": 0,
+                "raw_top_clusters": 0,
+                "up_to_date": True,
+            }
+
+        if reuse_main:
+            main_clusters = prev_cur_parsed["main"]
+            main_model = existing_digests["curated"]["model"] or "reused"
+            main_ok = True
+        else:
+            main_clusters, main_model, main_ok = _run_stage2_window_clustering_lockfree(
+                ordered_main,
+                existing_profiles,
+                system_prompt=STAGE2_CLUSTER_PROMPT_MAIN,
+                include_angle_hint=True,
+                stop=stop,
+            )
         if stop is not None and stop.is_set():
             return {"snapshot_id": snap_id, "aborted": True}
 
-        ai_clusters, ai_model = _run_stage2_window_clustering_lockfree(
-            ordered_ai,
-            existing_profiles,
-            system_prompt=STAGE2_CLUSTER_PROMPT_GENERIC,
-            include_angle_hint=False,
-        )
+        if reuse_ai:
+            ai_clusters = prev_cur_parsed["ai"]
+            ai_model = existing_digests["curated"]["model"] or "reused"
+            ai_ok = True
+        else:
+            ai_clusters, ai_model, ai_ok = _run_stage2_window_clustering_lockfree(
+                ordered_ai,
+                existing_profiles,
+                system_prompt=STAGE2_CLUSTER_PROMPT_GENERIC,
+                include_angle_hint=False,
+                stop=stop,
+            )
         if stop is not None and stop.is_set():
             return {"snapshot_id": snap_id, "aborted": True}
 
-        raw_top_clusters, raw_top_model = _run_stage2_window_clustering_lockfree(
-            ordered_raw_top,
-            existing_profiles,
-            system_prompt=STAGE2_CLUSTER_PROMPT_GENERIC,
-            include_angle_hint=False,
-        )
+        if reuse_raw:
+            raw_top_clusters = prev_raw_parsed["items"]
+            raw_top_model = existing_digests["raw_top"]["model"] or "reused"
+            raw_top_ok = True
+        else:
+            raw_top_clusters, raw_top_model, raw_top_ok = _run_stage2_window_clustering_lockfree(
+                ordered_raw_top,
+                existing_profiles,
+                system_prompt=STAGE2_CLUSTER_PROMPT_GENERIC,
+                include_angle_hint=False,
+                stop=stop,
+            )
+
+        # Never overwrite an already-succeeded sub-pool on this snapshot with a degraded singleton fallback!
+        if not main_ok and prev_cur_parsed.get("main_ok") is True and isinstance(prev_cur_parsed.get("main"), list):
+            main_clusters = prev_cur_parsed["main"]
+            main_ok = True
+            main_model = existing_digests["curated"]["model"] or "preserved"
+        if not ai_ok and prev_cur_parsed.get("ai_ok") is True and isinstance(prev_cur_parsed.get("ai"), list):
+            ai_clusters = prev_cur_parsed["ai"]
+            ai_ok = True
+        if not raw_top_ok and prev_raw_parsed.get("ok") is True and isinstance(prev_raw_parsed.get("items"), list):
+            raw_top_clusters = prev_raw_parsed["items"]
+            raw_top_ok = True
+            raw_top_model = existing_digests["raw_top"]["model"] or "preserved"
 
         # Backfill AI-inferred content_kind onto desk_ai_topic_profiles for multi-day / single-platform views
         kind_updates: list[tuple[str, int]] = []
         seen_ku: set[int] = set()
-        for cl_group, model_used in ((main_clusters, main_model), (ai_clusters, ai_model), (raw_top_clusters, raw_top_model)):
-            if not model_used:
+        for cl_group, group_ok, model_used in (
+            (main_clusters, main_ok, main_model),
+            (ai_clusters, ai_ok, ai_model),
+            (raw_top_clusters, raw_top_ok, raw_top_model),
+        ):
+            if not group_ok or not model_used:
                 continue
             for cl in cl_group:
                 k_val = normalize_content_kind(cl.get("kind"), fallback="")
@@ -1272,9 +1671,16 @@ def run_hourly_briefing_pipeline(
                         seen_ku.add(m_tid)
                         kind_updates.append((k_val, int(m_tid)))
 
-        curated_model = main_model or ai_model
-        curated_payload = {"v": DIGEST_VERSION, "main": main_clusters, "ai": ai_clusters}
-        raw_top_payload = {"v": DIGEST_VERSION, "items": raw_top_clusters}
+        curated_model = (main_model or ai_model) if (main_ok and ai_ok) else ""
+        raw_saved_model = raw_top_model if raw_top_ok else ""
+        curated_payload = {
+            "v": DIGEST_VERSION,
+            "main_ok": main_ok,
+            "ai_ok": ai_ok,
+            "main": main_clusters,
+            "ai": ai_clusters,
+        }
+        raw_top_payload = {"v": DIGEST_VERSION, "ok": raw_top_ok, "items": raw_top_clusters}
         created_ts = time.time()
         retention_cutoff = snap_id - 30 * 86400
         with desk.write() as db:
@@ -1292,7 +1698,7 @@ def run_hourly_briefing_pipeline(
                     created_at = excluded.created_at
             """, [
                 (snap_id, "curated", json.dumps(curated_payload, ensure_ascii=False), curated_model, created_ts),
-                (snap_id, "raw_top", json.dumps(raw_top_payload, ensure_ascii=False), raw_top_model, created_ts),
+                (snap_id, "raw_top", json.dumps(raw_top_payload, ensure_ascii=False), raw_saved_model, created_ts),
             ])
             db.execute("DELETE FROM desk_ai_window_digests WHERE snapshot_id < ?", (retention_cutoff,))
 
@@ -1491,6 +1897,56 @@ def _attach_mini_trends_sql(
     return trend_meta
 
 
+def _is_digest_usable_for_track(parsed: Any, mode: BriefingMode, track_filter: BriefingTrack) -> bool:
+    if not isinstance(parsed, dict) or parsed.get("v") != DIGEST_VERSION:
+        return False
+    if mode == "raw_top":
+        return bool(parsed.get("ok", True))
+    if track_filter == "ai":
+        return bool(parsed.get("ai_ok", True))
+    if track_filter == "all":
+        return bool(parsed.get("main_ok", True)) and bool(parsed.get("ai_ok", True))
+    return bool(parsed.get("main_ok", True))
+
+
+def _diversify_cards_by_tag(
+    cards: list[dict[str, Any]],
+    *,
+    curated_mode: bool,
+    max_consecutive: int = 1,
+    min_score_ratio: float = 0.55,
+    top_n: int = 16,
+) -> list[dict[str, Any]]:
+    """Prevent 3-5 identical-theme hotspots from clumping together in top midday-huddle ranks."""
+    if len(cards) <= 2:
+        return list(cards)
+    remaining = list(cards)
+    result: list[dict[str, Any]] = []
+    while remaining:
+        pick_idx = 0
+        head = remaining[0]
+        head_tag = head.get("dynamic_tag") or ""
+        if (
+            len(result) >= max_consecutive
+            and len(result) < top_n
+            and head_tag
+            and all((r.get("dynamic_tag") or "") == head_tag for r in result[-max_consecutive:])
+        ):
+            head_has_ang = bool(head.get("grok_angles"))
+            min_allowed = float(head.get("event_score") or 0.0) * min_score_ratio
+            for idx in range(1, len(remaining)):
+                cand = remaining[idx]
+                if (cand.get("dynamic_tag") or "") == head_tag:
+                    continue
+                if curated_mode and bool(cand.get("grok_angles")) != head_has_ang:
+                    continue
+                if float(cand.get("event_score") or 0.0) >= min_allowed:
+                    pick_idx = idx
+                    break
+        result.append(remaining.pop(pick_idx))
+    return result
+
+
 def load_window_briefing_sql_only(
     desk: EditorialDesk,
     *,
@@ -1499,11 +1955,13 @@ def load_window_briefing_sql_only(
     mode: BriefingMode = "curated",
     track_filter: BriefingTrack = "main",
     platform_filter: str | None = None,
+    viewer_org: str = "总部",
 ) -> dict[str, Any]:
-    """100% pure SQLite read endpoint: preserves original Grok/spotlight tracks & angles + overlays AI clustering, event/evergreen kind, news context & mini trends."""
+    """100% pure SQLite read endpoint: preserves original Grok/spotlight tracks & angles + overlays AI clustering, event/evergreen kind, news context, event sorting & mini trends."""
     ensure_hotspot_briefing_schema(desk)
     archive = desk.archive
     hours = max(1, min(int(hours or 24), 168))
+    org_key = (viewer_org or "").strip() or "总部"
 
     with archive.connect() as db:
         latest_row = db.execute(
@@ -1519,6 +1977,7 @@ def load_window_briefing_sql_only(
                 "mode": mode,
                 "track": track_filter,
                 "kind_counts": {"event": 0, "evergreen": 0},
+                "reviewed_counts": {"event": 0, "evergreen": 0},
                 "trend_meta": None,
                 "themes": [],
                 "items": [],
@@ -1549,7 +2008,7 @@ def load_window_briefing_sql_only(
         if exact_row:
             try:
                 p_chk = json.loads(exact_row["clusters_json"] or "{}")
-                has_valid_digest = isinstance(p_chk, dict) and p_chk.get("v") == DIGEST_VERSION
+                has_valid_digest = _is_digest_usable_for_track(p_chk, mode, track_filter)
             except Exception:
                 has_valid_digest = False
 
@@ -1564,7 +2023,7 @@ def load_window_briefing_sql_only(
             for pr in prev_rows:
                 try:
                     p_prev = json.loads(pr["clusters_json"] or "{}")
-                    if not (isinstance(p_prev, dict) and p_prev.get("v") == DIGEST_VERSION):
+                    if not _is_digest_usable_for_track(p_prev, mode, track_filter):
                         continue
                 except Exception:
                     continue
@@ -1591,6 +2050,7 @@ def load_window_briefing_sql_only(
             "mode": mode,
             "track": track_filter,
             "kind_counts": {"event": 0, "evergreen": 0},
+            "reviewed_counts": {"event": 0, "evergreen": 0},
             "trend_meta": None,
             "themes": [],
             "items": [],
@@ -1599,6 +2059,8 @@ def load_window_briefing_sql_only(
         }
 
     period_start = effective_snap - (hours - 1) * HOUR
+    lookback_7d = effective_snap - 7 * 86400
+    review_cutoff = time.time() - 14 * 86400
     with archive.connect() as db:
         tid_json = json.dumps(sorted(raw_topics_map.keys()))
         profiles_by_tid = {
@@ -1607,6 +2069,24 @@ def load_window_briefing_sql_only(
                 "SELECT * FROM desk_ai_topic_profiles WHERE topic_id IN (SELECT value FROM json_each(?))",
                 (tid_json,),
             ).fetchall()
+        }
+        first_seen_by_tid = {
+            int(r["topic_id"]): int(r["first_snap"])
+            for r in db.execute("""
+                SELECT topic_id, MIN(snapshot_id) AS first_snap
+                FROM hourly_entries
+                WHERE topic_id IN (SELECT value FROM json_each(?))
+                  AND snapshot_id BETWEEN ? AND ?
+                GROUP BY topic_id
+            """, (tid_json, lookback_7d, effective_snap)).fetchall()
+        }
+        reviewed_tids = {
+            int(r["topic_id"])
+            for r in db.execute("""
+                SELECT topic_id FROM desk_briefing_reviewed_topics
+                WHERE org = ? AND reviewed_at >= ?
+                  AND topic_id IN (SELECT value FROM json_each(?))
+            """, (org_key, review_cutoff, tid_json)).fetchall()
         }
         if hours <= 24:
             digest_rows = db.execute(
@@ -1747,47 +2227,171 @@ def load_window_briefing_sql_only(
                     combined_angles.append(ang_copy)
         primary_card["grok_angles"] = combined_angles
 
-        combined_headlines = list(primary_card["platform_headlines"])
-        seen_ph = {(h["platform"], h["title"]) for h in combined_headlines}
-        for rc in related_cards:
-            for h in rc["platform_headlines"]:
-                key = (h["platform"], h["title"])
-                if key not in seen_ph and len(combined_headlines) < 8:
-                    seen_ph.add(key)
-                    combined_headlines.append(h)
+        # Count true distinct platforms BEFORE truncating headlines to 8, and keep >=1 representative per platform!
+        all_cluster_cards = [primary_card, *related_cards]
+        distinct_plats: set[str] = set()
+        all_raw_headlines: list[dict[str, Any]] = []
+        for c_member in all_cluster_cards:
+            for sig in c_member.get("signals") or []:
+                if sig.get("platform"):
+                    distinct_plats.add(str(sig["platform"]))
+            for h in c_member.get("platform_headlines") or []:
+                if h.get("platform"):
+                    distinct_plats.add(str(h["platform"]))
+                    all_raw_headlines.append(h)
+
+        best_per_plat: dict[str, dict[str, Any]] = {}
+        for h in all_raw_headlines:
+            pl = str(h["platform"])
+            prev_h = best_per_plat.get(pl)
+            if prev_h is None or int(h.get("rank", 99)) < int(prev_h.get("rank", 99)):
+                best_per_plat[pl] = h
+
+        combined_headlines: list[dict[str, Any]] = []
+        seen_ph: set[tuple[str, str]] = set()
+        for h in sorted(best_per_plat.values(), key=lambda x: (int(x.get("rank", 99)), str(x.get("platform", "")))):
+            key = (str(h["platform"]), str(h["title"]))
+            if key not in seen_ph and len(combined_headlines) < 8:
+                seen_ph.add(key)
+                combined_headlines.append(h)
+        for h in all_raw_headlines:
+            if len(combined_headlines) >= 8:
+                break
+            key = (str(h["platform"]), str(h["title"]))
+            if key not in seen_ph:
+                seen_ph.add(key)
+                combined_headlines.append(h)
+
+        platform_count = max(1, len(distinct_plats))
+        member_first_snaps = [first_seen_by_tid.get(int(m), effective_snap) for m in ordered_members]
+        earliest_snap = min(member_first_snaps) if member_first_snaps else effective_snap
+        newest_member_snap = max(member_first_snaps) if member_first_snaps else effective_snap
+        event_age_hours = round(max(0.0, (effective_snap - earliest_snap) / HOUR), 1)
+        cluster_in_board = bool(primary_card["in_board"] or any(rc["in_board"] for rc in related_cards))
+        cluster_rising = bool(primary_card["rising"] or any(rc["rising"] for rc in related_cards))
+
+        is_carryover = bool(
+            hours <= 24
+            and primary_card["content_kind"] == "event"
+            and (effective_snap - earliest_snap) >= CARRYOVER_AGE_HOURS * HOUR
+        )
+        has_fresh_followup = bool(
+            is_carryover
+            and len(ordered_members) > 1
+            and (effective_snap - newest_member_snap) <= 6 * HOUR
+            and cluster_in_board
+        )
+        carryover_status = "updated" if has_fresh_followup else ("carryover" if is_carryover else "fresh")
+
+        peak_heat = max([float(primary_card["heat_score"]), *(float(rc["heat_score"]) for rc in related_cards)])
+        rel_heats = sorted((float(rc["heat_score"]) for rc in related_cards), reverse=True)[:3]
+        fold_bonus = min(10.0, sum(rel_heats) * 0.22) + min(len(related_cards), 4) * 1.8
+        plat_bonus = max(0, min(platform_count, 5) - 1) * 4.5
+        board_bonus = (3.5 if cluster_in_board else 0.0) + (2.2 if cluster_rising else 0.0)
+
+        angle_bonus = 0.0
+        if mode == "curated":
+            ang_cnt = len(primary_card["grok_angles"])
+            dirs = set(primary_card["directions"]) | {str(a.get("direction") or "") for a in primary_card["grok_angles"]}
+            dual_dir = ("healthy_living" in dirs or "health" in dirs) and ("health_insurance" in dirs or "insurance" in dirs)
+            angle_bonus = (9.5 if ang_cnt >= 2 else (7.0 if ang_cnt == 1 else 0.0)) + (2.5 if dual_dir else 0.0)
+            if primary_card["source_status"] in ("web_verified", "native_summary"):
+                angle_bonus += 1.8
+
+        raw_event_score = peak_heat + fold_bonus + plat_bonus + board_bonus + angle_bonus
+        if carryover_status == "updated":
+            event_score = round(raw_event_score * 0.65, 2)
+        elif carryover_status == "carryover":
+            event_score = round(raw_event_score * 0.40, 2)
+        else:
+            event_score = round(raw_event_score, 2)
+
+        is_reviewed = any(int(m) in reviewed_tids for m in ordered_members)
+
         primary_card["platform_headlines"] = combined_headlines
         primary_card["related_items"] = related_cards
         primary_card["related_count"] = len(related_cards)
+        primary_card["cluster_member_ids"] = [int(m) for m in ordered_members]
+        primary_card["platform_count"] = platform_count
+        primary_card["event_score"] = event_score
+        primary_card["event_age_hours"] = event_age_hours
+        primary_card["is_carryover"] = is_carryover
+        primary_card["carryover_status"] = carryover_status
+        primary_card["is_reviewed"] = is_reviewed
+        for rc in related_cards:
+            rc["is_reviewed"] = is_reviewed
+            rc["platform_count"] = max(1, len({str(s.get("platform")) for s in (rc.get("signals") or []) if s.get("platform")}))
+
         related_folded_count += len(related_cards)
         items_out.append(primary_card)
 
+    # Guarantee clean <=8 tags per content_kind even in multi-day (72h/168h) or unclustered fallback reads
+    consolidate_excess_tags_deterministic(
+        items_out, tag_field="dynamic_tag", kind_field="content_kind", max_tags=MAX_DYNAMIC_TAGS_PER_KIND
+    )
+    for card in items_out:
+        tg = card["dynamic_tag"]
+        card["theme_key"] = tg
+        card["theme_label"] = tg
+        for rc in card["related_items"]:
+            rc["dynamic_tag"] = tg
+            rc["theme_key"] = tg
+            rc["theme_label"] = tg
+
     if platform_filter:
+        # Objective single-platform rank ordering first, slice Top 30 for raw_top, then sink reviewed items to bottom
         items_out.sort(
-            key=lambda c: (-int(c["in_board"]), int(c["best_rank"]), -float(c["heat_score"]), int(c["topic_id"]))
+            key=lambda c: (-int(c["in_board"]), int(c["best_rank"]), -float(c["event_score"]), int(c["topic_id"]))
+        )
+        if mode == "raw_top":
+            items_out = items_out[:30]
+        items_out.sort(
+            key=lambda c: (
+                int(bool(c["is_reviewed"])),
+                -int(c["in_board"]),
+                int(c["best_rank"]),
+                -float(c["event_score"]),
+                int(c["topic_id"]),
+            )
         )
     else:
+        # Objective event+hotspot composite ordering first, slice Top 30 for raw_top BEFORE sinking reviewed items
         items_out.sort(
             key=lambda c: (
                 -bool(c["grok_angles"]) if mode == "curated" else 0,
-                -max([float(c["heat_score"]), *(float(r["heat_score"]) for r in c["related_items"])]),
+                -float(c["event_score"]),
                 -int(c["in_board"]),
                 int(c["topic_id"]),
             )
         )
+        if mode == "raw_top":
+            items_out = items_out[:30]
 
-    if mode == "raw_top":
-        items_out = items_out[:30]
-        related_folded_count = sum(len(c["related_items"]) for c in items_out)
+        reordered: list[dict[str, Any]] = []
+        for target_kind in ("event", "evergreen"):
+            unreviewed = [c for c in items_out if c.get("content_kind") == target_kind and not c.get("is_reviewed")]
+            reviewed = [c for c in items_out if c.get("content_kind") == target_kind and c.get("is_reviewed")]
+            diversified_unrev = _diversify_cards_by_tag(
+                unreviewed, curated_mode=(mode == "curated"), max_consecutive=1, min_score_ratio=0.55, top_n=16
+            )
+            reordered.extend(diversified_unrev)
+            reordered.extend(reviewed)
+        items_out = reordered
+
+    related_folded_count = sum(len(c["related_items"]) for c in items_out)
 
     trend_meta = _attach_mini_trends_sql(
         archive, items_out, effective_snap=effective_snap, hours=hours, platform_filter=platform_filter
     )
 
     kind_counts = {"event": 0, "evergreen": 0}
+    reviewed_counts = {"event": 0, "evergreen": 0}
     tag_stats: dict[str, dict[str, Any]] = {}
     for card in items_out:
         ck = "evergreen" if card.get("content_kind") == "evergreen" else "event"
         kind_counts[ck] += 1
+        if card.get("is_reviewed"):
+            reviewed_counts[ck] += 1
         tg = card["dynamic_tag"]
         st = tag_stats.setdefault(tg, {"theme_key": tg, "theme_label": tg, "clusters": 0, "related": 0, "total": 0})
         st["clusters"] += 1
@@ -1805,12 +2409,19 @@ def load_window_briefing_sql_only(
         "mode": mode,
         "track": track_filter,
         "kind_counts": kind_counts,
+        "reviewed_counts": reviewed_counts,
         "trend_meta": trend_meta,
         "themes": themes_summary,
         "items": items_out,
         "total_clusters": len(items_out),
         "related_folded_count": related_folded_count,
     }
+
+
+class BriefingReviewUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    topic_ids: list[int] = Field(min_length=1, max_length=64)
+    reviewed: bool = True
 
 
 def hotspot_briefing_router(desk: EditorialDesk, admin_dep) -> APIRouter:
@@ -1824,8 +2435,9 @@ def hotspot_briefing_router(desk: EditorialDesk, admin_dep) -> APIRouter:
         mode: BriefingMode = "curated",
         track: BriefingTrack = "main",
         platform: Annotated[str | None, Query(pattern=r"^[a-z0-9][a-z0-9_-]{0,63}$")] = None,
-        _actor: dict = Depends(admin_dep),
+        actor: dict = Depends(admin_dep),
     ):
+        org_key = (str(actor.get("org") or "")).strip() or "总部"
         return load_window_briefing_sql_only(
             desk,
             snapshot_id=snapshot_id,
@@ -1833,6 +2445,46 @@ def hotspot_briefing_router(desk: EditorialDesk, admin_dep) -> APIRouter:
             mode=mode,
             track_filter=track,
             platform_filter=platform,
+            viewer_org=org_key,
         )
+
+    @router.put("/reviewed")
+    def set_briefing_topics_reviewed(
+        body: BriefingReviewUpdate,
+        actor: dict = Depends(admin_dep),
+    ):
+        clean_ids: list[int] = []
+        seen_ids: set[int] = set()
+        for raw_id in body.topic_ids:
+            tid = int(raw_id)
+            if not (1 <= tid <= 9223372036854775807):
+                raise HTTPException(422, "话题标识超出有效范围")
+            if tid not in seen_ids:
+                seen_ids.add(tid)
+                clean_ids.append(tid)
+
+        org_key = (str(actor.get("org") or "")).strip() or "总部"
+        actor_id = int(actor.get("id") or 0)
+        now_ts = time.time()
+        expire_before = now_ts - 14 * 86400
+
+        with desk.write() as db:
+            db.execute("DELETE FROM desk_briefing_reviewed_topics WHERE reviewed_at < ?", (expire_before,))
+            if body.reviewed:
+                db.executemany("""
+                    INSERT INTO desk_briefing_reviewed_topics(org, topic_id, reviewed_by, reviewed_at)
+                    VALUES (?, ?, ?, ?)
+                    ON CONFLICT(org, topic_id) DO UPDATE SET
+                        reviewed_by = excluded.reviewed_by,
+                        reviewed_at = excluded.reviewed_at
+                """, [(org_key, tid, actor_id, now_ts) for tid in clean_ids])
+            else:
+                tid_json = json.dumps(clean_ids)
+                db.execute(
+                    "DELETE FROM desk_briefing_reviewed_topics WHERE org = ? AND topic_id IN (SELECT value FROM json_each(?))",
+                    (org_key, tid_json),
+                )
+
+        return {"ok": True, "org": org_key, "reviewed": body.reviewed, "topic_ids": clean_ids}
 
     return router

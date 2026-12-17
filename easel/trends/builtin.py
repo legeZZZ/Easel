@@ -10,7 +10,7 @@ from pathlib import Path
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from easel.trends.protocol import MAX_BYTES, utc_now, validate_payload
+from easel.trends.protocol import CollectorError, MAX_BYTES, utc_now, validate_payload, web_url
 from easel.timeouts import TIMEOUT_TREND_UPSTREAM
 
 SOURCES: dict[str, tuple[str, ...]] = {
@@ -53,29 +53,35 @@ def parse_upstream(obj: object) -> list[dict]:
             continue
         hot = _pick(item, ("hot", "hot_value", "HotValue", "hotValue", "num", "detail_text")) or _pick(target.get("metrics_area"), ("text",))
         url = _pick(item, ("url", "Url", "link", "mobil_url")) or _pick(target, ("url",))
+        if " " in url:
+            url = url.replace(" ", "%20")
         match = re.fullmatch(r"https?://api\.zhihu\.com/questions/(\d+)", url)
         if match:
             url = f"https://www.zhihu.com/question/{match.group(1)}"
+        try:
+            url = web_url(url, optional=True)
+        except CollectorError:
+            url = ""
         out.append({"title": title, "url": url, "heat": {"text": hot}})
     return out
 
 
-def fetch_json(url: str) -> object:
+def fetch_json(url: str, *, timeout: float = TIMEOUT_TREND_UPSTREAM) -> object:
     request = urllib.request.Request(url, headers={
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124.0 Safari/537.36",
         "Accept": "application/json, text/plain, */*",
     })
-    with urllib.request.urlopen(request, timeout=TIMEOUT_TREND_UPSTREAM) as response:
+    with urllib.request.urlopen(request, timeout=timeout) as response:
         raw = response.read(MAX_BYTES + 1)
         if len(raw) > MAX_BYTES:
             raise ValueError("upstream output too large")
         return json.loads(raw.decode("utf-8"))
 
 
-def collect_platform(platform: str) -> dict:
+def collect_platform(platform: str, *, timeout: float = TIMEOUT_TREND_UPSTREAM) -> dict:
     for url in SOURCES[platform]:
         try:
-            items = parse_upstream(fetch_json(url))
+            items = parse_upstream(fetch_json(url, timeout=timeout))
             if items:
                 payload = {"version": 1, "fetched_at": utc_now(), "items": items}
                 validate_payload(payload)

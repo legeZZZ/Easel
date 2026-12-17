@@ -10,7 +10,7 @@ from urllib.parse import quote
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from easel.trends.builtin import fetch_json
+from easel.trends.builtin import collect_platform, fetch_json
 from easel.trends.protocol import CollectorError, MAX_ITEMS, source_summary, validate_payload, web_url
 
 BOARD_URLS = {
@@ -27,11 +27,40 @@ def _board_time(value: str, pattern: str) -> str:
     return datetime.strptime(value, pattern).replace(tzinfo=CHINA_TIME).astimezone(timezone.utc).isoformat()
 
 
+def _extract_baidu_rows(cards: object) -> list[dict]:
+    if not isinstance(cards, list):
+        raise CollectorError("invalid_response")
+
+    def _unwrap_word_rows(content: object) -> list[dict]:
+        if not isinstance(content, list) or not content:
+            return []
+        direct = [r for r in content if isinstance(r, dict) and isinstance(r.get("word"), str) and r["word"].strip()]
+        if direct:
+            return direct
+        nested_out: list[dict] = []
+        for group in content:
+            if isinstance(group, dict) and isinstance(group.get("content"), list):
+                for r in group["content"]:
+                    if isinstance(r, dict) and isinstance(r.get("word"), str) and r["word"].strip():
+                        nested_out.append(r)
+        return nested_out
+
+    for preferred_only in (True, False):
+        for card in cards:
+            if not isinstance(card, dict):
+                continue
+            if preferred_only and card.get("component") not in ("rankList", "hotList"):
+                continue
+            extracted = _unwrap_word_rows(card.get("content"))
+            if extracted:
+                return extracted
+    raise CollectorError("invalid_response")
+
+
 def parse_board(platform: str, response: dict, collected_at: str) -> dict:
     fetched_at = collected_at
     if platform == "baidu" and response.get("success") is True:
-        card = next(card for card in response["data"]["cards"] if card.get("component") == "hotList")
-        rows = card["content"]
+        rows = _extract_baidu_rows((response.get("data") or {}).get("cards"))
         fields = "word", "rawUrl", "query"
     elif platform == "douyin" and response.get("status_code") == 0:
         board = response["data"]
@@ -79,7 +108,7 @@ def parse_board(platform: str, response: dict, collected_at: str) -> dict:
             url = "https://www.douyin.com/hot/" + identifier if identifier.isascii() and identifier.isdigit() else (
                 "https://www.douyin.com/search/" + quote(title, safe=""))
         elif platform == "baidu":
-            url = url or row.get("url")
+            url = url or row.get("url") or row.get("appUrl")
             identifier = url
         elif platform == "toutiao":
             identifier = row.get("ClusterIdStr") or row.get("ClusterId")
@@ -94,7 +123,7 @@ def parse_board(platform: str, response: dict, collected_at: str) -> dict:
         except CollectorError:
             url = ""
         item = {"title": title, "url": url, "rank": rank}
-        if platform == "baidu" and (summary := source_summary(row.get("desc"))):
+        if platform == "baidu" and (summary := source_summary(row.get("desc") or row.get("summary"))):
             item["summary"] = summary
         if platform == "zhihu" and (summary := source_summary(row.get("summary"))):
             item["summary"] = summary
@@ -114,11 +143,19 @@ def main() -> int:
         return 2
     platform = sys.argv[1]
     try:
-        response = fetch_json(BOARD_URLS[platform])
+        primary_timeout = 4.0 if platform == "baidu" else 8.0
+        response = fetch_json(BOARD_URLS[platform], timeout=primary_timeout)
         payload = parse_board(platform, response, datetime.now(timezone.utc).isoformat())
         print(json.dumps(payload, ensure_ascii=False))
         return 0
     except (AttributeError, KeyError, OSError, StopIteration, TypeError, ValueError, CollectorError):
+        if platform == "baidu":
+            try:
+                fallback_payload = collect_platform("baidu", timeout=2.2)
+                print(json.dumps(fallback_payload, ensure_ascii=False))
+                return 0
+            except Exception:
+                pass
         print(f"{platform} board unavailable", file=sys.stderr)
         return 1
 

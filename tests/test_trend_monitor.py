@@ -101,6 +101,49 @@ class TrendMonitorTests(unittest.TestCase):
             {"Title": "话题标题", "QueryWord": "平台检索词", "ClusterId": "42"}]}, iso(NOW))
         self.assertEqual(headline["items"][0]["aliases"], ["平台检索词"])
 
+        baidu_rank = parse_board("baidu", {
+            "success": True,
+            "data": {
+                "cards": [
+                    {"component": "banner", "content": []},
+                    {
+                        "component": "rankList",
+                        "content": [
+                            {"word": "", "desc": "无效占位"},
+                            {
+                                "word": "个人养老金年度额度月底清零",
+                                "query": "个人养老金抵税攻略",
+                                "rawUrl": "https://www.baidu.com/s?wd=%E4%B8%AA%E4%BA%BA%E5%85%BB%E8%80%81%E9%87%91",
+                                "desc": "年底前缴存个人养老金最高可享12000元税前扣除额度。",
+                            },
+                            {
+                                "word": "5岁孩子流感引发暴发性心肌炎",
+                                "url": "https://www.baidu.com/s?wd=%E6%B5%81%E6%84%9F%E5%BF%83%E8%82%8C%E7%82%8E",
+                                "desc": "儿科急诊提醒高烧后精神萎靡需高度警惕心肌炎信号。",
+                            },
+                        ],
+                    },
+                ]
+            },
+        }, iso(NOW))
+        self.assertEqual([it["rank"] for it in baidu_rank["items"]], [1, 2])
+        self.assertEqual(baidu_rank["items"][0]["title"], "个人养老金年度额度月底清零")
+        self.assertEqual(baidu_rank["items"][0]["aliases"], ["个人养老金抵税攻略"])
+        self.assertIn("12000元", baidu_rank["items"][0]["summary"])
+
+        baidu_nested = parse_board("baidu", {
+            "success": True,
+            "data": {
+                "cards": [
+                    {
+                        "component": "realtimeBoard",
+                        "content": [{"content": [{"word": "嵌套榜单兼容词条", "appUrl": "https://www.baidu.com/s?wd=1"}]}],
+                    }
+                ]
+            },
+        }, iso(NOW))
+        self.assertEqual(baidu_nested["items"][0]["title"], "嵌套榜单兼容词条")
+
     def test_markdown_attributes_summary_and_falls_back_to_ranked_titles(self):
         title = "最新话题 | [原始标签]"
         original_url = "https://www.toutiao.com/trending/42/?log_pb=sample&style_id=1"

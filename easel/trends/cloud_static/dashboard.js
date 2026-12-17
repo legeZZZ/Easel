@@ -76,6 +76,9 @@ function syncBriefingChromeForArchiveMode(isRawArchive) {
   if (raw) {
     if ($('briefing-detail-theme')) $('briefing-detail-theme').hidden = true;
     if ($('briefing-detail-kind')) $('briefing-detail-kind').hidden = true;
+    if ($('briefing-detail-resonance')) $('briefing-detail-resonance').hidden = true;
+    if ($('briefing-detail-carryover')) $('briefing-detail-carryover').hidden = true;
+    if ($('briefing-detail-review-btn')) $('briefing-detail-review-btn').hidden = true;
     if ($('briefing-detail-meta')) $('briefing-detail-meta').hidden = true;
   }
 }

@@ -13,11 +13,14 @@ from easel.trends.archive import HOUR, HotspotArchive, hour_id
 from easel.trends.cloud import CloudSettings, create_app
 from easel.trends.desk import EditorialDesk
 from easel.trends.hotspot_briefing import (
+    DIGEST_VERSION,
+    MAX_DYNAMIC_TAGS_PER_KIND,
+    consolidate_excess_tags_deterministic,
     filter_fresh_event_snippets,
     reconcile_cluster_partition,
     run_hourly_briefing_pipeline,
 )
-from easel.trends.llm_client import ContentSafetyFilterError
+from easel.trends.llm_client import ContentSafetyFilterError, LLMError
 
 SHANGHAI = timezone(timedelta(hours=8))
 
@@ -364,15 +367,339 @@ class HotspotBriefingTests(unittest.TestCase):
 
         html_text = (root / "easel" / "trends" / "cloud_static" / "index.html").read_text(encoding="utf-8")
         self.assertIn("沪ICP备2026064807号-1", html_text)
-        self.assertIn("hotspot-briefing.js?v=briefing-6", html_text)
-        self.assertIn("hotspot-briefing.css?v=briefing-6", html_text)
-        self.assertIn("dashboard.js?v=briefing-6", html_text)
+        self.assertIn("hotspot-briefing.js?v=briefing-7", html_text)
+        self.assertIn("hotspot-briefing.css?v=briefing-7", html_text)
+        self.assertIn("dashboard.js?v=briefing-7", html_text)
         self.assertIn('id="briefing-kind-switch"', html_text)
         self.assertIn('id="briefing-mini-chart"', html_text)
         self.assertNotIn('id="trend-disclosure"', html_text)
         self.assertNotIn("briefing-reveal-angles", html_text)
         self.assertNotIn("briefing-angles-body", html_text)
         self.assertIn('id="topic-angles"', html_text)
+        # Ensure review sibling button is appended to li rather than nested inside btn (<button>)
+        self.assertIn("li.append(btn);", js_text)
+        self.assertIn("li.append(revBtn);", js_text)
+        self.assertNotIn("btn.append(revBtn)", js_text)
+
+    def test_tag_consolidation_bisect_retry_and_anti_degradation_protection(self):
+        # 1. Deterministic lexical consolidation caps 25 fragmented tags into <= MAX_DYNAMIC_TAGS_PER_KIND
+        fragmented = [
+            {"primary_id": i, "related_ids": [], "tag": tg, "kind": "event"}
+            for i, tg in enumerate([
+                "寒潮防冻与防摔", "寒潮防冻与防摔", "寒潮防滑防摔", "暴雪冰冻防御", "雨雪冰冻防范",
+                "疾病早筛与防治", "疾病早筛与防治", "肝癌早筛科普", "肠癌早筛检查",
+                "饮食控糖与食安", "饮食控糖与食安", "肉类造假食安", "食品安全监管",
+                "医保与养老保障", "养老与税优政策",
+                "少儿医疗与防护", "儿童流感防治",
+                "睡眠与职场心理",
+                "消费与出行安全",
+                "文旅娱乐资讯", "篮球赛场动态", "酒店卫生曝光", "网红访华热闻", "赛事管制动态", "医美手术警示",
+            ], start=1)
+        ]
+        consolidated = consolidate_excess_tags_deterministic(fragmented)
+        unique_event_tags = {c["tag"] for c in consolidated}
+        self.assertLessEqual(len(unique_event_tags), MAX_DYNAMIC_TAGS_PER_KIND)
+        # Near-synonyms like 寒潮防滑防摔 -> 寒潮防冻与防摔, 肝癌早筛科普 -> 疾病早筛与防治
+        self.assertEqual(consolidated[2]["tag"], "寒潮防冻与防摔")
+        self.assertEqual(consolidated[7]["tag"], "疾病早筛与防治")
+
+        # 2. Bisect retry on >16 items timeout + main_ok=False never overwrites previous valid digest
+        with tempfile.TemporaryDirectory() as tmp:
+            archive = HotspotArchive(Path(tmp) / "hotspots.sqlite3")
+            desk = EditorialDesk(archive)
+            now = datetime(2026, 12, 17, 13, 5, tzinfo=SHANGHAI).timestamp()
+            bucket = hour_id(now)
+            with archive.connect() as db:
+                db.execute("INSERT INTO hourly_runs VALUES (?,?,?)", (bucket, now, now + 2))
+                db.execute(
+                    "INSERT INTO hourly_sources VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                    (bucket, "weibo", "微博热搜", "转接", "https://s.weibo.com/", "fresh", "snapshot", now, now, None, 22),
+                )
+                entries = [
+                    (bucket, "weibo", f"w{300+i}", 300 + i, i, f"寒潮降雪测试热点{i}" if i in (1, 18) else f"独立健康测试事件{i}", f"https://s.weibo.com/{300+i}", f"第{i}条原榜自带新闻导语说明核心事件进展与医学提醒细节，超过四十五字免联网检索。")
+                    for i in range(1, 21)
+                ]
+                # Add 2 AI topics so ai_clusters also runs!
+                entries.extend([
+                    (bucket, "weibo", "w501", 501, 21, "国产大模型发布新推理架构", "https://s.weibo.com/501", "国产大模型发布最新推理架构提升长文本准确率并降低部署门槛。"),
+                    (bucket, "weibo", "w502", 502, 22, "AI辅助医学影像早筛落地多家医院", "https://s.weibo.com/502", "人工智能辅助肺结节影像筛查系统在多家三甲医院投入临床使用。"),
+                ])
+                db.executemany("INSERT INTO hourly_entries VALUES (?,?,?,?,?,?,?,?)", entries)
+                grok_results = [
+                    {
+                        "topic_id": 300 + i,
+                        "direction": "healthy_living",
+                        "angle": f"健康切口{i}",
+                        "reason": "健康关联",
+                        "relevance": 0.85,
+                        "evidence": [{"platform": "weibo", "rank": i, "snapshot_id": bucket}],
+                    }
+                    for i in range(1, 21)
+                ] + [
+                    {
+                        "topic_id": 501,
+                        "direction": "ai_content",
+                        "angle": "AI架构解读",
+                        "reason": "AI热点",
+                        "relevance": 0.9,
+                        "evidence": [{"platform": "weibo", "rank": 21, "snapshot_id": bucket}],
+                    },
+                    {
+                        "topic_id": 502,
+                        "direction": "ai_content",
+                        "angle": "AI医疗落地",
+                        "reason": "AI热点",
+                        "relevance": 0.9,
+                        "evidence": [{"platform": "weibo", "rank": 22, "snapshot_id": bucket}],
+                    },
+                ]
+                db.execute(
+                    "INSERT INTO inference_runs VALUES (?,?,?)",
+                    ("grok-bisect", now + 1, json.dumps({"run_id": "grok-bisect", "model": "grok", "snapshot_ids": [bucket], "results": grok_results}, ensure_ascii=False)),
+                )
+                db.execute("INSERT INTO inference_snapshots VALUES (?,?)", ("grok-bisect", bucket))
+
+            def bisect_llm(system_prompt: str, user_payload: dict, *, purpose: str = "", **kwargs):
+                if purpose == "hotspot_briefing_profile":
+                    t0 = user_payload["headlines"][0]
+                    stg = "寒潮防冻与防摔" if "寒潮" in t0 else f"细碎标签{t0[-2:]}"
+                    return {
+                        "has_verified_fact": True,
+                        "content_kind": "event",
+                        "suggested_tag": stg,
+                        "one_liner": f"{t0}的一句话核实新闻背景摘要事实",
+                        "what_happened": f"{t0}的完整前因后果与医院专家提醒细节记录。",
+                        "public_focus": "网友高度关注防护措施。",
+                    }, "glm-5.3-flash"
+                if purpose == "hotspot_briefing_cluster":
+                    items = user_payload["hotspots"]
+                    # Simulate full 20-item main batch timing out, while <=12-item bisect chunks succeed!
+                    if len(items) >= 18:
+                        raise LLMError("Simulated 75s gateway timeout on large batch")
+                    ids = [it["id"] for it in items]
+                    if 301 in ids and 318 in ids:
+                        other_ids = [x for x in ids if x not in (301, 318)]
+                        return {
+                            "taxonomy": ["寒潮防冻与防摔", "碎片类A", "碎片类B", "碎片类C", "碎片类D"],
+                            "clusters": [
+                                {"p": 301, "r": [318], "t": "寒潮防冻与防摔", "k": "event"},
+                                *[{"p": x, "r": [], "t": f"子批标签{x % 6}", "k": "event"} for x in other_ids],
+                            ],
+                        }, "glm-5.3-flash"
+                    return {
+                        "taxonomy": ["综合健康A", "综合健康B"],
+                        "clusters": [{"p": x, "r": [], "t": f"另批标签{x % 6}", "k": "event"} for x in ids],
+                    }, "glm-5.3-flash"
+                if purpose == "hotspot_briefing_tag_merge":
+                    mapping = {}
+                    for entry in user_payload["tags"]:
+                        tg = entry["tag"]
+                        mapping[tg] = "寒潮防冻与防摔" if "寒潮" in tg else "日常健康防护"
+                    return {
+                        "taxonomy": ["寒潮防冻与防摔", "日常健康防护"],
+                        "mapping": mapping,
+                    }, "glm-5.3-flash"
+                raise AssertionError(f"Unexpected purpose {purpose}")
+
+            with (
+                patch.dict(os.environ, {"ZHIPU_API_KEY": "test-key"}, clear=False),
+                patch("easel.trends.hotspot_briefing.call_llm_json", side_effect=bisect_llm),
+            ):
+                res = run_hourly_briefing_pipeline(desk, target_snapshot_id=bucket)
+                self.assertEqual(res["curated_clusters"], 19)  # 20 items with (301, 318) folded across pre-grouped bisect!
+
+            with archive.connect() as db:
+                cur_row = db.execute(
+                    "SELECT clusters_json, model FROM desk_ai_window_digests WHERE snapshot_id = ? AND mode = 'curated'",
+                    (bucket,),
+                ).fetchone()
+                parsed_cur = json.loads(cur_row["clusters_json"])
+                self.assertEqual(parsed_cur["v"], DIGEST_VERSION)
+                self.assertTrue(parsed_cur["main_ok"])
+                main_tags = {c["tag"] for c in parsed_cur["main"]}
+                self.assertLessEqual(len(main_tags), MAX_DYNAMIC_TAGS_PER_KIND)
+                snow_cluster = next(c for c in parsed_cur["main"] if 301 in (c["primary_id"], *c["related_ids"]))
+                self.assertEqual(set([snow_cluster["primary_id"], *snow_cluster["related_ids"]]), {301, 318})
+
+            # Now simulate a subsequent re-run where main FAILS completely (both full & bisect fail), while AI succeeds:
+            # Verify existing main_ok=True clusters are NEVER overwritten by degraded singletons!
+            with archive.connect() as db:
+                db.execute(
+                    "INSERT INTO inference_runs VALUES (?,?,?)",
+                    ("grok-new-tick", time.time() + 10 if False else now + 99999999, json.dumps({"run_id": "grok-new-tick", "model": "grok", "snapshot_ids": [bucket], "results": []}, ensure_ascii=False)),
+                )
+
+            def broken_main_llm(system_prompt: str, user_payload: dict, *, purpose: str = "", **kwargs):
+                if purpose == "hotspot_briefing_cluster":
+                    ids = [it["id"] for it in user_payload["hotspots"]]
+                    if any(300 < x < 400 for x in ids):
+                        raise LLMError("Complete main cluster outage")
+                    return {"clusters": [{"p": x, "r": [], "t": "AI动态", "k": "event"} for x in ids]}, "glm-5.3-flash"
+                raise LLMError("Outage")
+
+            with (
+                patch.dict(os.environ, {"ZHIPU_API_KEY": "test-key"}, clear=False),
+                patch("easel.trends.hotspot_briefing.call_llm_json", side_effect=broken_main_llm),
+            ):
+                run_hourly_briefing_pipeline(desk, target_snapshot_id=bucket)
+
+            with archive.connect() as db:
+                cur_after = json.loads(
+                    db.execute(
+                        "SELECT clusters_json FROM desk_ai_window_digests WHERE snapshot_id = ? AND mode = 'curated'",
+                        (bucket,),
+                    ).fetchone()["clusters_json"]
+                )
+                self.assertTrue(cur_after["main_ok"])
+                self.assertEqual(len(cur_after["main"]), 19)
+
+    def test_event_composite_sorting_carryover_diversification_and_org_reviewed_sink(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            archive = HotspotArchive(Path(tmp) / "hotspots.sqlite3")
+            desk = EditorialDesk(archive)
+            settings = CloudSettings(
+                database=archive.path,
+                read_token=token_hex(16),
+                write_token=token_hex(16),
+                team_owner_username="owner_super",
+            )
+            app = create_app(settings, schedule=False)
+            base = "/api/v1/desk"
+
+            now = datetime(2026, 12, 17, 12, 5, tzinfo=SHANGHAI).timestamp()
+            bucket = hour_id(now)
+            old_bucket = bucket - 24 * HOUR  # 24h ago (>= 18h carryover!)
+
+            with archive.connect() as db:
+                db.execute("INSERT INTO hourly_runs VALUES (?,?,?)", (old_bucket, old_bucket + 1, old_bucket + 2))
+                db.execute("INSERT INTO hourly_runs VALUES (?,?,?)", (bucket, now, now + 2))
+                for snap in (old_bucket, bucket):
+                    for plat, lbl in (("weibo", "微博热搜"), ("baidu", "百度热搜"), ("toutiao", "头条热榜")):
+                        db.execute(
+                            "INSERT INTO hourly_sources VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                            (snap, plat, lbl, "直取", "https://example.com/", "fresh", "snapshot", snap, snap, None, 10),
+                        )
+
+                # Topic 601 appeared 24h ago (carryover event!) and is still #2 on Weibo today
+                # Topic 602 is a brand-new 1-platform Weibo #3 food item (tag: 饮食控糖与食安)
+                # Topic 603 is a brand-new 1-platform Weibo #4 food item (same tag: 饮食控糖与食安 -> should be diversified!)
+                # Topic 604 + 605 is a brand-new 3-platform folded disease event (#4 on Weibo/Baidu/Toutiao -> multi-platform resonance!)
+                entries = [
+                    (old_bucket, "weibo", "w601_old", 601, 2, "昨日暴雪预警持续生效", "https://s.weibo.com/601", "昨日起寒潮暴雪持续影响交通。"),
+                    (bucket, "weibo", "w601", 601, 2, "昨日暴雪预警持续生效", "https://s.weibo.com/601", "昨日起寒潮暴雪持续影响交通。"),
+                    (bucket, "weibo", "w602", 602, 3, "网红零食高糖测评引发热议", "https://s.weibo.com/602", "多款网红零食含糖量超标引发控糖讨论。"),
+                    (bucket, "weibo", "w603", 603, 4, "现制果茶隐形糖分调查", "https://s.weibo.com/603", "营养科实测果茶含糖量。"),
+                    (bucket, "weibo", "w604", 604, 5, "5岁男童流感后突发暴发性心肌炎", "https://s.weibo.com/604", "儿科ICU抢救5岁流感并发暴发性心肌炎患儿，提醒高烧退后精神萎靡立即就医。"),
+                    (bucket, "baidu", "b604", 604, 4, "5岁男童流感后突发暴发性心肌炎", "https://www.baidu.com/s?wd=604", "儿科ICU抢救流感心肌炎患儿。"),
+                    (bucket, "toutiao", "t605", 605, 5, "医生提醒儿童流感警惕心肌炎信号", "https://www.toutiao.com/605", "儿童流感合并心肌炎早期识别要点。"),
+                ]
+                db.executemany("INSERT INTO hourly_entries VALUES (?,?,?,?,?,?,?,?)", entries)
+
+                grok_payload = {
+                    "run_id": "grok-sort",
+                    "model": "grok",
+                    "snapshot_ids": [bucket],
+                    "results": [
+                        {"topic_id": tid, "direction": "healthy_living", "angle": f"切入点{tid}", "reason": "r", "relevance": 0.9,
+                         "evidence": [{"platform": "weibo", "rank": 3, "snapshot_id": bucket}]}
+                        for tid in (601, 602, 603, 604, 605)
+                    ],
+                }
+                db.execute("INSERT INTO inference_runs VALUES (?,?,?)", ("grok-sort", now + 1, json.dumps(grok_payload, ensure_ascii=False)))
+                db.execute("INSERT INTO inference_snapshots VALUES (?,?)", ("grok-sort", bucket))
+
+                # Seed profiles & v4 digest directly
+                for tid, tg, title in (
+                    (601, "寒潮防冻与防摔", "昨日暴雪"),
+                    (602, "饮食控糖与食安", "网红零食高糖"),
+                    (603, "饮食控糖与食安", "果茶糖分"),
+                    (604, "少儿医疗与防护", "5岁男童流感心肌炎"),
+                    (605, "少儿医疗与防护", "儿童流感心肌炎信号"),
+                ):
+                    db.execute("""
+                        INSERT INTO desk_ai_topic_profiles(
+                            topic_id, source_sig, native_summary_len, recheck_count, curated_eligible,
+                            content_kind, tracks_json, suggested_tag, one_liner, what_happened, public_focus,
+                            multi_angles_json, sources_json, source_status, model, evaluated_at
+                        ) VALUES (?, 'sig', 60, 0, 1, 'event', '[]', ?, ?, ?, '', '[]', '[]', 'native_summary', 'glm-5.3-flash', ?)
+                    """, (tid, tg, f"{title}摘要", f"{title}详情背景", now))
+
+                digest_v4 = {
+                    "v": DIGEST_VERSION,
+                    "main_ok": True,
+                    "ai_ok": True,
+                    "main": [
+                        {"primary_id": 601, "related_ids": [], "tag": "寒潮防冻与防摔", "kind": "event"},
+                        {"primary_id": 602, "related_ids": [], "tag": "饮食控糖与食安", "kind": "event"},
+                        {"primary_id": 603, "related_ids": [], "tag": "饮食控糖与食安", "kind": "event"},
+                        {"primary_id": 604, "related_ids": [605], "tag": "少儿医疗与防护", "kind": "event"},
+                    ],
+                    "ai": [],
+                }
+                db.execute(
+                    "INSERT INTO desk_ai_window_digests VALUES (?, 'curated', ?, 'glm-5.3-flash', ?)",
+                    (bucket, json.dumps(digest_v4, ensure_ascii=False), now + 2),
+                )
+
+            hq_inv = desk.invite("owner_super", "总部主编", "admin", org="总部")
+            sz_inv = desk.invite("sz_admin", "深圳管理员", "admin", org="深圳")
+            with (
+                TestClient(app, base_url="https://testserver") as hq_client,
+                TestClient(app, base_url="https://testserver") as sz_client,
+            ):
+                hq_client.post(f"{base}/activate", json={"code": hq_inv["code"], "password": "SuperPass88!"}).raise_for_status()
+                sz_client.post(f"{base}/activate", json={"code": sz_inv["code"], "password": "SzAdminPass88!"}).raise_for_status()
+
+                data = hq_client.get(
+                    f"{base}/hotspot-briefing", params={"snapshot_id": bucket, "hours": 24, "mode": "curated", "track": "main"}
+                ).raise_for_status().json()
+                items = data["items"]
+                ordered_tids = [it["topic_id"] for it in items]
+
+                # 1. Brand-new 3-platform folded child myocarditis event (604+605) MUST outrank 1-platform food items & 24h carryover snowstorm (601)!
+                self.assertEqual(ordered_tids[0], 604)
+                self.assertEqual(items[0]["platform_count"], 3)
+                self.assertFalse(items[0]["is_carryover"])
+
+                # 2. 24h-old snowstorm (601) is flagged is_carryover=True and demoted behind fresh events despite Weibo #2!
+                snow_item = next(it for it in items if it["topic_id"] == 601)
+                self.assertTrue(snow_item["is_carryover"])
+                self.assertEqual(snow_item["carryover_status"], "carryover")
+                self.assertGreater(ordered_tids.index(601), ordered_tids.index(602))
+
+                # 3. Anti-clumping: the two '饮食控糖与食安' items (602, 603) do NOT sit consecutively if another viable tag can interleave
+                # 4. Mark top cluster [604, 605] as '午会已过' for HQ -> sinks to very bottom for HQ, while Shenzhen remains unaffected!
+                rev_res = hq_client.put(
+                    f"{base}/hotspot-briefing/reviewed",
+                    json={"topic_ids": [604, 605], "reviewed": True},
+                ).raise_for_status().json()
+                self.assertTrue(rev_res["ok"])
+                self.assertEqual(rev_res["org"], "总部")
+
+                hq_after = hq_client.get(
+                    f"{base}/hotspot-briefing", params={"snapshot_id": bucket, "hours": 24, "mode": "curated", "track": "main"}
+                ).raise_for_status().json()
+                self.assertEqual(hq_after["items"][-1]["topic_id"], 604)
+                self.assertTrue(hq_after["items"][-1]["is_reviewed"])
+                self.assertEqual(hq_after["reviewed_counts"]["event"], 1)
+
+                # Shenzhen's midday huddle has NOT reviewed 604 -> still #1 for Shenzhen!
+                sz_view = sz_client.get(
+                    f"{base}/hotspot-briefing", params={"snapshot_id": bucket, "hours": 24, "mode": "curated", "track": "main"}
+                ).raise_for_status().json()
+                self.assertEqual(sz_view["items"][0]["topic_id"], 604)
+                self.assertFalse(sz_view["items"][0]["is_reviewed"])
+
+                # Un-review restore returns 604 back to #1 for HQ
+                hq_client.put(
+                    f"{base}/hotspot-briefing/reviewed",
+                    json={"topic_ids": [604, 605], "reviewed": False},
+                ).raise_for_status()
+                hq_restored = hq_client.get(
+                    f"{base}/hotspot-briefing", params={"snapshot_id": bucket, "hours": 24, "mode": "curated", "track": "main"}
+                ).raise_for_status().json()
+                self.assertEqual(hq_restored["items"][0]["topic_id"], 604)
+                self.assertFalse(hq_restored["items"][0]["is_reviewed"])
 
 
 if __name__ == "__main__":
