@@ -36,9 +36,9 @@ ContentKind = Literal["event", "evergreen"]
 VALID_TRACKS = ("health", "insurance", "ai")
 RAW_TOP_EXEMPT_COUNT = 42
 MAX_STAGE2_POOL = 120
-MAX_DYNAMIC_TAGS_PER_KIND = 8
+MAX_DYNAMIC_TAGS_PER_KIND = 9
 CARRYOVER_AGE_HOURS = 18
-DIGEST_VERSION = 4
+DIGEST_VERSION = 5
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS desk_ai_topic_profiles (
@@ -183,9 +183,11 @@ STAGE2_CLUSTER_PROMPT_GENERIC = """你是内容团队的主编，正在对当前
   ]
 }"""
 
-STAGE2_TAG_MERGE_PROMPT = """你是内容团队主编，正在把午会热点看板上过碎的分类标签合并收敛为 **5~8 个** 清晰、互斥的 4~6 字动态分类标签。
+STAGE2_TAG_MERGE_PROMPT = """你是内容团队主编，正在把午会热点看板上过碎的分类标签合并收敛为 **6~9 个** 清晰、互斥的 4~6 字动态分类标签。
 输入是一组当前标签（含簇数量 `count` 与代表标题 `samples`）。
-请根据这些热点的真实主题动态归纳出 **5~8 个** 4~6 字大类标签放入 `taxonomy`，并在 `mapping` 中把输入的**每一个原标签**映射到 `taxonomy` 中的某一个标签（近义合并、严禁张冠李戴、目标标签总数绝不超过 8 个）。
+请根据这些热点的真实主题动态归纳出 **6~9 个** 4~6 字大类标签放入 `taxonomy`，并在 `mapping` 中把输入的**每一个原标签**映射到 `taxonomy` 中的某一个标签：
+1. 近义碎标签必须合并（如“寒潮防冻”、“暴雪预警”、“雪天骑手”统一合并为同一个冰雪防寒标签；“食安曝光”、“肉类造假”统一合并）。
+2. **绝对禁止跨领域张冠李戴**：严禁把无关领域硬塞进特定天气或特定疾病标签（例如绝不能把“充电宝新国标/消费品抽检”塞进“冰雪防寒”！若有独立消费品/出行法规/民生热点，应在 `taxonomy` 中保留“消费与出行安全”或“民生与消费避坑”独立大类，总大类数控制在 6~9 个）。
 
 仅输出严格 JSON 对象：
 {
@@ -1317,27 +1319,29 @@ def _run_stage2_window_clustering_lockfree(
                 entry["angle"] = clean_env_labels(str(angs[0].get("angle") or ""))[:38]
         llm_items.append(entry)
 
-    try:
-        parsed, used_model = call_llm_json(
-            system_prompt,
-            {"hotspots": llm_items},
-            max_tokens=16000,
-            timeout=68,
-            thinking=False,
-            reasoning_effort="minimal",
-            allow_model_fallback=False,
-            required_keys=("clusters",),
-            purpose="hotspot_briefing_cluster",
-        )
-        raw_clusters = parsed.get("clusters") if isinstance(parsed.get("clusters"), list) else []
-        raw_clusters = _snap_clusters_to_taxonomy(raw_clusters, parsed.get("taxonomy"))
-        reconciled = reconcile_cluster_partition(
-            raw_clusters, universe_ids, heat_by_tid, verified_by_tid, fallback_tag_by_tid, fallback_kind_by_tid
-        )
-        reconciled = _llm_merge_excess_tags_lockfree(reconciled, cand_by_tid, stop=stop)
-        return reconciled, used_model, True
-    except (ContentSafetyFilterError, LLMError) as err:
-        LOGGER.warning("Stage-2 full-batch clustering failed (%d items): %s", len(llm_items), err)
+    # For <= 54 items run single global shot; for > 54 items jump straight to pre-grouped bisect to avoid 70s gateway timeouts!
+    if len(llm_items) <= 54:
+        try:
+            parsed, used_model = call_llm_json(
+                system_prompt,
+                {"hotspots": llm_items},
+                max_tokens=16000,
+                timeout=68,
+                thinking=False,
+                reasoning_effort="minimal",
+                allow_model_fallback=False,
+                required_keys=("clusters",),
+                purpose="hotspot_briefing_cluster",
+            )
+            raw_clusters = parsed.get("clusters") if isinstance(parsed.get("clusters"), list) else []
+            raw_clusters = _snap_clusters_to_taxonomy(raw_clusters, parsed.get("taxonomy"))
+            reconciled = reconcile_cluster_partition(
+                raw_clusters, universe_ids, heat_by_tid, verified_by_tid, fallback_tag_by_tid, fallback_kind_by_tid
+            )
+            reconciled = _llm_merge_excess_tags_lockfree(reconciled, cand_by_tid, stop=stop)
+            return reconciled, used_model, True
+        except (ContentSafetyFilterError, LLMError) as err:
+            LOGGER.warning("Stage-2 full-batch clustering failed (%d items): %s", len(llm_items), err)
 
     # Pre-grouped bisect retry: group by Stage-1 (kind, suggested_tag) so same-event items land in the same half!
     if len(llm_items) > 16 and not (stop is not None and stop.is_set()):
