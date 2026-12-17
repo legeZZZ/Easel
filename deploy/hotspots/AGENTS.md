@@ -49,6 +49,7 @@
 | `spark_studio.py` | **M2 火种工坊**：好作品拆解（SSRF 安全白名单抓取 + 智谱 `GLM-4.7` 智能提炼 + 自有同步作品指标回填）、原创好点子（自定义标签持久化）、投票评论、一键流转创作台建稿与真实作品归因绑定 | `desk_sparks`、`desk_spark_votes`、`desk_spark_comments`、`desk_spark_custom_tags` |
 | `platform_insights.py` | **M3 平台洞察**：100% 真实运行埋点、大模型调用成功率/耗时观测、严格同批单调 5 阶内容归因漏斗（`L1≥L2≥L3≥L4≥L5`）、模块效能明细表、机构 24h 同步鲜活度排行与实时系统巡检告警 | `desk_llm_calls`（并聚合 `desk_activity`、`desk_account_dispatches`、`desk_sparks`、`desk_work_attributions`） |
 | `note_ingest.py` | 小红书创作者后台浏览器扩展批量上报接收（`/api/v1/collectors/xiaohongshu/note-batches`）及单账号同步批次趋势 | `desk_xhs_bindings`、`desk_xhs_batches`、`desk_xhs_notes`、`desk_xhs_observations` |
+| `channels_ingest.py` / `creator_ingest.py` | 微信视频号插件 `/api/v1/collectors/wechat_channels/note-batches`，finderUsername 归属校验、账号详情 channels-works、矩阵看板，共用抖音批次校验与存储逻辑 | `desk_channels_bindings`、`desk_channels_batches`、`desk_channels_notes`、`desk_channels_observations` |
 | `douyin_ingest.py` | 抖音创作者作品管理页扩展批量接收（`/api/v1/collectors/douyin/note-batches`），UID/sec_uid 归属绑定、幂等存储及矩阵看板投影，私密作品仅持有人可见 | `desk_douyin_bindings`、`desk_douyin_batches`、`desk_douyin_notes`、`desk_douyin_observations` |
 | `matrix.py` | 三维矩阵知识库（IP 大类 × 内容特征 × 经营目的 → 创作路径） | `desk_matrix_configs`、`desk_matrix_assignments` |
 | `llm_client.py` | 零第三方依赖标准库大模型客户端（优先支持智谱 `glm-4.7` / `glm-4-plus` 自动回退与 `1301` 安全过滤异常识别，兼容 `xAI Grok`） | — |
@@ -110,7 +111,7 @@
 在仓库根目录执行（需安装 `fastapi`、`pydantic`、`uvicorn`、`pytest`、`httpx` 与 `node`）：
 
 ```bash
-PYTHONPATH=. pytest tests/test_hotspot_cloud.py tests/test_hotspot_desk.py tests/test_hotspot_note_ingest.py tests/test_hotspot_douyin_ingest.py tests/test_trend_monitor.py tests/test_hotspot_overview_boards.py tests/test_hotspot_enterprise_hub.py tests/test_hotspot_agent_studio.py tests/test_hotspot_rbac_and_members.py tests/test_hotspot_briefing.py -q
+PYTHONPATH=. pytest tests/test_hotspot_cloud.py tests/test_hotspot_desk.py tests/test_hotspot_note_ingest.py tests/test_hotspot_douyin_ingest.py tests/test_hotspot_channels_ingest.py tests/test_trend_monitor.py tests/test_hotspot_overview_boards.py tests/test_hotspot_enterprise_hub.py tests/test_hotspot_agent_studio.py tests/test_hotspot_rbac_and_members.py tests/test_hotspot_briefing.py -q
 node --check easel/trends/cloud_static/dashboard.js
 node --check easel/trends/cloud_static/hotspot-briefing.js
 node --check easel/trends/cloud_static/publishing-accounts.js

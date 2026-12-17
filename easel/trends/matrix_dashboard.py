@@ -15,7 +15,7 @@ from starlette.concurrency import run_in_threadpool
 from .archive import iso
 from .desk import DeskError, EditorialDesk
 from .note_ingest import sync_time
-from .douyin_ingest import matrix_rows as douyin_matrix_rows
+from .creator_ingest import TABLES, display_title, matrix_rows
 from .orgs import (
     ORGANIZATIONS,
     PLATFORM_BY_LABEL,
@@ -326,14 +326,16 @@ def load_visible_matrix_data(
         imp_rows = [dict(row) for row in db.execute("""
             SELECT * FROM desk_platform_contents WHERE publishing_account_id = ?
         """, (aid,)).fetchall()]
-        if acc["platform"] == "douyin":
-            plugin_rows, plugin_ids = douyin_matrix_rows(db, aid, is_owner)
+        if acc["platform"] in TABLES:
+            platform = acc["platform"]
+            prefix = TABLES[platform]
+            plugin_rows, plugin_ids = matrix_rows(db, aid, is_owner, platform)
             # Never expose a private plugin work through a previously imported report row.
             private_pairs = {
                 (shanghai_minute_key(json.loads(row["payload"])["published_at"]),
-                 normalize_title_for_key(json.loads(row["payload"])["title"][:20]))
-                for row in db.execute("""
-                    SELECT o.payload FROM desk_douyin_notes n JOIN desk_douyin_observations o
+                 normalize_title_for_key(display_title(json.loads(row["payload"])["title"], platform)))
+                for row in db.execute(f"""
+                    SELECT o.payload FROM {prefix}_notes n JOIN {prefix}_observations o
                     ON o.batch_id=n.latest_batch_id AND o.note_id=n.note_id
                     WHERE n.account_id=? AND n.owner_only=1
                 """, (aid,))
@@ -342,7 +344,7 @@ def load_visible_matrix_data(
                             for row in plugin_rows} | private_pairs
             def duplicate_import(row):
                 key = row["content_key"]
-                pair = (shanghai_minute_key(row["published_at"]), normalize_title_for_key(row["title"][:20]))
+                pair = (shanghai_minute_key(row["published_at"]), normalize_title_for_key(display_title(row["title"], platform)))
                 if key in plugin_ids or pair in private_pairs:
                     return True
                 return key.startswith("auto:") and pair in plugin_pairs
@@ -370,7 +372,8 @@ def load_visible_matrix_data(
             collects = int(ir["collects"] or 0)
             shares = int(ir["shares"] or 0)
             recommends = int(ir["recommends"]) if (acc["platform"] == "wechat_channels" and ir["recommends"] is not None) else None
-            work_uid = f"dy:{ckey}" if ir["source"] == "douyin_plugin" else f"imp:{ckey}"
+            work_prefix = {"douyin_plugin": "dy", "wechat_channels_plugin": "wx"}.get(ir["source"], "imp")
+            work_uid = f"{work_prefix}:{ckey}"
             attr = attributions.get((aid, work_uid), {})
             work_obj = {
                 "work_uid": work_uid,

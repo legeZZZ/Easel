@@ -46,10 +46,11 @@ function coverURL(value, platform) {
 
 export function pageBatch(snapshot) {
   const platform = snapshot?.platform || 'xiaohongshu';
-  if (!['xiaohongshu', 'douyin'].includes(platform)) throw new Error('不支持的采集平台');
-  const validId = platform === 'douyin' ? value => typeof value === 'string' && /^[1-9]\d{0,29}$/.test(value) : isID;
+  if (!['xiaohongshu', 'douyin', 'wechat_channels'].includes(platform)) throw new Error('不支持的采集平台');
+  const channels = platform === 'wechat_channels';
+  const validId = platform !== 'xiaohongshu' ? value => typeof value === 'string' && /^[1-9]\d{0,29}$/.test(value) : isID;
   const list = snapshot?.list;
-  if (!list?.success || !validId(snapshot.accountId)) throw new Error('页面尚无可上传的报文，请刷新当前采集页面');
+  if (!list?.success || !(channels ? typeof snapshot.accountId === 'string' && /^[\w.-][\w.@-]{0,119}$/.test(snapshot.accountId) : validId(snapshot.accountId))) throw new Error('页面尚无可上传的报文，请刷新当前采集页面');
   const captured = timestamp(list.captured_at);
   if (!captured || !Array.isArray(list.rows) || !list.rows.length) throw new Error('当前页没有可上传的作品');
   const unique = new Map();
@@ -64,13 +65,14 @@ export function pageBatch(snapshot) {
       raw[key] = ['number', 'string'].includes(typeof row[field]) ? String(row[field]).slice(0, 80) : null;
     }
     unique.set(row.id, {
+      ...(channels ? {recommends: metric(row.recommend_count, 'recommends')} : {}),
       note_id: row.id, title: platform === 'douyin'
         ? Array.from(String(row.title ?? '')).slice(0, 20).join('')
         : String(row.title ?? '').slice(0, 500),
       published_at: published,
-      published_text: String(row.post_time).slice(0, 100), captured_at: captured, cover_url: coverURL(row.cover_url, platform),
+      published_text: String(row.post_time).slice(0, 100), captured_at: captured, cover_url: channels ? null : coverURL(row.cover_url, platform),
       note_type: [1, 2].includes(row.type) ? row.type : null, metrics, raw_metrics: raw,
-      public_url: null, visibility: platform === 'douyin' && row.visibility === 'owner_only' ? 'owner_only' : 'unknown', link_status: 'missing', link_captured_at: null,
+      public_url: null, visibility: (channels ? row.visibility !== 'unknown' : platform === 'douyin' && row.visibility === 'owner_only') ? 'owner_only' : 'unknown', link_status: 'missing', link_captured_at: null,
     });
   }
   const notes = [...unique.values()];

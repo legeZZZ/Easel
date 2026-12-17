@@ -2,6 +2,7 @@ import {pageBatch} from './batch.js';
 
 const HOST = 'https://124.221.86.114';
 const PAGES = {
+  'https://channels.weixin.qq.com': {platform: 'wechat_channels', path: '/platform/post/list'},
   'https://creator.xiaohongshu.com': {platform: 'xiaohongshu', path: '/statistics/data-analysis'},
   'https://creator.douyin.com': {platform: 'douyin', path: '/creator-micro/content/manage'},
 };
@@ -57,8 +58,9 @@ chrome.action.onClicked.addListener(async tab => {
   try {
     const page = new URL(tab.url || 'about:blank');
     const target = PAGES[page.origin];
-    if (!target || page.pathname.replace(/\/$/, '') !== target.path) {
-      await status(tab.id, '页面', '#846717', '请在小红书数据分析页或抖音作品管理页点击', 'error', false);
+    if (!target || page.pathname.replace(/\/$/, '') !== target.path ||
+        (target.platform === 'wechat_channels' && (page.searchParams.get('tab') || 'post') !== 'post')) {
+      await status(tab.id, '页面', '#846717', '请在小红书数据分析页、抖音作品管理页或微信视频号作品列表点击', 'error', false);
       return;
     }
     await status(tab.id, '…', '#285a8b', '正在读取当前页的作品数据', 'pending');
@@ -85,11 +87,15 @@ chrome.action.onClicked.addListener(async tab => {
       await status(tab.id, '登录', '#846717', '请在同一 Chrome 登录热点工作台后再点', 'error');
       return;
     }
-    if (target.platform === 'douyin' && [404, 405].includes(response.status)) {
-      await status(tab.id, '升级', '#846717', '工作台尚未启用抖音接收接口，请先部署配套后端更新', 'error');
+    if (target.platform !== 'xiaohongshu' && [404, 405].includes(response.status)) {
+      await status(tab.id, '升级', '#846717', '工作台尚未启用' + (target.platform === 'douyin' ? '抖音' : '视频号') + '接收接口，请先部署配套后端更新', 'error');
       return;
     }
     const detail = typeof result?.detail === 'string' ? result.detail : '';
+    if (target.platform === 'wechat_channels' && [403, 409].includes(response.status) && detail.includes('视频号账号')) {
+      await status(tab.id, '核对', '#846717', detail, 'binding', true, {uid: payload.account_id});
+      return;
+    }
     const unmatched = response.status === 409 && detail.includes('请在本人名下登记抖音账号');
     const conflict = response.status === 403 && detail.includes('当前抖音账号与工作台登录人或登记主页不匹配');
     if (target.platform === 'douyin' && (unmatched || conflict)) {
