@@ -1,6 +1,6 @@
 (() => {
   const origin = location.origin;
-  const platform = origin === 'https://creator.douyin.com' ? 'douyin' : 'xiaohongshu';
+  const platform = origin === 'https://channels.weixin.qq.com' ? 'wechat_channels' : origin === 'https://creator.douyin.com' ? 'douyin' : 'xiaohongshu';
   let snapshot = null;
   let accountSeen = false;
   let listSeen = false;
@@ -70,7 +70,7 @@
         instruction.textContent = '请在工作台「账号管理」核对以下登记信息';
         toast.append(instruction);
         registrationField('平台账号标识', message.registration.uid);
-        registrationField('主页分享链接', message.registration.profileUrl);
+        if (platform === 'douyin') registrationField('主页分享链接', message.registration.profileUrl);
         const foot = document.createElement('div');
         foot.style.marginTop = '10px';
         foot.textContent = '确认是本人账号后，保存并重新点击插件上传。';
@@ -89,7 +89,7 @@
   window.addEventListener('message', event => {
     if (event.source !== window || event.origin !== origin || event.data?.type !== 'MCN_NOTE_OBSERVATION_V2') return;
     const {accountId, accountProfileId, latestList} = event.data;
-    accountSeen = (platform === 'douyin' ? /^[1-9]\d{0,29}$/ : /^[a-f0-9]{24}$/).test(accountId || '');
+    accountSeen = (platform === 'wechat_channels' ? /^[\w.-][\w.@-]{0,119}$/ : platform === 'douyin' ? /^[1-9]\d{0,29}$/ : /^[a-f0-9]{24}$/).test(accountId || '');
     listSeen = Boolean(latestList);
     if (!accountSeen || !latestList) {
       snapshot = null;
