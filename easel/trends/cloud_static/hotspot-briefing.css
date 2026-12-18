@@ -630,3 +630,106 @@
 .ranked-topic.is-secondary-card[aria-pressed="true"] {
   background: #eaf5f6;
 }
+
+.tag-curated-picked {
+  background: #ecfdf5;
+  color: #047857;
+  border: 1px solid #6ee7b7;
+  font-size: .73rem;
+  padding: 1px 7px;
+  border-radius: 4px;
+  font-weight: 700;
+}
+
+.tag-official-hit {
+  background: #fff7ed;
+  color: #c2410c;
+  border: 1px solid #fdba74;
+  font-size: .73rem;
+  padding: 1px 7px;
+  border-radius: 4px;
+  font-weight: 700;
+}
+
+.briefing-official-strip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 8px 14px;
+  background: #fffaf5;
+  border-bottom: 1px solid #fed7aa;
+  font-size: .8rem;
+}
+
+.briefing-official-strip[hidden] {
+  display: none !important;
+}
+
+.briefing-official-label {
+  font-weight: 700;
+  color: #9a3412;
+}
+
+.briefing-official-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid #fdba74;
+  background: #ffffff;
+  color: #9a3412;
+  font-size: .77rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.briefing-official-chip[aria-pressed="true"] {
+  background: #ea580c;
+  border-color: #ea580c;
+  color: #ffffff;
+}
+
+.briefing-official-link {
+  margin-left: auto;
+  font-size: .77rem;
+  font-weight: 700;
+  color: #0f766e;
+  text-decoration: none;
+}
+
+.briefing-official-link:hover {
+  text-decoration: underline;
+}
+
+.briefing-curate-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid #0f766e;
+  background: #ffffff;
+  color: #0f766e;
+  font-size: .77rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.briefing-curate-btn:hover {
+  background: #f0fdfa;
+}
+
+.briefing-curate-btn[aria-pressed="true"] {
+  background: #047857;
+  border-color: #047857;
+  color: #ffffff;
+}
+
+.select-curate-angle[aria-pressed="true"] {
+  background: #ecfdf5 !important;
+  border-color: #34d399 !important;
+  color: #047857 !important;
+  font-weight: 700;
+}

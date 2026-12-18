@@ -284,6 +284,34 @@ def _select_topic_for_branch_account(
     has_prof = db.execute(
         "SELECT 1 FROM sqlite_master WHERE type='table' AND name='desk_ai_topic_profiles'"
     ).fetchone()
+    has_prof_tier = False
+    if has_prof:
+        p_cols = {str(r[1]) for r in db.execute("PRAGMA table_info(desk_ai_topic_profiles)").fetchall()}
+        has_prof_tier = "editorial_tier" in p_cols
+        for vr in db.execute(
+            f"SELECT topic_id FROM desk_ai_topic_profiles WHERE curated_eligible = 0{''' OR editorial_tier IN ('X', 'C')''' if has_prof_tier else ''}"
+        ).fetchall():
+            dismissed_ids.add(int(vr["topic_id"]))
+    if has_eval:
+        for er in db.execute("SELECT topic_id FROM desk_ai_evaluated_topics WHERE eligible = 0").fetchall():
+            dismissed_ids.add(int(er["topic_id"]))
+
+    curated_boost_tids: set[int] = set()
+    has_curated = db.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='desk_curated_topics'"
+    ).fetchone()
+    if has_curated:
+        for cr in db.execute(
+            "SELECT topic_id, member_topic_ids_json FROM desk_curated_topics WHERE active = 1 AND org IN ('总部', ?) AND selected_at >= ?",
+            (org, cutoff_48h),
+        ).fetchall():
+            if cr["topic_id"] is not None:
+                curated_boost_tids.add(int(cr["topic_id"]))
+            try:
+                for mid in json.loads(cr["member_topic_ids_json"] or "[]"):
+                    curated_boost_tids.add(int(mid))
+            except Exception:
+                pass
 
     if has_ai_angles and has_eval:
         prof_join = "LEFT JOIN desk_ai_topic_profiles tp ON tp.topic_id = aa.topic_id" if has_prof else ""
@@ -322,7 +350,7 @@ def _select_topic_for_branch_account(
                 "title": title,
                 "summary": clean_env_labels(str(r["p_summary"] or r["anchor"] or "").strip()),
                 "account_bridge": clean_env_labels(str(r["reason"] or "").strip()),
-                "score": float(r["fit_score"] or 75.0),
+                "score": float(r["fit_score"] or 75.0) + (18.0 if tid in curated_boost_tids else 0.0),
             })
 
     # Priority 2: Verified 48h `desk_ai_topic_profiles` (`native_summary` / `web_verified`)
@@ -364,7 +392,7 @@ def _select_topic_for_branch_account(
                 "title": title,
                 "summary": full_sum[:600],
                 "account_bridge": "",
-                "score": 72.0 + min(kw_bonus, 21.0),
+                "score": 72.0 + min(kw_bonus, 21.0) + (18.0 if tid in curated_boost_tids else 0.0),
             })
         candidates.sort(key=lambda c: c["score"], reverse=True)
 

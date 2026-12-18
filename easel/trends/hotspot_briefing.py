@@ -24,6 +24,13 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 
 from .agent_studio_research import clean_env_labels, sanitize_external_url, web_search_enabled, zhipu_web_search
 from .archive import HOUR, HotspotArchive, PLATFORM_WEIGHTS, iso
+from .curated_topics import (
+    ensure_curated_topics_schema,
+    load_active_curated_lookup,
+    load_active_official_topics,
+    match_curated_entry_for_cluster,
+    match_official_topics_for_cluster,
+)
 from .desk import EditorialDesk
 from .llm_client import ContentSafetyFilterError, LLMError, call_llm_json, llm_config
 
@@ -40,7 +47,7 @@ MAX_FOCUS_EVENTS = 14
 MAX_FOCUS_EVERGREEN = 12
 MIN_FOCUS_FLOOR = 5
 CARRYOVER_AGE_HOURS = 18
-DIGEST_VERSION = 6
+DIGEST_VERSION = 7
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS desk_ai_topic_profiles (
@@ -50,6 +57,7 @@ CREATE TABLE IF NOT EXISTS desk_ai_topic_profiles (
     recheck_count INTEGER NOT NULL DEFAULT 0,
     curated_eligible INTEGER NOT NULL CHECK(curated_eligible IN (0, 1)) DEFAULT 1,
     content_kind TEXT NOT NULL DEFAULT '',
+    editorial_tier TEXT NOT NULL DEFAULT '',
     tracks_json TEXT NOT NULL DEFAULT '[]',
     suggested_tag TEXT NOT NULL DEFAULT '',
     one_liner TEXT NOT NULL DEFAULT '',
@@ -190,42 +198,44 @@ STAGE2_TAG_MERGE_PROMPT = """你是内容团队主编，正在把午会热点看
   }
 }"""
 
-STAGE25_EDITORIAL_GATE_PROMPT = """你是健康与健康险内容团队的「午会总编」，负责把 24 小时全部候选事件簇摆在同一张审稿台上横向对比，做最终把关，确保团队 10~15 分钟午会只看真正高价值的真热点，同时绝不漏掉核心业务好题。
+STAGE25_EDITORIAL_GATE_PROMPT = """你是健康与健康险内容团队的「午会总编」，负责把 24 小时全部候选事件簇摆在同一张审稿台上横向对比，做最终把关，确保团队 10~15 分钟午会只看真正高价值且**高度懂人性、顺应大众舆论情绪重心**的真热点，绝不让生硬冷血的“硬切”上桌，同时绝不漏掉核心业务好题。
 
-输入是已初步聚类的热点簇列表（每项含 `p` 簇ID、`title` 标题、`k` 当前分档、`t` 标签、`fact` 已核实新闻事实背景、`angle` 候选切口，以及客观热度指标 `in_board` 是否仍在榜、`plats` 跨平台数、`fold` 已折叠衍生词条数、`heat` 当前热度）。
+输入是已初步聚类的热点簇列表（每项含 `p` 簇ID、`title` 标题、`k` 当前分档、`t` 标签、`fact` 已核实新闻事实背景、`mood` 评论区舆论关注焦点、`angles` 当前候选切口，以及客观热度指标 `in_board` 是否仍在榜、`plats` 跨平台数、`fold` 已折叠衍生词条数、`heat` 当前热度）。
 
-请结合每条的 **`fact` 真实新闻实质**（绝不只看标题字面盲猜！），一次性完成以下 3 项总编裁决：
+请结合每条的 **`fact` 真实新闻实质 + `mood` 大众情绪重心 + `angles` 切口体感**（绝不只看标题字面盲猜！），一次性完成以下 3 项总编裁决：
 
 【一、跨批同事件补合并（`merge_into`）】：
 - 检查全表是否有两个不同的簇 `p` 其实属于**同一场正在发生的具体新闻事件**（例如因分批处理拆开的两条同轮寒潮强降雪预警与暴雪原因簇）。
-- 只有**同一场具体灾害、同一桩具体案件或同一当事主体**的不同进展才能把次要簇的 `"merge_into"` 填为目标主簇的整数 `p`（主簇自身填 `null`）。若是**不同主播爆料、不同地域独立案件或同领域的两件独立话题**（例如网红连麦谈假牛肉 vs 某地查处濒死病猪案 vs 另一地历史判刑案），属于不同事件，**严禁合并，必须保持 `null`！**严禁把悲剧禁蹭类（`"X"`）与正常事件合并！
+- 只有**同一场具体灾害、同一桩具体案件或同一当事主体**的不同进展才能把次要簇的 `"merge_into"` 填为目标主簇的整数 `p`（主簇自身填 `null`）。若是**不同主播爆料、不同地域独立案件或同领域的两件独立话题**（例如网红连麦谈假牛肉 vs 某地查处濒死病猪案 vs 另一地历史判刑案），属于不同事件，**严禁合并，必须保持 `null`！**严禁把淘汰类（`"X"`）与正常事件合并！
 
 【二、基于新闻事实复核时效分档（`k`）】：
 - 核对 `fact`：有明确近期发生时间、具体病例/当事人物、具体地域灾情、企业处罚、新政策/年底清零节点的填 `"event"`；
 - 若 `fact` 实质是无特定新闻节点的通用医学常识、日常防烫/控糖/养生科普、通用社保规则问答或平台常驻泛话题（如《这种不疼的烫伤更凶险》《失业保险金一生只能领一次吗》《超日常美食教程速来get》），修正为 `"evergreen"`。
 
-【三、先验反例否决 → 选题价值四档定级（`tier`）与首屏精选配额（`focus`）】：
-必须先对照反例否决项核查 `fact` 新闻实质，再定档：
-1. **`"X"`（禁蹭悲剧 / 恶性事件 · 直接淘汰不展示）**：
-   - 幼童/成人失联寻人、凶杀命案、独居身亡/自杀、重大伤亡惨剧等**缺乏普适日常预防抓手、拿来做商业自媒体选题属于消费悲剧或引人反感**的事件（如《3岁女童失联超6日》《留学生长期独居身亡》），一律判 `"X"`（`focus` 必须为 `false`）。
-2. **`"C"`（字面错位 / 牵强硬蹭 / 娱乐琐事 · 严禁进首屏，收进底部次要折叠区）**：
-   - **字面错位非健康本意**：标题含身体/物品词但 `fact` 实质毫无健康/保障关系（如《考研考生须摘眼镜检查》实质是考场防作弊安检；《小学生把“我重生了”写进作文》是网文搞笑梗；《马拉松封路被指扰民》是市政交通投诉；《欧盟对TikTok开罚单》是海外平台监管）；
-   - **明星八卦无医学增量**：明星日常亮相、体重身材吐槽等无真实疾病诊疗/手术细节的娱乐词（如《汤唯二胎产后公开亮相》《明星称118斤在娱乐圈算胖》；注：若运动员/名人涉及真实临床手术或急症伤病如《接受左膝关节镜手术》《高烧坚持比赛伤病防护》则属于有效健康题，不判 C）；
-   - **猎奇吐槽与平台空泛口号**：吃播猎奇、高价水果吐槽、无营养玩梗或平台固定口号（如《韩国男人吃麻辣烫》《一颗苹果33元》《雪地霉豆腐》《靠近藏马熊被制止》《超日常美食教程速来get》）。
+【三、先验反人性否决（舆论主矛盾测试）→ 选题价值四档定级（`tier`）与首屏精选配额（`focus`）】：
+必须先对照反例否决项核查 **`fact` 事件主矛盾、`mood` 舆论愤怒点与 `angles` 切口是否严重错位**，再定档：
+1. **`"X"`（禁蹭悲剧 & 反人性情绪错位硬切 · 直接淘汰不展示）**：
+   - **重度悲剧**：幼童/成人失联寻人、凶杀命案、独居身亡/自杀、重大伤亡惨剧（如《3岁女童失联超6日》《留学生长期独居身亡》）；
+   - **反人性情绪错位硬切（人际恶意冲突 / 故意施暴 / 治安道德公愤硬切生理急救）**：对照 `mood` 与 `angles`——当大众舆论愤怒的主矛盾是**人际冲突施暴、仗势欺人只肯赔钱拒不道歉、道德谴责或治安纠纷维权**，而 `angles` 却冷血抽离附带伤情硬讲生理急救或理赔（典型反例：《高校女生向服务员泼热咖啡起初只愿赔钱》，公众愤怒于泼人不道歉仗势欺人，切口却硬讲《被热咖啡烫伤第一时间该做什么 / 烫伤冲水多久》，在评论区属毫无共情找骂的硬蹭！同理吵架扇耳光硬切冷敷、路怒打架硬切骨折急救），**一律判 `"X"`（`focus: false`）直接淘汰！**
+   - *(注意精准区分：若**并非人际恶意施暴冲突**，而是公共设施突发故障避险或居家取暖隐患，如《南京地铁故障烟雾紧急疏散》《几十元手搓保暖房太危险》，大众本就在关心如何避险自保，属于顺人性的安全好题，不判 X，正常判 `"A"`！)*
+2. **`"C"`（字面错位 / 罕见侵权纠纷硬编恐慌 / 娱乐猎奇琐事 · 严禁进首屏，收进底部次要折叠区）**：
+   - **罕见机构失职/法律侵权纠纷硬编日常恐慌清单**：事件本质是极小概率医院/机构行政过错追责赔偿，切口却硬编日常焦虑自查（如《医院抱错致两家错养孩子3年换回》舆论关注医院法律责任，切口却硬编《孩子体检血型不对劲别忽视 / 防抱错清单》，脱离普通人真实健康痛点，判 `"C"`！）；
+   - **字面错位非健康本意**：标题含身体/物品词但 `fact` 实质毫无健康/保障关系（如《考研考生须摘眼镜检查》是考场防作弊安检；《小学生把“我重生了”写进作文》是网文梗；《马拉松封路被指扰民》是交通投诉；《欧盟因成瘾性对TikTok开罚单》是海外平台反垄断监管）；
+   - **明星八卦无医学增量 & 猎奇空泛口号**：明星日常亮相、体重吐槽、吃播猎奇、高价水果吐槽或平台固定口号（如《汤唯二胎产后公开亮相》《明星称118斤算胖》《韩国男人吃麻辣烫》《一颗苹果33元》《超日常美食教程速来get》；注：运动员/名人真实临床手术或疾病康复如《接受左膝关节镜手术》《两岁半确诊自闭症》属有效健康题，正常判 `"A"`）。
    - 所有 `"C"` 档的 `focus` 必须为 `false`！
 3. **`"A"`（核心业务直切正题 · 团队王牌必看）**：
-   - `fact` 事件本身直接属于：① **真实疾病/急症病例警示、临床手术或体检早筛盲区**（如结肠多发息肉、儿童流感并发心肌炎、自闭症确诊、肝功能正常查出肝癌、膝关节镜手术）；② **医疗/医保基金监管/个人养老金抵税清零/商业保险/国家卫健规划等核心政策**；③ **重大食品安全曝光、外卖餐饮重罚或权威医学食养辟谣**（如濒死病猪案、幽灵外卖罚没4.17亿、冷泡茶毒素辟谣）；④ **当期大范围极端寒潮暴雪/高温灾害的防摔伤、防失温、防心脑血管急症**。
+   - `fact` 与 `mood` 大众关切本身就直接指向：① **真实疾病/急症病例警示、临床手术或体检早筛盲区**（如5岁男孩手肿10天发现骨折、4次胎停因染烫药水、结肠多发息肉、儿童流感心肌炎、自闭症早筛、左膝关节镜手术、癌症疫苗与早筛）；② **医疗/医保基金监管/个人养老金抵税清零/商业保险/国家卫健规划等核心政策**；③ **重大食品安全曝光、外卖餐饮重罚或权威食养辟谣**（如濒死病猪案、幽灵外卖罚没4.17亿、冷泡茶毒素辟谣）；④ **当期极端寒潮暴雪预警/公共突发故障的防摔伤、防失温、防心脑血管急症与现场避险**。
 4. **`"B"`（高共鸣自然软延展 · 仅当期高热在榜可进首屏）**：
-   - 虽非直接临床医疗或医保政策，但属大众强烈共鸣的**职场霸凌抑郁/过劳作息、家庭重症术后照护困境、中老年网购三无保健品防骗**等，能自然顺畅切入身心健康或家庭风险兜底且毫不违和。
+   - 大众强烈共鸣且切入身心健康毫不违和的**职场霸凌精神打压确诊抑郁/过劳作息、家庭重症术后照护困境、中老年网购三无保健品防骗**等。
 5. **强制首屏席位上限（Forced Ranking）**：
-   - 在全表横向比较后，`"event"` 类最多只能给 **12 个**（8~12 个最佳，宁缺毋滥）真正最值得今天午会讨论的 `"A"` 级正题或高热在榜 `"B"` 级好题标记 `"focus": true`；`"evergreen"` 类最多给 **10 个** 标记 `"focus": true`。
+   - 在全表横向比较后，`"event"` 类最多只能给 **12 个**（8~12 个最佳，宁缺毋滥）真正顺人性、高价值的 `"A"` 级正题或高热在榜 `"B"` 级好题标记 `"focus": true`；`"evergreen"` 类最多给 **10 个** 标记 `"focus": true`。
 
 仅输出严格紧凑的 JSON 对象（不要输出任何解释文字，输入中的每个 `p` 必须且只能出现一次）：
 {
   "reviews": [
     {"p": 101, "merge_into": null, "k": "event", "tier": "A", "focus": true},
     {"p": 102, "merge_into": 101, "k": "event", "tier": "A", "focus": false},
-    {"p": 103, "merge_into": null, "k": "event", "tier": "C", "focus": false}
+    {"p": 103, "merge_into": null, "k": "event", "tier": "X", "focus": false}
   ]
 }"""
 
@@ -242,6 +252,8 @@ def ensure_hotspot_briefing_schema(desk: EditorialDesk) -> None:
             cols = {str(r[1]) for r in db.execute("PRAGMA table_info(desk_ai_topic_profiles)").fetchall()}
             if "content_kind" not in cols:
                 db.execute("ALTER TABLE desk_ai_topic_profiles ADD COLUMN content_kind TEXT NOT NULL DEFAULT ''")
+            if "editorial_tier" not in cols:
+                db.execute("ALTER TABLE desk_ai_topic_profiles ADD COLUMN editorial_tier TEXT NOT NULL DEFAULT ''")
         if db_key != ":memory:":
             _SCHEMA_INITIALIZED_PATHS.add(db_key)
 
@@ -575,6 +587,16 @@ def _collect_spotlight_window_topics(
 
     merged: dict[int, dict[str, Any]] = {}
     angle_keys_by_tid: dict[int, set[tuple[str, int]]] = {}
+    ineligible_glm_tids: set[int] = set()
+    with archive.connect() as db:
+        has_eval = db.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='desk_ai_evaluated_topics'"
+        ).fetchone()
+        if has_eval:
+            ineligible_glm_tids = {
+                int(r["topic_id"])
+                for r in db.execute("SELECT topic_id FROM desk_ai_evaluated_topics WHERE eligible = 0").fetchall()
+            }
 
     for tr in query_tracks:
         spot_items = archive.spotlight(
@@ -587,6 +609,12 @@ def _collect_spotlight_window_topics(
         )
         for item in spot_items:
             tid = int(item["topic_id"])
+            raw_angles = list(item.get("grok_angles") or [])
+            if tid in ineligible_glm_tids:
+                # Purge revoked self-generated glm-* hard-pivot angles once Stage-1 marks eligible=0
+                raw_angles = [a for a in raw_angles if not str(a.get("run_id") or "").startswith("glm-")]
+                if not raw_angles:
+                    continue
             existing = merged.get(tid)
             if existing is None:
                 sigs = [
@@ -599,7 +627,7 @@ def _collect_spotlight_window_topics(
                     }
                     for s in (item.get("signals") or [])
                 ]
-                angles_copy = list(item.get("grok_angles") or [])
+                angles_copy = list(raw_angles)
                 angle_keys_by_tid[tid] = {(str(a.get("run_id")), int(a.get("result_index", 0))) for a in angles_copy}
                 merged[tid] = {
                     "topic_id": tid,
@@ -622,7 +650,7 @@ def _collect_spotlight_window_topics(
                     if gd not in existing["grok_directions"]:
                         existing["grok_directions"].append(gd)
                 seen_ak = angle_keys_by_tid.setdefault(tid, set())
-                for ang in item.get("grok_angles") or []:
+                for ang in raw_angles:
                     ak = (str(ang.get("run_id")), int(ang.get("result_index", 0)))
                     if ak not in seen_ak:
                         seen_ak.add(ak)
@@ -1489,22 +1517,28 @@ def _run_stage25_editorial_gate_lockfree(
         all_m = [pid, *rids]
         p_cand = cand_by_tid.get(pid) or {}
         p_prof = profiles_by_tid.get(pid) or {}
-        # Prefer verified what_happened / one_liner from primary or verified related donor
+        # Prefer verified what_happened / one_liner & public_focus from primary or verified related donor ([HIGH-3])
         fact_txt = clean_env_labels((p_prof.get("what_happened") or p_prof.get("one_liner") or "").strip())
-        if not fact_txt:
-            for r_tid in rids:
-                r_prof = profiles_by_tid.get(r_tid) or {}
+        mood_txt = clean_env_labels((p_prof.get("public_focus") or "").strip())
+        for r_tid in rids:
+            if fact_txt and mood_txt:
+                break
+            r_prof = profiles_by_tid.get(r_tid) or {}
+            if not fact_txt:
                 cand_fact = clean_env_labels((r_prof.get("what_happened") or r_prof.get("one_liner") or "").strip())
                 if cand_fact:
                     fact_txt = cand_fact
-                    break
+            if not mood_txt:
+                cand_mood = clean_env_labels((r_prof.get("public_focus") or "").strip())
+                if cand_mood:
+                    mood_txt = cand_mood
         if not fact_txt:
             fact_txt = clean_env_labels((p_cand.get("best_native_summary") or p_cand.get("title") or "").strip())
 
         plats: set[str] = set()
         in_board_any = False
         peak_h = 0.0
-        first_angle = ""
+        angles_sample: list[str] = []
         for m_tid in all_m:
             mc = cand_by_tid.get(m_tid)
             if not mc:
@@ -1518,8 +1552,10 @@ def _run_stage25_editorial_gate_lockfree(
             for h in mc.get("platform_headlines") or []:
                 if h.get("platform"):
                     plats.add(str(h["platform"]))
-            if not first_angle and mc.get("grok_angles"):
-                first_angle = clean_env_labels(str(mc["grok_angles"][0].get("angle") or ""))[:36]
+            for ga in mc.get("grok_angles") or []:
+                ang_s = clean_env_labels(str(ga.get("angle") or "")).strip()[:44]
+                if ang_s and ang_s not in angles_sample and len(angles_sample) < 2:
+                    angles_sample.append(ang_s)
 
         item_row: dict[str, Any] = {
             "p": pid,
@@ -1532,8 +1568,10 @@ def _run_stage25_editorial_gate_lockfree(
             "fold": len(rids),
             "heat": round(peak_h, 1),
         }
-        if first_angle:
-            item_row["angle"] = first_angle
+        if mood_txt:
+            item_row["mood"] = mood_txt[:72]
+        if angles_sample:
+            item_row["angles"] = angles_sample
         review_inputs.append(item_row)
 
     def _validate_reviews_coverage(parsed_obj: dict, expected_count: int) -> list[dict]:
@@ -1561,20 +1599,33 @@ def _run_stage25_editorial_gate_lockfree(
             raise LLMError(f"Stage-2.5 review coverage too low ({len(matched_p)}/{expected_count})")
         return revs
 
+    def _call_stage25_with_safety_bisect(batch: list[dict[str, Any]], timeout_sec: int) -> tuple[list[dict], str]:
+        try:
+            p_obj, m_name = call_llm_json(
+                STAGE25_EDITORIAL_GATE_PROMPT,
+                {"clusters": batch},
+                max_tokens=16000 if len(batch) > 20 else 10000,
+                timeout=timeout_sec,
+                thinking=False,
+                reasoning_effort="minimal",
+                allow_model_fallback=False,
+                required_keys=("reviews",),
+                purpose="hotspot_briefing_editorial",
+            )
+            return _validate_reviews_coverage(p_obj, len(batch)), m_name
+        except ContentSafetyFilterError:
+            if len(batch) <= 1:
+                only = batch[0]
+                LOGGER.warning("Stage-2.5 safety filter isolated single cluster p=%s", only["p"])
+                return [{"p": only["p"], "merge_into": None, "k": only["k"], "tier": "C", "focus": False}], "safety-filter"
+            mid_idx = len(batch) // 2
+            left_revs, m_left = _call_stage25_with_safety_bisect(batch[:mid_idx], min(timeout_sec, 65))
+            right_revs, m_right = _call_stage25_with_safety_bisect(batch[mid_idx:], min(timeout_sec, 65))
+            return left_revs + right_revs, (m_left if m_left != "safety-filter" else m_right)
+
     try:
         # Note: GLM-5.3-Flash always runs thinking={"type":"enabled"}; minimal effort completes 70+ clusters in ~50s without 10k-token timeout
-        parsed, used_model = call_llm_json(
-            STAGE25_EDITORIAL_GATE_PROMPT,
-            {"clusters": review_inputs},
-            max_tokens=16000,
-            timeout=95,
-            thinking=False,
-            reasoning_effort="minimal",
-            allow_model_fallback=False,
-            required_keys=("reviews",),
-            purpose="hotspot_briefing_editorial",
-        )
-        raw_reviews = _validate_reviews_coverage(parsed, len(clusters))
+        raw_reviews, used_model = _call_stage25_with_safety_bisect(review_inputs, 95)
         refined = apply_editorial_reviews_to_clusters(
             clusters,
             raw_reviews,
@@ -1582,49 +1633,23 @@ def _run_stage25_editorial_gate_lockfree(
             verified_by_tid=verified_by_tid,
         )
         return refined, used_model, True
-    except (ContentSafetyFilterError, LLMError) as first_exc:
+    except LLMError as first_exc:
         if stop is not None and stop.is_set():
             return clusters, "", False
-        is_safety = isinstance(first_exc, ContentSafetyFilterError)
-        LOGGER.warning("Stage-2.5 full pass retrying (safety=%s, count=%d): %s", is_safety, len(review_inputs), first_exc)
-        retry_inputs = (
-            [{**row, "fact": row["title"]} for row in review_inputs]
-            if is_safety
-            else review_inputs
-        )
+        LOGGER.warning("Stage-2.5 full pass retrying (count=%d): %s", len(review_inputs), first_exc)
         try:
-            if len(retry_inputs) > 16 and not is_safety:
-                mid = len(retry_inputs) // 2
+            if len(review_inputs) > 16:
+                mid = len(review_inputs) // 2
                 combined_reviews: list[dict] = []
                 used_model2 = ""
-                for chunk in (retry_inputs[:mid], retry_inputs[mid:]):
-                    p_chunk, m_chunk = call_llm_json(
-                        STAGE25_EDITORIAL_GATE_PROMPT,
-                        {"clusters": chunk},
-                        max_tokens=10000,
-                        timeout=65,
-                        thinking=False,
-                        reasoning_effort="minimal",
-                        allow_model_fallback=False,
-                        required_keys=("reviews",),
-                        purpose="hotspot_briefing_editorial",
-                    )
-                    combined_reviews.extend(_validate_reviews_coverage(p_chunk, len(chunk)))
-                    used_model2 = m_chunk or used_model2
+                for chunk in (review_inputs[:mid], review_inputs[mid:]):
+                    c_revs, m_chunk = _call_stage25_with_safety_bisect(chunk, 65)
+                    combined_reviews.extend(c_revs)
+                    if m_chunk and m_chunk != "safety-filter":
+                        used_model2 = m_chunk
                 raw_reviews2 = combined_reviews
             else:
-                parsed2, used_model2 = call_llm_json(
-                    STAGE25_EDITORIAL_GATE_PROMPT,
-                    {"clusters": retry_inputs},
-                    max_tokens=16000,
-                    timeout=75,
-                    thinking=False,
-                    reasoning_effort="minimal",
-                    allow_model_fallback=False,
-                    required_keys=("reviews",),
-                    purpose="hotspot_briefing_editorial",
-                )
-                raw_reviews2 = _validate_reviews_coverage(parsed2, len(retry_inputs))
+                raw_reviews2, used_model2 = _call_stage25_with_safety_bisect(review_inputs, 75)
             refined2 = apply_editorial_reviews_to_clusters(
                 clusters,
                 raw_reviews2,
@@ -1632,7 +1657,7 @@ def _run_stage25_editorial_gate_lockfree(
                 verified_by_tid=verified_by_tid,
             )
             return refined2, used_model2, True
-        except (ContentSafetyFilterError, LLMError) as second_exc:
+        except LLMError as second_exc:
             LOGGER.warning("Stage-2.5 editorial gatekeeper degraded gracefully: %s", second_exc)
             return clusters, "", False
 
@@ -2079,9 +2104,11 @@ def run_hourly_briefing_pipeline(
             raw_top_ok = True
             raw_top_model = existing_digests["raw_top"]["model"] or "preserved"
 
-        # Backfill AI-inferred content_kind (post-Stage-2.5 refinement!) onto desk_ai_topic_profiles
+        # Backfill AI-inferred content_kind & Stage-2.5 editorial_tier onto desk_ai_topic_profiles ([BLOCKER-1])
         kind_updates: list[tuple[str, int]] = []
+        tier_updates: list[tuple[str, int, int]] = []
         seen_ku: set[int] = set()
+        seen_tu: set[int] = set()
         for cl_group, group_ok, model_used in (
             (main_clusters, main_cluster_ok, main_model),
             (ai_clusters, ai_ok, ai_model),
@@ -2097,6 +2124,16 @@ def run_hourly_briefing_pipeline(
                     if m_tid not in seen_ku:
                         seen_ku.add(m_tid)
                         kind_updates.append((k_val, int(m_tid)))
+        if main_editorial_ok and main_model:
+            for cl in main_clusters:
+                t_val = normalize_editorial_tier(cl.get("tier"), fallback="")
+                if not t_val:
+                    continue
+                cur_elig = 0 if t_val == "X" else 1
+                for m_tid in (cl["primary_id"], *cl["related_ids"]):
+                    if m_tid not in seen_tu:
+                        seen_tu.add(m_tid)
+                        tier_updates.append((t_val, cur_elig, int(m_tid)))
 
         curated_model = (main_model or ai_model) if (main_ok and ai_ok) else ""
         raw_saved_model = raw_top_model if raw_top_ok else ""
@@ -2117,6 +2154,11 @@ def run_hourly_briefing_pipeline(
                 db.executemany(
                     "UPDATE desk_ai_topic_profiles SET content_kind = ? WHERE topic_id = ?",
                     kind_updates,
+                )
+            if tier_updates:
+                db.executemany(
+                    "UPDATE desk_ai_topic_profiles SET editorial_tier = ?, curated_eligible = ? WHERE topic_id = ?",
+                    tier_updates,
                 )
             db.executemany("""
                 INSERT INTO desk_ai_window_digests(snapshot_id, mode, clusters_json, model, created_at)
@@ -2381,9 +2423,11 @@ def load_window_briefing_sql_only(
     mode: BriefingMode = "curated",
     track_filter: BriefingTrack = "main",
     platform_filter: str | None = None,
+    viewer_org: str = "总部",
 ) -> dict[str, Any]:
     """100% pure SQLite read endpoint: preserves original Grok/spotlight tracks & angles + overlays AI clustering, event/evergreen kind, news context, event sorting & mini trends."""
     ensure_hotspot_briefing_schema(desk)
+    ensure_curated_topics_schema(desk)
     archive = desk.archive
     hours = max(1, min(int(hours or 24), 168))
 
@@ -2406,6 +2450,7 @@ def load_window_briefing_sql_only(
                 "trend_meta": None,
                 "themes": [],
                 "items": [],
+                "active_official_topics": [],
                 "total_clusters": 0,
                 "related_folded_count": 0,
             }
@@ -2516,6 +2561,8 @@ def load_window_briefing_sql_only(
                 WHERE mode = ? AND snapshot_id BETWEEN ? AND ?
                 ORDER BY snapshot_id DESC
             """, (mode, period_start, effective_snap)).fetchall()
+        active_officials = load_active_official_topics(db, platform_filter=platform_filter)
+        curated_lookup = load_active_curated_lookup(db, viewer_org=viewer_org)
 
     ordered_ids = [
         tid
@@ -2568,7 +2615,12 @@ def load_window_briefing_sql_only(
         prof = profiles_by_tid.get(tid)
         fallback_tag = normalize_dynamic_tag(prof.get("suggested_tag") if prof else "", fallback="热点速览")
         fallback_k = normalize_content_kind(prof.get("content_kind") if prof else "", fallback="")
-        projected_groups.append(([tid], fallback_tag, fallback_k, "", False))
+        fallback_tier = (
+            "X"
+            if (prof and int(prof.get("curated_eligible", 1)) == 0)
+            else normalize_editorial_tier(prof.get("editorial_tier") if prof else "", fallback="")
+        )
+        projected_groups.append(([tid], fallback_tag, fallback_k, fallback_tier, False))
 
     if mode == "curated":
         projected_groups = [grp for grp in projected_groups if grp[3] != "X"]
@@ -2726,7 +2778,18 @@ def load_window_briefing_sql_only(
             elif cluster_tier == "B":
                 tier_bonus = 3.5 + (2.5 if cluster_ai_focus else 0.0)
 
-        raw_event_score = peak_heat + fold_bonus + plat_bonus + board_bonus + angle_bonus + tier_bonus
+        official_hits = match_official_topics_for_cluster(
+            title=primary_card["title"],
+            dynamic_tag=primary_card["dynamic_tag"],
+            angles=[str(a.get("angle") or "") for a in combined_angles],
+            editorial_tier=cluster_tier,
+            active_officials=active_officials,
+            cluster_platforms=distinct_plats,
+        )
+        curated_hit = match_curated_entry_for_cluster(ordered_members, curated_lookup)
+        official_bonus = 12.0 if (mode == "curated" and official_hits and cluster_tier not in ("C", "X")) else 0.0
+
+        raw_event_score = peak_heat + fold_bonus + plat_bonus + board_bonus + angle_bonus + tier_bonus + official_bonus
         if mode == "curated" and cluster_tier == "C":
             carry_mult = 0.25 if is_carryover else 0.35
             event_score = round(raw_event_score * carry_mult, 2)
@@ -2785,6 +2848,9 @@ def load_window_briefing_sql_only(
                 or peak_heat >= 2.5
             )
 
+        if mode == "curated" and official_hits and cluster_tier not in ("C", "X"):
+            focus_eligible = True
+
         primary_card["platform_headlines"] = combined_headlines
         primary_card["related_items"] = related_cards
         primary_card["related_count"] = len(related_cards)
@@ -2797,6 +2863,14 @@ def load_window_briefing_sql_only(
         primary_card["carryover_status"] = carryover_status
         primary_card["editorial_tier"] = cluster_tier or ("B" if mode == "curated" else "")
         primary_card["ai_focus"] = cluster_ai_focus
+        primary_card["official_topics"] = official_hits
+        primary_card["is_curated_library"] = bool(curated_hit)
+        primary_card["curated_library_id"] = int(curated_hit["id"]) if curated_hit else None
+        primary_card["curated_selected_angles"] = [
+            str(a.get("angle") or "")
+            for a in (curated_hit["selected_angles"] if curated_hit else [])
+            if isinstance(a, dict) and a.get("angle")
+        ]
         primary_card["_focus_eligible"] = focus_eligible
         primary_card["is_focus"] = True
         for rc in related_cards:
@@ -2889,7 +2963,7 @@ def load_window_briefing_sql_only(
             overflow_elig = diversified_elig[cap:]
             secondary_cards = sorted(
                 [*overflow_elig, *non_eligible],
-                key=lambda c: (-bool(c["grok_angles"]), -float(c["event_score"]), -int(c["in_board"]), int(c["topic_id"])),
+                key=lambda c: (-float(c["event_score"]), -int(c["in_board"]), -bool(c["grok_angles"]), int(c["topic_id"])),
             )
 
             for fc in focus_cards:
@@ -2932,6 +3006,25 @@ def load_window_briefing_sql_only(
 
     themes_summary = sorted(tag_stats.values(), key=lambda x: (-x["clusters"], -x["total"], x["theme_key"]))
 
+    official_hit_counts: dict[int, int] = {}
+    for card in items_out:
+        for off in card.get("official_topics") or []:
+            oid = int(off["id"])
+            official_hit_counts[oid] = official_hit_counts.get(oid, 0) + 1
+    official_summary = [
+        {
+            "id": off["id"],
+            "platform": off["platform"],
+            "platform_label": off["platform_label"],
+            "tag_name": off["tag_name"],
+            "display_tag": off["display_tag"],
+            "boost_note": off["boost_note"],
+            "expires_on": off["expires_on"],
+            "hit_count": official_hit_counts.get(int(off["id"]), 0),
+        }
+        for off in active_officials
+    ]
+
     return {
         "snapshot_id": requested_snap,
         "effective_snapshot_id": effective_snap,
@@ -2946,6 +3039,7 @@ def load_window_briefing_sql_only(
         "trend_meta": trend_meta,
         "themes": themes_summary,
         "items": items_out,
+        "active_official_topics": official_summary,
         "total_clusters": len(items_out),
         "related_folded_count": related_folded_count,
     }
@@ -2962,7 +3056,7 @@ def hotspot_briefing_router(desk: EditorialDesk, admin_dep) -> APIRouter:
         mode: BriefingMode = "curated",
         track: BriefingTrack = "main",
         platform: Annotated[str | None, Query(pattern=r"^[a-z0-9][a-z0-9_-]{0,63}$")] = None,
-        _actor: dict = Depends(admin_dep),
+        actor: dict = Depends(admin_dep),
     ):
         return load_window_briefing_sql_only(
             desk,
@@ -2971,6 +3065,7 @@ def hotspot_briefing_router(desk: EditorialDesk, admin_dep) -> APIRouter:
             mode=mode,
             track_filter=track,
             platform_filter=platform,
+            viewer_org=(actor.get("org") or "总部").strip() or "总部",
         )
 
     return router

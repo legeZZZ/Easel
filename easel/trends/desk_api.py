@@ -19,6 +19,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from .accounts_overview import accounts_overview_router
 from .agent_studio import agent_studio_router
 from .creations import generate_draft, grok_option, topic_options
+from .curated_topics import curated_topics_router
 from .desk import DeskError, EditorialDesk, PASSWORD_SETUP_SECONDS, SESSION_SECONDS
 from .editorial import Track
 from .hotspot_briefing import hotspot_briefing_router
@@ -471,6 +472,7 @@ def desk_router(desk: EditorialDesk, read_machine, team_owner_username: str = ""
     router.include_router(note_router(desk, account))
     router.include_router(accounts_overview_router(desk, admin_actor))
     router.include_router(hotspot_briefing_router(desk, admin_actor))
+    router.include_router(curated_topics_router(desk, admin_actor, team_owner))
     router.include_router(hotspot_dispatch_router(desk, admin_actor, hq_admin_actor))
     router.include_router(matrix_dashboard_router(desk, admin_actor, hq_admin_actor))
     router.include_router(matrix_funnel_router(desk, admin_actor))

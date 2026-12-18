@@ -180,6 +180,8 @@ class ThreeTierRbacAndMemberProvisionTests(unittest.TestCase):
                     f"{base}/accounts-overview",
                     f"{base}/dispatch",
                     f"{base}/sparks",
+                    f"{base}/curated-topics",
+                    f"{base}/official-topics",
                     f"{base}/platform-insights",
                     f"{base}/lingxi-report/topics",
                     f"{base}/team",

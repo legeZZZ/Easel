@@ -6,22 +6,24 @@
   <meta name="color-scheme" content="light">
   <title>AIMCN 运营工作台 · 热点雷达与矩阵看板</title>
   <link rel="stylesheet" href="/static/dashboard.css?v=briefing-6">
-  <link rel="stylesheet" href="/static/hotspot-briefing.css?v=briefing-9">
+  <link rel="stylesheet" href="/static/hotspot-briefing.css?v=briefing-10">
+  <link rel="stylesheet" href="/static/curated-topics.css?v=curated-1">
   <link rel="stylesheet" href="/static/lingxi-report.css?v=1">
   <link rel="stylesheet" href="/static/overview-boards.css?v=overview-boards-4">
   <link rel="stylesheet" href="/static/enterprise-hub.css?v=enterprise-hub-4">
   <link rel="stylesheet" href="/static/matrix-funnel.css?v=3">
   <link rel="stylesheet" href="/static/agent-studio.css?v=agent-studio-5">
-  <script defer src="/static/dashboard.js?v=briefing-8"></script>
-  <script defer src="/static/hotspot-briefing.js?v=briefing-9"></script>
+  <script defer src="/static/dashboard.js?v=briefing-9"></script>
+  <script defer src="/static/hotspot-briefing.js?v=briefing-10"></script>
+  <script defer src="/static/curated-topics.js?v=curated-1"></script>
   <script defer src="/static/matrix.js?v=rbac-1"></script>
   <script defer src="/static/xhs-notes.js?v=channels-2"></script>
   <script defer src="/static/lingxi-report.js?v=1"></script>
   <script defer src="/static/overview-boards.js?v=overview-boards-4"></script>
   <script defer src="/static/matrix-funnel.js?v=4"></script>
   <script defer src="/static/enterprise-hub.js?v=enterprise-hub-8"></script>
-  <script defer src="/static/agent-studio.js?v=agent-studio-13"></script>
-  <script defer src="/static/publishing-accounts.js?v=rbac-1"></script>
+  <script defer src="/static/agent-studio.js?v=agent-studio-14"></script>
+  <script defer src="/static/publishing-accounts.js?v=rbac-2"></script>
   <script defer src="/static/member-admin.js?v=rbac-2"></script>
   <script defer src="/static/desk.js?v=briefing-1"></script>
 </head>
@@ -67,6 +69,7 @@
         <a href="#matrix-dashboard" id="matrix-dashboard-link" hidden>矩阵看板</a>
         <a href="#hotspot-dispatch" id="hotspot-dispatch-link" hidden>热点分配一览</a>
         <a href="#spark-studio" id="spark-studio-link" hidden>火种工坊</a>
+        <a href="#curated-topics" id="curated-topics-link" hidden>精选话题库</a>
         <a href="#platform-insights" id="platform-insights-link" hidden>平台洞察</a>
         <a href="#hotspot-workspace" id="hotspot-link">热点走势</a>
         <a href="#accounts-overview" id="accounts-overview-link" hidden>小红书紧凑表</a>
@@ -127,6 +130,7 @@
       <div class="main-grid">
         <section class="surface ranking" aria-labelledby="ranking-title">
           <div class="section-head"><div><h2 id="ranking-title">健康 + 保险切入热点</h2><p id="ranking-caption"></p></div><button id="archive-toggle" type="button" class="quiet" hidden>查看归档原榜</button></div>
+          <div id="briefing-official-strip" class="briefing-official-strip" hidden></div>
           <div id="briefing-kind-switch" class="briefing-kind-switch" role="group" aria-label="热点时效类型">
             <button type="button" data-kind="event" aria-pressed="true"><span>🔥 时效热点事件</span><small id="kind-count-event"></small></button>
             <button type="button" data-kind="evergreen" aria-pressed="false"><span>🌿 常青科普话题</span><small id="kind-count-evergreen"></small></button>
@@ -581,6 +585,21 @@
           </div>
           <p id="eh-spark-status" class="eh-status" role="status"></p>
           <div id="eh-spark-root" class="eh-panel"></div>
+        </section>
+
+        <section id="curated-topics" class="ct-panel" hidden aria-labelledby="curated-topics-title">
+          <div class="ct-head">
+            <div>
+              <h1 id="curated-topics-title" tabindex="-1">精选话题库</h1>
+              <p class="ct-head-sub">从每日午会热点一键选入 · 超级管理员配置平台官方扶持话题 · 自动同步至图文创作首屏推荐</p>
+            </div>
+            <div class="ct-head-actions">
+              <button type="button" id="ct-go-briefing-btn" class="ct-btn">去「热点走势」挑题 →</button>
+              <button type="button" id="ct-refresh-btn" class="ct-btn">刷新</button>
+            </div>
+          </div>
+          <p id="ct-status" class="ct-status" role="status" hidden></p>
+          <div id="ct-root" class="ct-panel"></div>
         </section>
 
         <section id="platform-insights" class="eh-panel" hidden aria-labelledby="platform-insights-title">

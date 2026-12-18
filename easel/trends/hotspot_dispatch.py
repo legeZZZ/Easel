@@ -47,6 +47,7 @@ TOKEN_SPLIT = re.compile(r"[\s,，。、/·|；;：:（）()\-]+")
 VALID_AI_CATEGORIES = ("AI科普", "AI讲解", "AI工具", "AI产业", "AI生活")
 VALID_INSURANCE_CATEGORIES = tuple(INSURANCE_CATEGORIES.values())
 MAX_ANGLES_PER_ITEM = 12
+STAGE1_EVAL_VERSION = 2
 
 AUDIENCE_LABELS: dict[str, str] = {
     leaf_id: leaf_label
@@ -67,21 +68,28 @@ BANNED_ANGLE_PATTERNS = re.compile(
 )
 
 STAGE1_SYSTEM_PROMPT = """你是健康与保险内容矩阵的总编，负责对跨平台实时热榜做第一轮选题准入筛选。
-核心目标：宁缺毋滥，只放行真正适合【健康赛道】或【保险赛道】（以及少量明确属于课外【AI赛道】）的内容选题。
+核心目标：宁缺毋滥、高度懂人性与舆论体感，只放行真正适合【健康赛道】或【保险赛道】（以及少量明确属于课外【AI赛道】）且顺应读者真实情绪重心的好题。
 
-一、准入标准（eligible = true）：
-1. 直接相关：
-   - health（健康赛道）：疾病/症状预警、急救避险、饮食营养与食养、睡眠作息、运动损伤防护、慢病管理、体检早筛、就医挂号常识、节气养生、居家健康卫生（含养宠家庭卫生健康）。
-   - insurance（保险赛道）：医保新政/异地就医/家庭共济、商业医疗险/重疾险/意外险、理赔争议案例、家庭大病医疗费用规划、养老长护保障。
+一、准入标准（eligible = true，必须先通过「舆论主矛盾对齐测试」）：
+- **舆论主矛盾对齐测试（黄金标尺）**：普通读者刷到这条热搜（结合 `title` 与 `summary`）时，他心里真正关心、担忧或想替自己与家人确认的核心问题，必须本身就是**「疾病症状早筛、急救避险自保、饮食日用健康避坑、职场身心过劳调理、或医疗医保养老保障」**。
+1. 核心直接相关：
+   - health（健康赛道）：真实疾病/临床手术/症状预警、公共场所或居家安全避险、食品安全曝光与饮食营养辟谣、睡眠作息与职场抑郁过劳、运动损伤防护、慢病管理、体检早筛、节气养生。
+   - insurance（保险赛道）：医保新政/基金监管/异地就医/家庭共济、个人养老金税优、商业医疗险/重疾险/意外险、家庭大病医疗康复费用规划、养老长护保障。
    - ai（课外AI赛道）：仅当话题明确围绕人工智能、大模型、智能体或AI应用变革时才标记 "ai"。
-2. 社会/生活热点自然延展（必须具备真实生理、安全或医疗支出锚点 anchor）：
-   - 例如：极端天气/暴晒寒潮→热射病或心脑血管防护；名人公开病情→早筛信号与就医常识；职场过劳/久坐熬夜热议→身体预警自查；家庭食品安全/中毒事件→厨房避坑清单；户外徒步事故→失温与急救。
+2. 顺人性的社会/生活热点自然延展（大众本就在担心安全或健康风险）：
+   - 例如：极端暴雪寒潮/高温预警→防摔骨折与心脑血管防护；名人或运动员真实临床手术/公开病情→同款伤病早筛与就医常识；公共轨道交通突发故障疏散/劣质取暖神器安全隐患→现场避险自救；重大食安查处/外卖乱象→买菜点餐避坑清单。
 
-二、硬性剔除标准（eligible = false）：
-- 纯时政外交、军事冲突、宏观经济股价涨跌；
-- 纯娱乐明星绯闻八卦、综艺炒作、影视宣发（无明确医学/健康事实锚点）；
-- 重大刑事案件或伤亡灾难的强行蹭流量营销；
-- 纯体育赛事比分输赢、纯游戏电竞新闻。
+二、反人性硬切与无关话题一票否决（eligible = false，出现以下任一情形必须直接剔除，严禁抽离局部字眼硬编科普！）：
+1. **人际恶意冲突 / 故意施暴 / 治安纠纷附带伤情（严禁硬切急救！）**：
+   - 如《高校女生向服务员泼热咖啡只愿赔钱》《顾客店员口角动手》《路怒别车殴打》《街头/校园肢体冲突》。此类事件大众愤怒的主矛盾是**谴责施暴者态度、道德追责与劳动者尊严**，烫伤/擦伤只是人为冲突附带结果——**严禁冷血抽离伤情硬切“热咖啡烫伤冲水急救/外伤冷敷/意外险理赔”**（在评论区属毫无共情硬蹭流量）！
+2. **道德公愤 / 婚恋伦理狗血 / 极罕见机构行政失职侵权追责**：
+   - 如炫富翻车、出轨婆媳骂战、医院多年前行政失职抱错婴儿换回追责（大众关注医院侵权赔偿责任，**严禁硬编“孩子体检血型不对劲别忽视/防抱错清单”等制造荒谬焦虑的伪科普**）。
+3. **失联寻人 / 凶杀命案 / 自杀或独居身亡等重度悲剧**：
+   - 如《3岁女童失联》《留学生长期独居身亡》，缺乏普适日常预防抓手，严禁消费悲剧。
+4. **字面含身体/医疗/物品词但主矛盾完全无关**：
+   - 如《考研考生须摘眼镜检查》（防作弊安检）、《欧盟因成瘾性对TikTok开罚单》（海外跨国平台反垄断监管）、《马拉松封路被指扰民》（市政交通投诉）、《小学生把重生写进作文》；以及纯时政外交、军事冲突、宏观股价、纯体育比分输赢、游戏电竞。
+5. **纯娱乐明星八卦 / 猎奇吐槽（无真实临床诊疗事实）**：
+   - 如明星日常产后亮相、体重身材凡尔赛、高价水果刺客或吃播猎奇吐槽。
 
 三、传播广度（scope）：
 - "broad"：全民高共鸣大热点，可拆出饮食、反差辟谣、急救红线、就医清单、运动防护等 2~5 个完全不同维度供多账号错位创作。
@@ -126,6 +134,7 @@ STAGE2_SYSTEM_PROMPT = """你是小红书与短视频MCN矩阵的金牌主编，
    - 家庭热点封面/生活类账号：切一家老小高频生活场景痛点、居家实操防坑（含养宠家庭健康）；
    - 保险/医保类账号：只切医保报销条件、商保理赔材料清单、免责条款防坑。
 3. 数量上限：若话题 `scope` 为 `"vertical"`，最多选 1~2 个最对口账号；若 `scope` 为 `"broad"`，可选 2~5 个账号，但不同账号切入维度必须完全错开！若没有真正契合的账号，`matches` 返回空数组 `[]`。
+4. **反人性硬切兜底否决**：复核 `topic` 的标题与摘要，若事件主矛盾实为人际冲突泼洒殴打、道德公愤骂战、失联命案悲剧或极罕见机构行政失职纠纷（如泼热咖啡欺负店员、医院抱错婴儿追责），必须直接返回 `"matches": []`，绝不为任何账号强编急救或体检切口！
 
 二、切入角度与小红书标题规则（决定点击率与完播交付）：
 1. 为每个匹配账号生成 2 个备选切口（`angles`）：
@@ -208,6 +217,7 @@ CREATE TABLE IF NOT EXISTS desk_ai_evaluated_topics (
     stage2_status TEXT NOT NULL DEFAULT 'pending' CHECK(stage2_status IN ('pending', 'done', 'failed')),
     stage2_accounts_sig TEXT NOT NULL DEFAULT '',
     stage2_retries INTEGER NOT NULL DEFAULT 0,
+    eval_version INTEGER NOT NULL DEFAULT 1,
     evaluated_at REAL NOT NULL
 );
 CREATE INDEX IF NOT EXISTS desk_ai_evaluated_topics_snap
@@ -489,21 +499,41 @@ def collect_merged_topics(archive: HotspotArchive, snapshot_id: int, overrides: 
                 (snapshot_id,),
             ).fetchall()
         }
+        has_prof_tbl = db.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='desk_ai_topic_profiles'"
+        ).fetchone()
+        vetoed_profile_tids: set[int] = set()
+        if has_prof_tbl:
+            p_cols = {str(r[1]) for r in db.execute("PRAGMA table_info(desk_ai_topic_profiles)").fetchall()}
+            if "editorial_tier" in p_cols:
+                vetoed_profile_tids = {
+                    int(r["topic_id"])
+                    for r in db.execute(
+                        "SELECT topic_id FROM desk_ai_topic_profiles WHERE editorial_tier = 'X' OR curated_eligible = 0"
+                    ).fetchall()
+                }
 
     merged: dict[int, dict] = {}
     for track in ("health", "insurance", "ai"):
         for item in archive.spotlight(snapshot_id, track=track, workbench=True, include_angles=True):
             tid = int(item["topic_id"])
+            if tid in vetoed_profile_tids and overrides.get(tid) not in ("hot", "evergreen"):
+                continue
             eval_row = ai_eval_rows.get(tid)
+            raw_angles = list(item.get("grok_angles") or [])
+            if eval_row and not eval_row["eligible"]:
+                # Strip stale self-generated glm-* angles once Stage-1 revokes eligibility
+                raw_angles = [a for a in raw_angles if not str(a.get("run_id") or "").startswith("glm-")]
             has_external_angles = any(
                 not str(a.get("run_id") or "").startswith("glm-")
-                for a in (item.get("grok_angles") or [])
+                for a in raw_angles
             )
             if eval_row and not eval_row["eligible"] and not has_external_angles and overrides.get(tid) not in ("hot", "evergreen"):
                 continue
 
             enriched = {
                 **item,
+                "grok_angles": raw_angles,
                 "ai_eligible": bool(eval_row and eval_row["eligible"]),
                 "scope": eval_row["scope"] if eval_row else "broad",
                 "anchor": eval_row["anchor"] if eval_row else "",
@@ -512,7 +542,7 @@ def collect_merged_topics(archive: HotspotArchive, snapshot_id: int, overrides: 
             if pool is None:
                 continue
 
-            tagged_angles = [{**ang, "track": ang.get("track") or track} for ang in (item.get("grok_angles") or [])]
+            tagged_angles = [{**ang, "track": ang.get("track") or track} for ang in raw_angles]
             existing = merged.get(tid)
             if existing is None:
                 merged[tid] = {
@@ -542,6 +572,7 @@ def collect_merged_topics(archive: HotspotArchive, snapshot_id: int, overrides: 
         tid for tid, erow in ai_eval_rows.items()
         if erow["eligible"]
         and tid not in merged
+        and tid not in vetoed_profile_tids
         and overrides.get(tid) != "dismissed"
         and int(erow["first_snapshot_id"]) <= snapshot_id
         and int(erow["last_snapshot_id"]) >= snapshot_id - 168 * HOUR
@@ -1080,6 +1111,9 @@ class DispatchEngine:
         ensure_publishing_accounts_schema(self.archive)
         with self.desk.write() as db:
             db.executescript(SCHEMA)
+            cols = {str(r[1]) for r in db.execute("PRAGMA table_info(desk_ai_evaluated_topics)").fetchall()}
+            if "eval_version" not in cols:
+                db.execute("ALTER TABLE desk_ai_evaluated_topics ADD COLUMN eval_version INTEGER NOT NULL DEFAULT 1")
 
     def load_active_accounts(self, db, org_filter: str | None = None) -> list[dict]:
         rows = [dict(r) for r in db.execute("""
@@ -1211,6 +1245,19 @@ class DispatchEngine:
                 int(r["topic_id"]): dict(r)
                 for r in db.execute("SELECT * FROM desk_ai_evaluated_topics").fetchall()
             }
+            has_prof_tbl = db.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='desk_ai_topic_profiles'"
+            ).fetchone()
+            profile_context_by_tid: dict[int, str] = {}
+            if has_prof_tbl:
+                for pr in db.execute(
+                    "SELECT topic_id, what_happened, public_focus FROM desk_ai_topic_profiles WHERE what_happened != '' OR public_focus != ''"
+                ).fetchall():
+                    wh = (pr["what_happened"] or "").strip()
+                    pf = (pr["public_focus"] or "").strip()
+                    ctx_str = f"{wh} 舆论焦点：{pf}".strip() if pf else wh
+                    if ctx_str:
+                        profile_context_by_tid[int(pr["topic_id"])] = ctx_str[:220]
 
         if not raw_rows:
             return {"evaluated": 0, "new_eligible": 0, "model": None}
@@ -1251,6 +1298,8 @@ class DispatchEngine:
         to_screen: list[dict] = []
         fresh_last_snap_updates: list[tuple[int, int, int]] = []
         for tid, cand in candidates_map.items():
+            if tid in profile_context_by_tid and len(profile_context_by_tid[tid]) > len(cand["summary"]):
+                cand["summary"] = profile_context_by_tid[tid]
             has_summ = 1 if len(cand["summary"]) >= 20 else 0
             prev = existing_eval.get(tid)
             if prev is None:
@@ -1259,7 +1308,18 @@ class DispatchEngine:
             else:
                 if cand["last_snapshot_id"] > int(prev["last_snapshot_id"]) or cand["best_rank"] < int(prev["best_rank"]):
                     fresh_last_snap_updates.append((cand["last_snapshot_id"], min(cand["best_rank"], int(prev["best_rank"])), tid))
-                if (
+                prev_ver = int(prev.get("eval_version") or 1)
+                needs_version_upgrade = (
+                    prev_ver < STAGE1_EVAL_VERSION
+                    and prev["reject_reason"] != "safety_filter"
+                    and int(prev["eligible"]) == 1
+                    and cand["last_snapshot_id"] >= latest_snap - 72 * HOUR
+                )
+                if needs_version_upgrade:
+                    cand["recheck_count"] = int(prev["recheck_count"])
+                    cand["first_snapshot_id"] = min(cand["first_snapshot_id"], int(prev["first_snapshot_id"]))
+                    to_screen.append(cand)
+                elif (
                     int(prev["eligible"]) == 0
                     and prev["reject_reason"] != "safety_filter"
                     and int(prev["recheck_count"]) < 1
@@ -1368,6 +1428,7 @@ class DispatchEngine:
                     "pending" if eligible else "done",
                     "",
                     0,
+                    STAGE1_EVAL_VERSION,
                     now_ts,
                 ))
 
@@ -1405,13 +1466,14 @@ class DispatchEngine:
                 LOGGER.warning("Stage-1 save_inference skipped on conflict: %s", err)
 
         if evaluated_rows:
+            revoked_tids = [int(r[0]) for r in evaluated_rows if int(r[6]) == 0]
             with self.desk.write() as db:
                 db.executemany("""
                     INSERT INTO desk_ai_evaluated_topics(
                         topic_id, first_snapshot_id, last_snapshot_id, best_rank, has_summary, recheck_count,
                         eligible, tracks_json, scope, anchor, direction, category, base_angle, reject_reason,
-                        run_id, model, stage2_status, stage2_accounts_sig, stage2_retries, evaluated_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        run_id, model, stage2_status, stage2_accounts_sig, stage2_retries, eval_version, evaluated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     ON CONFLICT(topic_id) DO UPDATE SET
                         last_snapshot_id = MAX(desk_ai_evaluated_topics.last_snapshot_id, excluded.last_snapshot_id),
                         best_rank = MIN(desk_ai_evaluated_topics.best_rank, excluded.best_rank),
@@ -1425,15 +1487,29 @@ class DispatchEngine:
                         category = excluded.category,
                         base_angle = excluded.base_angle,
                         reject_reason = excluded.reject_reason,
-                        run_id = COALESCE(excluded.run_id, desk_ai_evaluated_topics.run_id),
+                        run_id = CASE
+                            WHEN excluded.eligible = 0 THEN NULL
+                            ELSE COALESCE(excluded.run_id, desk_ai_evaluated_topics.run_id)
+                        END,
                         model = excluded.model,
                         stage2_status = excluded.stage2_status,
                         stage2_accounts_sig = CASE
                             WHEN excluded.eligible = 1 THEN ''
                             ELSE desk_ai_evaluated_topics.stage2_accounts_sig
                         END,
+                        eval_version = excluded.eval_version,
                         evaluated_at = excluded.evaluated_at
                 """, evaluated_rows)
+                if revoked_tids:
+                    rev_json = json.dumps(revoked_tids)
+                    db.execute(
+                        "DELETE FROM desk_ai_account_angles WHERE topic_id IN (SELECT value FROM json_each(?))",
+                        (rev_json,),
+                    )
+                    db.execute(
+                        "DELETE FROM desk_account_dispatches WHERE topic_id IN (SELECT value FROM json_each(?)) AND state = 'ai'",
+                        (rev_json,),
+                    )
 
         new_eligible = sum(1 for r in evaluated_rows if r[6] == 1)
         return {"evaluated": len(evaluated_rows), "new_eligible": new_eligible, "model": used_model_final}

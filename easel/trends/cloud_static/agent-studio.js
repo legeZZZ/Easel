@@ -782,6 +782,8 @@ const agentStudio = (() => {
         source_kind: createMode,
         source_input: draftInputText.trim(),
         topic_id: createMode === 'hotspot' && selectedHotspot?.topic_id ? selectedHotspot.topic_id : null,
+        curated_topic_id: createMode === 'hotspot' && selectedHotspot?.curated_topic_id ? selectedHotspot.curated_topic_id : null,
+        official_tag: createMode === 'hotspot' && selectedHotspot?.official_tag ? selectedHotspot.official_tag : '',
         research_token: currentResearchToken,
         selected_angle: anglePayload,
         selected_title: finalTitle,
@@ -1439,11 +1441,18 @@ const agentStudio = (() => {
           item.type = 'button';
           if (selectedHotspot && selectedHotspot.title === hs.title) item.classList.add('selected');
 
+          const isOfficial = hs.source_type === 'official';
+          const isCurated = hs.source_type === 'curated';
           const isRealtime = hs.source_type === 'realtime';
+          const badgeTxt = isOfficial
+            ? `📢 ${hs.track_label || '平台官方扶持话题'}`
+            : (isCurated
+                ? `🎯 ${hs.track_label || '团队精选话题库'}`
+                : (isRealtime ? '🔥 今日实时热榜' : `📈 ${hs.track_label || '赛道高频热议'}`));
           const badge = el(
             'span',
-            isRealtime ? '🔥 今日实时热榜' : `📈 ${hs.track_label || '赛道高频热议'}`,
-            isRealtime ? 'as-hotspot-tag' : 'as-hotspot-tag track'
+            badgeTxt,
+            (isOfficial || isRealtime) ? 'as-hotspot-tag' : 'as-hotspot-tag track'
           );
           item.append(badge, el('span', hs.title, 'as-hotspot-title'));
 
@@ -2398,7 +2407,36 @@ const agentStudio = (() => {
         if (refreshed) currentPost = refreshed;
       }
 
-      setStatus('');
+      let prefilledMsg = '';
+      try {
+        const rawPrefill = sessionStorage.getItem('as_prefill_curated_topic');
+        if (rawPrefill) {
+          sessionStorage.removeItem('as_prefill_curated_topic');
+          const pf = JSON.parse(rawPrefill);
+          if (pf && pf.title) {
+            studioWorkMode = 'free_create';
+            createMode = 'hotspot';
+            selectedHotspot = {
+              topic_id: pf.topic_id || null,
+              curated_topic_id: pf.curated_topic_id || null,
+              official_tag: pf.official_tag || '',
+              source_type: pf.official_tag ? 'official' : 'curated',
+              track_label: pf.official_tag ? `官方扶持 #${pf.official_tag}` : '精选话题库带入',
+              title: pf.title,
+              news_summary: pf.summary || '',
+              account_bridge: pf.angle || '',
+            };
+            draftInputText = pf.angle ? `${pf.title}（建议切入方向：${pf.angle}）` : pf.title;
+            angleCandidates = [];
+            currentResearchBrief = null;
+            currentResearchToken = '';
+            currentPost = null;
+            prefilledMsg = `已带入精选话题「${pf.title.slice(0, 22)}」，点击下方「第一步」即可联网查证并按本号人设生成切入角度。`;
+          }
+        }
+      } catch {}
+
+      setStatus(prefilledMsg, prefilledMsg ? 'ok' : '');
       renderWorkspace();
       if (studioWorkMode === 'free_create') {
         ensureActiveTabRecommendationsLoaded();

@@ -68,6 +68,14 @@ from .agent_studio_visual import (
     normalize_visual_carrier,
 )
 from .archive import HotspotArchive, iso
+from .curated_topics import (
+    curated_and_official_cache_sig,
+    ensure_curated_topics_schema,
+    load_active_curated_lookup,
+    load_active_official_topics,
+    match_official_topics_for_cluster,
+    normalize_official_tag_name,
+)
 from .desk import DeskError, EditorialDesk
 from .editorial import headline_directions
 from .llm_client import ContentSafetyFilterError, LLMError, call_llm_json, llm_enabled_for_desk
@@ -224,8 +232,10 @@ HOTSPOT_MATCH_SYSTEM_PROMPT = """你是MCN矩阵金牌选题主编，专精【�
 - 实时热榜候选列表 `candidates`（每条包含 `topic_id`、`title` 以及新闻原文摘要 `news_summary` / `anchor`）。
 
 必须严格执行以下铁律：
-1. **读完 `news_summary` 真实新闻脉络，严格核对【目标人群 + 细分主题】双重契合度，宁缺毋滥（`fit_score >= 70` 才可入选）**：
+1. **读完 `news_summary` 真实新闻脉络，先过「人类共情与舆论主矛盾测试」，再核对【目标人群 + 细分主题】双重契合度，宁缺毋滥（`fit_score >= 70` 才可入选）**：
    - **坚决剔除无实质新闻事实的平台口号/营销话题标签**（如《超日常美食教程速来get》《今日份打卡》等空洞口号，一律剔除不选！）。
+   - **反人性硬切一票否决（绝对禁止入选！）**：凡事件主矛盾属于**人际恶意冲突/泼洒殴打/治安纠纷**（如向服务员泼热咖啡只愿赔钱、吵架动手——大众愤怒在施暴者态度，严禁冷血硬切烫伤冲水或外伤急救！）、**道德公愤骂战**、**失联寻人/独居身亡等悲剧**、或**极罕见医院/机构行政失职侵权追责**（如医院抱错婴儿换回），必须直接跳过不匹配！
+   - 若候选带有 `priority_source`（团队午会精选或平台官方扶持话题），在契合本号人设的前提下优先高分入选（`fit_score >= 76`）。
    - **坚决剔除受众年龄段或核心痛点错位的话题**：
      * 例如账号是「专注中老年健康养生」：只选与中老年健康防护、寒潮降温护心脑、长辈慢病调理、养老生活、睡眠护骨或全龄通用健康谣言辟谣有真实关联的新闻事件；严禁硬塞年轻打工人职场梗、游戏娱乐、纯厨房网红教程或少儿校园纠纷！
      * 例如账号是「儿童医疗险解读、推荐」：可入选包含真实儿童看诊/分诊年龄（如《178厘米儿子不满14岁还得挂儿科》）或校园运动受伤医药费垫付痛点（如《家长群接龙驱逐9岁转校生》原文起因系9岁小学生体育课手指骨折医药费垫付分歧）的新闻，切入少儿医疗险与学平险报销分工；严禁入选地震救援、炒锅开锅、大模型评测或无关老人摔倒事件！
@@ -518,6 +528,8 @@ def ensure_agent_studio_schema(desk: EditorialDesk) -> None:
             db.execute("ALTER TABLE desk_agent_posts ADD COLUMN bridge_mode TEXT NOT NULL DEFAULT ''")
         if "verifier_report_json" not in cols:
             db.execute("ALTER TABLE desk_agent_posts ADD COLUMN verifier_report_json TEXT NOT NULL DEFAULT '{}'")
+        if "curated_topic_id" not in cols:
+            db.execute("ALTER TABLE desk_agent_posts ADD COLUMN curated_topic_id INTEGER")
         db.execute(
             "CREATE INDEX IF NOT EXISTS desk_agent_posts_pub_acc ON desk_agent_posts(publishing_account_id, updated_at DESC)"
         )
@@ -1630,6 +1642,8 @@ class PostCreateInput(StudioInput):
     source_input: str = Field(min_length=2, max_length=3500)
     target_topic: str = Field(default="", max_length=200)
     topic_id: PositiveID | None = None
+    curated_topic_id: PositiveID | None = None
+    official_tag: str = Field(default="", max_length=48)
     research_token: str = Field(default="", max_length=80)
     selected_angle: SelectedAngleInput | None = None
     selected_title: str | None = Field(default=None, max_length=60)
@@ -2601,8 +2615,10 @@ def agent_studio_router(desk: EditorialDesk, current_account) -> APIRouter:
         actor: dict = Depends(current_account),
     ):
         """Match ONLY real live hotlist items against account positioning (zero hardcoded fake track_hot backfill)."""
+        ensure_curated_topics_schema(desk)
         now = time.time()
         cutoff_snap = int(now - 72 * 3600)
+        actor_org = (actor.get("org") or "总部").strip() or "总部"
 
         with desk.archive.connect() as db:
             acc_dict, _, acc_name, effective_pos = _resolve_account_and_positioning(
@@ -2612,17 +2628,125 @@ def agent_studio_router(desk: EditorialDesk, current_account) -> APIRouter:
                 custom_positioning=positioning,
                 persona_id=persona_id,
             )
+            acc_platform = (acc_dict.get("platform") if acc_dict else None) or "xiaohongshu"
 
             latest_snap_row = db.execute("SELECT MAX(id) AS sid FROM hourly_runs").fetchone()
             latest_sid = int(latest_snap_row["sid"]) if latest_snap_row and latest_snap_row["sid"] else 0
+            curated_sig = curated_and_official_cache_sig(db, viewer_org=actor_org)
 
-            # Gather real hotlist candidates WITH longest non-empty platform news summary ([H-3])
-            raw_candidates: list[dict] = []
-            seen_titles: set[str] = set()
-            seen_topic_ids: set[int] = set()
+            # Build unified veto set so rejected/hard-pivot topics NEVER resurrect via hourly_entries fallback ([BLOCKER-1])
+            excluded_topic_ids: set[int] = set()
             has_eval_table = db.execute(
                 "SELECT 1 FROM sqlite_master WHERE type='table' AND name='desk_ai_evaluated_topics'"
             ).fetchone()
+            if has_eval_table:
+                for vr in db.execute("SELECT topic_id FROM desk_ai_evaluated_topics WHERE eligible = 0").fetchall():
+                    excluded_topic_ids.add(int(vr["topic_id"]))
+            has_overrides = db.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='desk_topic_overrides'"
+            ).fetchone()
+            if has_overrides:
+                for ov in db.execute("SELECT topic_id FROM desk_topic_overrides WHERE pool_override = 'dismissed'").fetchall():
+                    excluded_topic_ids.add(int(ov["topic_id"]))
+            has_prof_table = db.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='desk_ai_topic_profiles'"
+            ).fetchone()
+            if has_prof_table:
+                p_cols = {str(r[1]) for r in db.execute("PRAGMA table_info(desk_ai_topic_profiles)").fetchall()}
+                tier_clause = " OR editorial_tier IN ('X', 'C')" if "editorial_tier" in p_cols else ""
+                for pr in db.execute(
+                    f"SELECT topic_id FROM desk_ai_topic_profiles WHERE curated_eligible = 0{tier_clause}"
+                ).fetchall():
+                    excluded_topic_ids.add(int(pr["topic_id"]))
+
+            active_officials = load_active_official_topics(db, platform_filter=acc_platform)
+            curated_entries = load_active_curated_lookup(db, viewer_org=actor_org)
+
+            # Gather prioritized candidates: Official Campaign Topics + Team Curated Picks + Live Hotlist
+            raw_candidates: list[dict] = []
+            seen_titles: set[str] = set()
+            seen_topic_ids: set[int] = set(excluded_topic_ids)
+
+            # Priority A: Active official platform topics compatible with account platform (up to 4)
+            for off in active_officials[:4]:
+                off_title = f"平台官方活动话题：{off['display_tag']}"
+                if off_title in seen_titles:
+                    continue
+                seen_titles.add(off_title)
+                kw_hint = f"（关联方向：{'、'.join(off['keywords'][:5])}）" if off["keywords"] else ""
+                note_txt = off["boost_note"] or f"{off['platform_label']}当期官方扶持话题，带 {off['display_tag']} 发布享平台活动流量加权。"
+                syn_id = -100000 - int(off["id"])
+                raw_candidates.append({
+                    "cand_key": syn_id,
+                    "topic_id": None,
+                    "curated_topic_id": None,
+                    "official_tag": off["tag_name"],
+                    "source_type": "official",
+                    "track_label": f"{off['platform_label']}官方扶持 {off['display_tag']}",
+                    "title": f"{off['display_tag']} · {off['boost_note'] or '平台官方流量扶持话题'}"[:56],
+                    "news_summary": f"{note_txt}{kw_hint}",
+                    "anchor": note_txt[:100],
+                    "base_angle": f"借势{off['display_tag']}做实用干货清单",
+                    "tracks": ["health", "insurance"],
+                    "category": "官方扶持话题",
+                })
+
+            # Priority B: Recent team curated library picks (7d events + 60d evergreens, up to 8)
+            for ct in curated_entries:
+                age_sec = max(0.0, now - float(ct["selected_at"] or 0.0))
+                if ct["content_kind"] == "event" and age_sec > 7 * 86400:
+                    continue
+                if ct["content_kind"] == "evergreen" and age_sec > 60 * 86400:
+                    continue
+                ct_title = clean_env_labels((ct["title"] or "").strip())
+                if not ct_title or ct_title in seen_titles:
+                    continue
+                real_tid = int(ct["topic_id"]) if ct["topic_id"] is not None else None
+                if (real_tid is not None and real_tid in excluded_topic_ids) or any(
+                    int(mid) in excluded_topic_ids for mid in ct["member_topic_ids"]
+                ):
+                    continue
+                seen_titles.add(ct_title)
+                for mid in ct["member_topic_ids"]:
+                    seen_topic_ids.add(int(mid))
+                first_ang = ""
+                first_reason = ""
+                if ct["selected_angles"]:
+                    a0 = ct["selected_angles"][0]
+                    if isinstance(a0, dict):
+                        first_ang = clean_env_labels(str(a0.get("angle") or "").strip())
+                        first_reason = clean_env_labels(str(a0.get("reason") or "").strip())
+                off_hits = match_official_topics_for_cluster(
+                    title=ct_title,
+                    dynamic_tag=ct["dynamic_tag"],
+                    angles=[first_ang] if first_ang else [],
+                    editorial_tier="A",
+                    active_officials=active_officials,
+                )
+                matched_off_tag = off_hits[0]["tag_name"] if off_hits else ""
+                lbl = (
+                    f"团队精选 · 撞中 #{matched_off_tag}"
+                    if matched_off_tag
+                    else ("团队精选 · 常青母题" if ct["content_kind"] == "evergreen" else "团队精选 · 午会热题")
+                )
+                cand_k = real_tid if real_tid is not None else (-200000 - int(ct["id"]))
+                raw_candidates.append({
+                    "cand_key": cand_k,
+                    "topic_id": real_tid,
+                    "curated_topic_id": int(ct["id"]),
+                    "official_tag": matched_off_tag,
+                    "source_type": "curated",
+                    "track_label": lbl,
+                    "title": ct_title,
+                    "news_summary": clean_env_labels((ct["what_happened"] or first_reason or ct_title)[:320]),
+                    "anchor": (first_ang or first_reason or ct["what_happened"][:80] or ct_title)[:120],
+                    "base_angle": first_ang or ct_title,
+                    "tracks": ["health", "insurance"],
+                    "category": ct["dynamic_tag"],
+                })
+                if sum(1 for x in raw_candidates if x.get("source_type") == "curated") >= 8:
+                    break
+
             if has_eval_table:
                 eval_rows = db.execute(
                     """
@@ -2646,11 +2770,26 @@ def agent_studio_router(desk: EditorialDesk, current_account) -> APIRouter:
                     best_sum = clean_env_labels(re.sub(r"\s+", " ", (r["best_summary"] or "").strip()))[:320]
                     anchor = clean_env_labels((r["anchor"] or "").strip())[:120]
                     tid_int = int(r["topic_id"])
+                    if tid_int in seen_topic_ids:
+                        continue
                     seen_titles.add(raw_title)
                     seen_topic_ids.add(tid_int)
                     clean_base = re.sub(r"^切入点[：:\s]*", "", clean_env_labels((r["base_angle"] or raw_title).strip()))
+                    off_hits_rt = match_official_topics_for_cluster(
+                        title=raw_title,
+                        dynamic_tag=clean_env_labels(r["category"] or ""),
+                        angles=[clean_base],
+                        editorial_tier="B",
+                        active_officials=active_officials,
+                    )
+                    rt_off_tag = off_hits_rt[0]["tag_name"] if off_hits_rt else ""
                     raw_candidates.append({
+                        "cand_key": tid_int,
                         "topic_id": tid_int,
+                        "curated_topic_id": None,
+                        "official_tag": rt_off_tag,
+                        "source_type": "official" if rt_off_tag else "realtime",
+                        "track_label": f"实时热榜 · 撞中 #{rt_off_tag}" if rt_off_tag else "今日实时热榜",
                         "title": raw_title,
                         "news_summary": best_sum,
                         "anchor": anchor or best_sum[:80] or "",
@@ -2658,7 +2797,7 @@ def agent_studio_router(desk: EditorialDesk, current_account) -> APIRouter:
                         "tracks": tracks,
                         "category": clean_env_labels(r["category"] or ""),
                     })
-                    if len(raw_candidates) >= 18:
+                    if len(raw_candidates) >= 24:
                         break
 
             # Supplement with fresh 24h real hourly_entries (scanning latest snapshots first so rank 3..30 hotlist items
@@ -2710,7 +2849,12 @@ def agent_studio_router(desk: EditorialDesk, current_account) -> APIRouter:
                     seen_titles.add(title)
                     seen_topic_ids.add(item["topic_id"])
                     raw_candidates.append({
+                        "cand_key": int(item["topic_id"]),
                         "topic_id": item["topic_id"],
+                        "curated_topic_id": None,
+                        "official_tag": "",
+                        "source_type": "realtime",
+                        "track_label": "今日实时热榜",
                         "title": title,
                         "news_summary": s_sum,
                         "anchor": s_sum[:80] or "",
@@ -2718,7 +2862,7 @@ def agent_studio_router(desk: EditorialDesk, current_account) -> APIRouter:
                         "tracks": ["insurance"] if "health_insurance" in dirs else ["health"],
                         "category": "医保与保障" if "health_insurance" in dirs else "健康热点",
                     })
-                    if len(raw_candidates) >= 24:
+                    if len(raw_candidates) >= 26:
                         break
 
         card = match_domain_card(effective_pos)
@@ -2726,20 +2870,25 @@ def agent_studio_router(desk: EditorialDesk, current_account) -> APIRouter:
         acc_key_id = int(acc_dict["id"]) if acc_dict else 0
         pos_hash = hashlib.sha1(effective_pos.encode("utf-8")).hexdigest()[:12]
         _, allow_bypass = _next_refresh_slot("hotspots", int(actor["id"]), refresh)
-        cache_key = f"hs|{actor['id']}|{acc_key_id}|{acc_rev}|{pos_hash}|{latest_sid}"
+        cache_key = f"hs|{actor['id']}|{acc_key_id}|{acc_rev}|{pos_hash}|{latest_sid}|{curated_sig}"
 
         def _compute_matched_hotspots() -> dict:
             matched_items: list[dict] = []
-            cand_by_id = {c["topic_id"]: c for c in raw_candidates}
+            cand_by_id = {int(c.get("cand_key", c["topic_id"] or 0)): c for c in raw_candidates}
             llm_succeeded = False
 
             if llm_enabled_for_desk() and raw_candidates:
                 llm_cands = [
                     {
-                        "topic_id": c["topic_id"],
+                        "topic_id": int(c.get("cand_key", c["topic_id"] or 0)),
                         "title": c["title"],
                         "news_summary": c["news_summary"] or c["anchor"],
                         "anchor": c["anchor"],
+                        **(
+                            {"priority_source": c["track_label"]}
+                            if c.get("source_type") in ("curated", "official")
+                            else {}
+                        ),
                     }
                     for c in raw_candidates[:24]
                 ]
@@ -2765,12 +2914,19 @@ def agent_studio_router(desk: EditorialDesk, current_account) -> APIRouter:
                         key=lambda m: float(m.get("fit_score") or 0),
                         reverse=True,
                     )
+                    priority_matched: list[dict] = []
+                    realtime_matched: list[dict] = []
                     for m in matches_sorted:
-                        tid = m.get("topic_id")
+                        try:
+                            tid = int(m.get("topic_id"))
+                        except (TypeError, ValueError):
+                            continue
                         fit = float(m.get("fit_score") or 0)
-                        if fit < 70 or tid not in cand_by_id:
+                        if fit < 68 or tid not in cand_by_id:
                             continue
                         orig = cand_by_id[tid]
+                        if orig.get("source_type") == "realtime" and fit < 70:
+                            continue
                         bridge = clean_env_labels(str(m.get("account_bridge") or "").strip())[:140]
                         sug = re.sub(
                             r"^切入点[：:\s]*",
@@ -2779,18 +2935,26 @@ def agent_studio_router(desk: EditorialDesk, current_account) -> APIRouter:
                         )[:28]
                         if not bridge:
                             continue
-                        matched_items.append({
+                        built_item = {
                             "topic_id": orig["topic_id"],
-                            "source_type": "realtime",
-                            "track_label": "今日实时热榜",
+                            "curated_topic_id": orig.get("curated_topic_id"),
+                            "official_tag": orig.get("official_tag") or "",
+                            "source_type": orig.get("source_type") or "realtime",
+                            "track_label": orig.get("track_label") or "今日实时热榜",
                             "title": orig["title"],
                             "suggested_angle": sug or orig["base_angle"],
                             "account_bridge": bridge,
                             "anchor": orig["anchor"] or orig["news_summary"][:80],
                             "news_summary": orig["news_summary"],
-                        })
-                        if len(matched_items) >= 8:
-                            break
+                        }
+                        if built_item["source_type"] in ("curated", "official"):
+                            priority_matched.append(built_item)
+                        else:
+                            realtime_matched.append(built_item)
+                    if len(realtime_matched) >= 3:
+                        matched_items = priority_matched[:5] + realtime_matched[: 8 - len(priority_matched[:5])]
+                    else:
+                        matched_items = (priority_matched + realtime_matched)[:8]
                 except LLMError as err:
                     LOGGER.info("Account hotspot LLM matching degraded to deterministic rule filter: %s", err)
 
@@ -2827,8 +2991,10 @@ def agent_studio_router(desk: EditorialDesk, current_account) -> APIRouter:
                     )
                     matched_items.append({
                         "topic_id": c["topic_id"],
-                        "source_type": "realtime",
-                        "track_label": "今日实时热榜",
+                        "curated_topic_id": c.get("curated_topic_id"),
+                        "official_tag": c.get("official_tag") or "",
+                        "source_type": c.get("source_type") or "realtime",
+                        "track_label": c.get("track_label") or "今日实时热榜",
                         "title": c["title"],
                         "suggested_angle": c["base_angle"],
                         "account_bridge": bridge,
@@ -3406,15 +3572,20 @@ def agent_studio_router(desk: EditorialDesk, current_account) -> APIRouter:
         angle_dict = data.selected_angle.model_dump() if data.selected_angle else {}
         clean_research_to_save = _sanitize_research_brief_for_client(research_brief)
 
+        if data.official_tag.strip():
+            off_clean = normalize_official_tag_name(data.official_tag)
+            if off_clean:
+                built["hashtags"] = [off_clean, *[h for h in built["hashtags"] if h != off_clean]][:10]
+
         with desk.write() as db:
             cur = db.execute(
                 """
                 INSERT INTO desk_agent_posts(
                     owner_id, org, persona_id, publishing_account_id, positioning_snapshot, angle_json, research_json, target_topic,
-                    suite_style_json, bridge_hook_type, bridge_mode, verifier_report_json, source_kind, source_input, topic_id, visual_style,
+                    suite_style_json, bridge_hook_type, bridge_mode, verifier_report_json, source_kind, source_input, topic_id, curated_topic_id, visual_style,
                     selected_title, title_options_json, cards_json, caption_body, hashtags_json,
                     first_comment, generator, revision, created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
                 """,
                 (
                     actor["id"],
@@ -3432,6 +3603,7 @@ def agent_studio_router(desk: EditorialDesk, current_account) -> APIRouter:
                     data.source_kind,
                     clean_env_labels(data.source_input[:3500]),
                     data.topic_id,
+                    data.curated_topic_id,
                     visual_style,
                     selected_title,
                     json.dumps(title_options[:5], ensure_ascii=False),

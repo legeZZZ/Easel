@@ -74,8 +74,11 @@ function syncBriefingChromeForArchiveMode(isRawArchive) {
   if ($('briefing-inline-trend') && raw) $('briefing-inline-trend').hidden = true;
   if ($('legacy-archive-trend')) $('legacy-archive-trend').hidden = !raw;
   if (raw) {
+    if ($('briefing-official-strip')) $('briefing-official-strip').hidden = true;
     if ($('briefing-detail-theme')) $('briefing-detail-theme').hidden = true;
     if ($('briefing-detail-kind')) $('briefing-detail-kind').hidden = true;
+    if ($('briefing-detail-official')) $('briefing-detail-official').hidden = true;
+    if ($('briefing-curate-btn')) $('briefing-curate-btn').hidden = true;
     if ($('briefing-detail-resonance')) $('briefing-detail-resonance').hidden = true;
     if ($('briefing-detail-carryover')) $('briefing-detail-carryover').hidden = true;
     if ($('briefing-detail-meta')) $('briefing-detail-meta').hidden = true;
@@ -190,6 +193,7 @@ function unlock(visible) {
   if ($('agent-studio-link')) $('agent-studio-link').hidden = !visible;
   if ($('matrix-dashboard-link')) $('matrix-dashboard-link').hidden = !showFullNav;
   if ($('spark-studio-link')) $('spark-studio-link').hidden = !showFullNav;
+  if ($('curated-topics-link')) $('curated-topics-link').hidden = !showFullNav;
   if ($('platform-insights-link')) $('platform-insights-link').hidden = !showFullNav;
   $('accounts-overview-link').hidden = !showFullNav;
   $('hotspot-dispatch-link').hidden = !showFullNav;
@@ -236,6 +240,7 @@ function unlock(visible) {
     $('review-notes').replaceChildren();
     $('review-notes-more').hidden = true;
     if (typeof hotspotBriefing !== 'undefined') hotspotBriefing.reset();
+    if (typeof curatedTopicsHub !== 'undefined') curatedTopicsHub.reset();
     if (typeof agentStudio !== 'undefined') agentStudio.reset();
     publishingDesk.reset();
     matrixDesk.reset();
@@ -704,6 +709,16 @@ function renderTopicAngles() {
     const actions = editorialDesk.angleActions({...result, option_id: optionId}, {
       option_id: optionId, run_id: result.run_id, result_index: result.result_index,
     });
+    if (typeof hotspotBriefing !== 'undefined' && hotspotBriefing.isActiveView()) {
+      const inLib = hotspotBriefing.isAngleInCuratedLibrary(result.angle, state.topic);
+      const curateAngBtn = el('button', inLib ? '✓ 已入精选库' : '⭐ 选入精选库', 'quiet select-angle select-curate-angle');
+      curateAngBtn.type = 'button';
+      curateAngBtn.setAttribute('aria-pressed', String(inLib));
+      curateAngBtn.addEventListener('click', () => {
+        void hotspotBriefing.toggleCurateFromAngle(result, optionId);
+      });
+      actions.append(curateAngBtn);
+    }
     const matrix = el('button', '归属矩阵', 'quiet select-angle');
     matrix.type = 'button';
     matrix.addEventListener('click', () => { void matrixDesk.openAssignment(result.run_id, result); });

@@ -228,11 +228,12 @@ const publishingDesk = (() => {
     const viewingReport = lingxiReport.syncView(canViewAdmin);
     const viewingOverview = overviewBoards.syncView(canViewAdmin);
     const viewingEnterprise = enterpriseHub.syncView(canViewAdmin);
+    const viewingCurated = typeof curatedTopicsHub !== 'undefined' ? curatedTopicsHub.syncView(canViewAdmin) : false;
     const viewingAgentStudio = typeof agentStudio !== 'undefined' ? agentStudio.syncView(signedIn) : false;
     const wasWorkspaceHidden = $('hotspot-workspace').hidden;
     panel.hidden = !viewing;
     $('hotspot-workspace').hidden = Boolean(
-      viewing || detail || managingMembers || viewingReport || viewingOverview || viewingEnterprise || viewingAgentStudio
+      viewing || detail || managingMembers || viewingReport || viewingOverview || viewingEnterprise || viewingCurated || viewingAgentStudio
     );
     const workspaceRevealed = wasWorkspaceHidden && !$('hotspot-workspace').hidden;
     const hashChanged = lastHash !== location.hash;
@@ -240,6 +241,7 @@ const publishingDesk = (() => {
     $('workspace').setAttribute('aria-labelledby', managingMembers ? 'member-admin-title'
       : detail ? 'publishing-detail-title' : viewing ? 'publishing-title'
       : viewingAgentStudio ? 'agent-studio-title'
+      : viewingCurated ? 'curated-topics-title'
       : viewingReport ? 'lingxi-report-title'
       : viewingOverview === 'accounts' ? 'accounts-overview-title'
       : viewingOverview === 'dispatch' ? 'hotspot-dispatch-title'
