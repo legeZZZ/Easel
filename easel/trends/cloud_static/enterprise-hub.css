@@ -681,6 +681,37 @@
 .eh-badge.type-video { background: #eef2ff; color: #4338ca; }
 .eh-badge.type-image { background: #fdf4ff; color: #a21caf; }
 
+/* Keep long titles inside the column, including URLs without word breaks. */
+.eh-work-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  max-height: 3em;
+  line-height: 1.5;
+  overflow: hidden;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  color: #0f172a;
+  font-weight: 600;
+}
+
+.eh-table .eh-work-title {
+  width: clamp(144px, 20vw, 276px);
+}
+
+.eh-peak-item .eh-work-title {
+  font-size: 13px;
+  font-weight: 700;
+  margin-bottom: 4px;
+}
+
+.eh-work-title-full {
+  margin: 2px 0;
+  font-size: 16px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
 /* Peak Cards */
 .eh-peak-box {
   border-radius: 12px;

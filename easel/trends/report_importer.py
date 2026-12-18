@@ -562,7 +562,8 @@ def parse_creator_report_bytes(
             continue
 
         raw_pub, _ = cell_at(row, "published_at")
-        pub_iso = parse_published_datetime(raw_pub) or now_iso
+        parsed_pub = parse_published_datetime(raw_pub)
+        pub_iso = parsed_pub or now_iso
         final_title = (title_str if title_str and title_str.lower() not in EMPTY_TOKENS else f"作品 {cid_str}")[:300]
         content_key = make_content_key(cid_str, pub_iso, final_title)
 
@@ -573,14 +574,14 @@ def parse_creator_report_bytes(
         url_str = str(raw_url or "").strip()
         public_url = url_str[:1200] if url_str.startswith(("http://", "https://")) else None
 
-        views = parse_int_metric(cell_at(row, "views")[0]) or 0
+        views = parse_int_metric(cell_at(row, "views")[0])
         impressions = parse_int_metric(cell_at(row, "impressions")[0])
-        likes = parse_int_metric(cell_at(row, "likes")[0]) or 0
-        comments = parse_int_metric(cell_at(row, "comments")[0]) or 0
-        collects = parse_int_metric(cell_at(row, "collects")[0]) or 0
-        shares = parse_int_metric(cell_at(row, "shares")[0]) or 0
+        likes = parse_int_metric(cell_at(row, "likes")[0])
+        comments = parse_int_metric(cell_at(row, "comments")[0])
+        collects = parse_int_metric(cell_at(row, "collects")[0])
+        shares = parse_int_metric(cell_at(row, "shares")[0])
         recommends = parse_int_metric(cell_at(row, "recommends")[0]) if platform == "wechat_channels" else None
-        followers_gained = parse_signed_int_metric(cell_at(row, "followers_gained")[0]) or 0
+        followers_gained = parse_signed_int_metric(cell_at(row, "followers_gained")[0])
         avg_watch_sec = parse_duration_seconds(cell_at(row, "avg_watch_sec")[0])
 
         comp_val, comp_styled = cell_at(row, "completion_rate_pct")
@@ -612,23 +613,32 @@ def parse_creator_report_bytes(
             header_has_pct_symbol=("%" in raw_headers.get("ctr_pct", "")),
             column_is_ratio=ratio_cols.get("ctr_pct", False),
         )
-        if ctr_pct is None and impressions and impressions > 0 and views > 0 and platform in ("xiaohongshu", "kuaishou"):
+        # Preserve actual field availability before legacy dashboard defaults and derived CTR.
+        available = {
+            "published_at": parsed_pub, "impressions": impressions, "views": views,
+            "likes": likes, "comments": comments, "shares": shares, "collects": collects,
+            "recommends": recommends, "followers_gained": followers_gained,
+            "completion_rate_pct": completion_rate_pct, "five_sec_rate_pct": five_sec_rate_pct,
+            "avg_watch_sec": avg_watch_sec, "ctr_pct": ctr_pct,
+        }
+        if ctr_pct is None and impressions and impressions > 0 and views and platform in ("xiaohongshu", "kuaishou"):
             ctr_pct = round(min(100.0, (views / impressions) * 100.0), 2)
 
         items_by_key[content_key] = {
             "content_key": content_key,
+            "available_fields": [k for k, value in available.items() if value is not None],
             "content_type": ctype,
             "title": final_title,
             "published_at": pub_iso,
             "public_url": public_url,
             "impressions": impressions,
-            "views": views,
-            "likes": likes,
-            "comments": comments,
-            "collects": collects,
-            "shares": shares,
+            "views": views or 0,
+            "likes": likes or 0,
+            "comments": comments or 0,
+            "collects": collects or 0,
+            "shares": shares or 0,
             "recommends": recommends,
-            "followers_gained": followers_gained,
+            "followers_gained": followers_gained or 0,
             "completion_rate_pct": completion_rate_pct,
             "five_sec_rate_pct": five_sec_rate_pct,
             "avg_watch_sec": avg_watch_sec,

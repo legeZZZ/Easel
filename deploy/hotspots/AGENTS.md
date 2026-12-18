@@ -46,6 +46,7 @@
 | `orgs.py` | 总部 + 26 个分支机构标准枚举 `ORGANIZATIONS`（含深圳、河北，共 27 个机构）、视频号 MCN 管理员归属映射 `map_wechat_mcn_manager_to_org`（单列城市优先，`苏州→江苏`、`东莞→广东`）、跨平台原生算法口径 `PLATFORM_META`、机构数据隔离鉴权 `effective_org_scope` 与 CSV 防公式注入 `sanitize_csv_cell` | — |
 | `report_importer.py` | 零第三方依赖标准库流式报表解析器（支持抖音/视频号/快手/小红书创作者中心 `.xlsx / .csv / .tsv` 导出表，含防 Zip Bomb、防 XXE、共享字符串 `<rPh>` 剥离、Excel `%` 样式与稀疏坐标 `<c r="AD12">` 解析） | — |
 | `matrix_dashboard.py` | **M1 矩阵数据看板**：`1d/7d/30d/90d/custom` 时段、27 机构权限隔离、四平台 `By 平台 / By 账号 / By 内容 / 视频号MCN覆盖名录` 四维聚合与检索、断更>5天/流量下滑健康预警、单账号深度诊断、流式报表导入与简报/CSV 导出 | `desk_platform_contents`、`desk_account_follower_logs`、`desk_work_attributions` |
+| `matrix_funnel.py`、`funnel_diagnosis.py` | 四平台内容转化漏斗、逐层衰减、历史及同类参考、可见样本缺口归因与复测建议，机构贡献排行、账号及作品分页、经营简报和 CSV。按作品发布日期统计累计值并排除私密作品 | 复用矩阵看板作品、账号和粉丝日快照，`desk_platform_contents.available_fields` 记录导入字段可用性 |
 | `spark_studio.py` | **M2 火种工坊**：好作品拆解（SSRF 安全白名单抓取 + 智谱 `GLM-4.7` 智能提炼 + 自有同步作品指标回填）、原创好点子（自定义标签持久化）、投票评论、一键流转创作台建稿与真实作品归因绑定 | `desk_sparks`、`desk_spark_votes`、`desk_spark_comments`、`desk_spark_custom_tags` |
 | `platform_insights.py` | **M3 平台洞察**：100% 真实运行埋点、大模型调用成功率/耗时观测、严格同批单调 5 阶内容归因漏斗（`L1≥L2≥L3≥L4≥L5`）、模块效能明细表、机构 24h 同步鲜活度排行与实时系统巡检告警 | `desk_llm_calls`（并聚合 `desk_activity`、`desk_account_dispatches`、`desk_sparks`、`desk_work_attributions`） |
 | `note_ingest.py` | 小红书创作者后台浏览器扩展批量上报接收（`/api/v1/collectors/xiaohongshu/note-batches`）及单账号同步批次趋势 | `desk_xhs_bindings`、`desk_xhs_batches`、`desk_xhs_notes`、`desk_xhs_observations` |
@@ -76,6 +77,7 @@
 | `DELETE /api/v1/desk/dispatch/items/{item_id}` | 账号持有人或 `editor`/`admin` | 软移出排期项（置 `state='removed'` 并停用未建稿认领，后续 `GET` 不会自动复活，空出手动补题槽位） |
 | `POST /api/v1/desk/dispatch/items/{item_id}/draft` | 账号持有人或 `editor`/`admin` | 在该发布账号 `owner_id` 名下创建/更新 `desk_choices` + `desk_choice_claims` 并生成初稿 `desk_drafts`，返回 `{choice_id, draft_id, track}` 供前端跳转 `#creator-desk` 展开草稿 |
 | `GET /api/v1/desk/matrix-dashboard` | 已登录成员（按 `org` 隔离） | 返回矩阵大盘 `macro`、`by_platform`、`by_account`、`by_content` 及可选 `single_account` 深度诊断 |
+| `GET /api/v1/desk/matrix-dashboard/funnel`、`/funnel/details`、`/funnel/diagnosis`、`/funnel/export` | 同矩阵看板管理权限，按机构隔离 | 分别提供全量漏斗、分页明细、环节归因与文字简报及 CSV，支持 `last_week` 和 `last_month` |
 | `PATCH /api/v1/desk/matrix-dashboard/accounts/{id}/meta` | 账号持有人或本机构 `editor`/`admin` | 更新账号所属机构与当前粉丝数并写入 `desk_account_follower_logs` 日快照 |
 | `POST /api/v1/desk/matrix-dashboard/import` | 账号持有人或本机构 `editor`/`admin` | `application/octet-stream` 流式上传 `.xlsx/.csv/.tsv` 创作者后台作品表并幂等去重入库 |
 | `GET /api/v1/desk/matrix-dashboard/wechat-mcn-authors` | `admin`（按 `org` 隔离） | 按覆盖状态（`all/covered/uncovered/uncovered_active`）、分支机构、关键词与指标排序分页检索视频号 MCN 在册作者名录 |
@@ -94,7 +96,7 @@
 
 - 左侧主导航全部挂载在 `<section id="workspace">` 内，由 `publishing-accounts.js` 中的 `publishingDesk.syncView()` 统一协调视图显隐：
   - `#agent-studio`：代理人极简创作台（`role === 'agent'` 空 hash 默认落地页，收起复杂大盘菜单；`editor`/`admin` 侧栏同步可见，`agent-studio.js`、`agent-studio.css`）
-  - `#matrix-dashboard`：矩阵数据看板与单账号深度诊断（`enterprise-hub.js`、`enterprise-hub.css`）
+  - `#matrix-dashboard`：矩阵数据看板与单账号深度诊断（`enterprise-hub.js`、`enterprise-hub.css`），按需加载数据漏斗（`matrix-funnel.js`、`matrix-funnel.css`）
   - `#hotspot-dispatch`：热点分配一览表（`overview-boards.js`、`overview-boards.css`）
   - `#spark-studio`：火种工坊（`enterprise-hub.js`、`enterprise-hub.css`）
   - `#platform-insights`：平台洞察（`enterprise-hub.js`、`enterprise-hub.css`）
@@ -115,13 +117,14 @@
 在仓库根目录执行（需安装 `fastapi`、`pydantic`、`uvicorn`、`pytest`、`httpx` 与 `node`）：
 
 ```bash
-PYTHONPATH=. pytest tests/test_hotspot_cloud.py tests/test_hotspot_desk.py tests/test_hotspot_note_ingest.py tests/test_hotspot_douyin_ingest.py tests/test_hotspot_channels_ingest.py tests/test_hotspot_wechat_mcn.py tests/test_trend_monitor.py tests/test_hotspot_overview_boards.py tests/test_hotspot_enterprise_hub.py tests/test_hotspot_agent_studio.py tests/test_hotspot_agent_pregen.py tests/test_hotspot_rbac_and_members.py tests/test_hotspot_briefing.py -q
+PYTHONPATH=. pytest tests/test_hotspot_cloud.py tests/test_hotspot_desk.py tests/test_hotspot_note_ingest.py tests/test_hotspot_douyin_ingest.py tests/test_hotspot_channels_ingest.py tests/test_hotspot_wechat_mcn.py tests/test_trend_monitor.py tests/test_hotspot_overview_boards.py tests/test_hotspot_enterprise_hub.py tests/test_hotspot_matrix_funnel.py tests/test_hotspot_funnel_diagnosis.py tests/test_hotspot_agent_studio.py tests/test_hotspot_agent_pregen.py tests/test_hotspot_rbac_and_members.py tests/test_hotspot_briefing.py -q
 node --check easel/trends/cloud_static/dashboard.js
 node --check easel/trends/cloud_static/hotspot-briefing.js
 node --check easel/trends/cloud_static/publishing-accounts.js
 node --check easel/trends/cloud_static/member-admin.js
 node --check easel/trends/cloud_static/overview-boards.js
 node --check easel/trends/cloud_static/enterprise-hub.js
+node --check easel/trends/cloud_static/matrix-funnel.js
 node --check easel/trends/cloud_static/agent-studio.js
 ```
 

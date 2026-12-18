@@ -51,7 +51,7 @@ const enterpriseHub = (() => {
     platform: 'all',
     contentType: 'all',
     accountId: null,
-    activeTab: 'platform', // 'platform' | 'account' | 'content'
+    activeTab: 'platform',
     acctSearch: '',
     acctStatusFilter: 'all',
     acctSortCol: 'views',
@@ -392,6 +392,12 @@ const enterpriseHub = (() => {
    * MODULE 1: 矩阵数据看板 (#matrix-dashboard)
    * ========================================================================== */
 
+  const funnel = createMatrixFunnel({
+    h, svg, api, state: mState, query: buildMatrixQueryParams, reload: loadMatrixDashboard,
+    openSpark: openCreateWorkSparkModal,
+    showWork: openContentDetailDrawer, exportReport: openExportReportModal,
+  });
+
   function buildMatrixQueryParams(includeAccount = true) {
     const p = new URLSearchParams();
     p.set('time_range', mState.timeRange);
@@ -408,6 +414,7 @@ const enterpriseHub = (() => {
 
   async function loadMatrixDashboard(feedback = '') {
     const req = ++mState.reqId;
+    funnel.invalidate();
     const statusEl = $('eh-matrix-status');
     if (statusEl) {
       statusEl.className = 'eh-status';
@@ -494,6 +501,10 @@ const enterpriseHub = (() => {
       return;
     }
 
+    if (mState.activeTab === 'funnel') {
+      root.replaceChildren(filterCard, renderMatrixMainTabs(by_platform, by_account, by_content, scope, wechat_mcn_coverage));
+      return;
+    }
     const kpiSection = renderMatrixMacroKpis(scope, macro);
     const mcnBanner = (mState.platform === 'all' || mState.platform === 'wechat_channels')
       ? renderWechatMcnCoverageBanner(scope, wechat_mcn_coverage)
@@ -508,6 +519,7 @@ const enterpriseHub = (() => {
       ['7d', '近 7 天'],
       ['30d', '近 30 天'],
       ['90d', '近 90 天'],
+      ['last_week', '上周'], ['last_month', '上月'],
     ];
 
     const timeSeg = h('div', { className: 'eh-seg', role: 'group', 'aria-label': '统计时段' },
@@ -858,6 +870,7 @@ const enterpriseHub = (() => {
       ['platform', `🌐 By 平台 (${byPlatform.length})`],
       ['account', `👤 By 账号 (${byAccount.length})`],
       ['content', `🎬 By 内容 (${byContent.items.length})`],
+      ['funnel', '数据漏斗'],
       ['wechat_mcn', mcnTabLabel],
     ];
 
@@ -868,6 +881,7 @@ const enterpriseHub = (() => {
           role: 'tab',
           className: `eh-tab-btn${mState.activeTab === id ? ' active' : ''}`,
           onclick: () => {
+            funnel.invalidate();
             mState.activeTab = id;
             renderMatrixDashboard();
             if (id === 'wechat_mcn') {
@@ -879,6 +893,7 @@ const enterpriseHub = (() => {
       h('span', { style: { fontSize: '12px', color: '#64748b' } },
         mState.activeTab === 'platform' ? '点击任意平台行可下钻该平台账号'
           : mState.activeTab === 'account' ? '点击列头可排序 · 点击账号进入单号深度诊断'
+            : mState.activeTab === 'funnel' ? '按作品发布日期筛选 · 截至最近同步的累计数据'
             : mState.activeTab === 'wechat_mcn' ? '对照 MCN 在册全集标记已覆盖与未覆盖账号（不随上方单作品日历缩放）'
               : '点击任意作品或峰值卡可打开原生全维指标抽屉'),
     );
@@ -886,6 +901,7 @@ const enterpriseHub = (() => {
     let body;
     if (mState.activeTab === 'platform') body = renderByPlatformTab(byPlatform);
     else if (mState.activeTab === 'account') body = renderByAccountTab(byAccount, scope);
+    else if (mState.activeTab === 'funnel') body = funnel.render();
     else if (mState.activeTab === 'wechat_mcn') body = renderWechatMcnCoverageTab(mcnCov, scope);
     else body = renderByContentTab(byContent);
 
@@ -1484,6 +1500,10 @@ const enterpriseHub = (() => {
     );
   }
 
+  function workTitlePreview(work) {
+    return h('div', { className: 'eh-work-title', title: work.title }, work.title);
+  }
+
   function renderPeakMiniCard(label, work, metricText) {
     if (!work) {
       return h('div', { className: 'eh-peak-item', style: { cursor: 'default', color: '#94a3b8', fontSize: '12px' } },
@@ -1497,7 +1517,7 @@ const enterpriseHub = (() => {
         h('span', { style: { fontWeight: '700', color: '#475569' } }, label),
         h('span', null, `${work.org} · ${work.account_name} (${work.platform_label})`),
       ),
-      h('div', { style: { fontWeight: '700', fontSize: '13px', color: '#0f172a', marginBottom: '4px' } }, creatorWorkTitle(work.title, work.platform)),
+      workTitlePreview(work),
       h('div', { style: { fontSize: '12px', fontWeight: '700', color: '#2563eb' } }, metricText),
     );
   }
@@ -1598,8 +1618,8 @@ const enterpriseHub = (() => {
               className: 'clickable',
               onclick: () => openContentDetailDrawer(w),
             },
-              h('td', { style: { maxWidth: '300px' } },
-                h('div', { style: { fontWeight: '600', color: '#0f172a' } }, creatorWorkTitle(w.title, w.platform)),
+              h('td', null,
+                workTitlePreview(w),
                 (w.choice_id || w.spark_id) ? h('span', { className: 'eh-badge st-growth', style: { marginTop: '3px' } },
                   w.spark_id ? '🔥 火种归因作品' : '📡 热点选题归因') : null,
               ),
@@ -1636,7 +1656,7 @@ const enterpriseHub = (() => {
           mState.accountId = null;
           void loadMatrixDashboard();
         },
-      }, '← 返回矩阵大盘视图'),
+      }, mState.activeTab === 'funnel' ? '← 返回数据漏斗' : '← 返回矩阵大盘视图'),
       h('div', { className: 'eh-actions' },
         acc.can_write ? h('button', {
           type: 'button',
@@ -1651,6 +1671,18 @@ const enterpriseHub = (() => {
       ),
     );
 
+    if (mState.activeTab === 'funnel') {
+      return h('div', { className: 'mf-diagnosis' }, topBar,
+        h('div', { className: 'eh-card eh-card-pad' },
+          h('div', { className: 'eh-filter-row' },
+            h('h2', { className: 'eh-sec-title' }, acc.name, ' · ', acc.platform_label, ' · ', acc.org),
+            h('button', { type: 'button', className: 'eh-btn sm', onclick: () => {
+              mState.activeTab = 'account';
+              funnel.invalidate();
+              renderMatrixDashboard();
+            } }, '查看原生账号诊断')),
+          h('p', { className: 'mf-muted' }, diag.mechanism), funnel.render()));
+    }
     const hero = h('div', { className: 'eh-diag-hero' },
       h('div', { style: { display: 'flex', alignItems: 'flex-start', gap: '14px', maxWidth: '560px' } },
         h('div', { className: 'eh-diag-avatar' }, (acc.name || '号').slice(0, 1)),
@@ -1758,7 +1790,7 @@ const enterpriseHub = (() => {
       ['评论数', fmtNum(w.comments)],
       ['收藏数', fmtNum(w.collects)],
       ['转发 / 分享数', fmtNum(w.shares)],
-      ['推荐 (视频号红心)', w.platform === 'wechat_channels' ? fmtNum(w.recommends ?? 0) : '仅视频号支持'],
+      ['推荐 (视频号红心)', w.platform === 'wechat_channels' ? fmtNum(w.recommends) : '仅视频号支持'],
       ['视频整体完播率', isVideo ? fmtPct(w.completion_rate_pct, 1) : '图文不适用'],
       ['抖音 5秒完播率', isVideo && w.platform === 'douyin' ? fmtPct(w.five_sec_rate_pct, 1) : '-'],
       ['平均观看时长', w.avg_watch_sec !== null && w.avg_watch_sec !== undefined ? `${w.avg_watch_sec} 秒` : '-'],
@@ -1770,9 +1802,9 @@ const enterpriseHub = (() => {
         h('span', { className: `eh-badge plat-${w.platform}` }, w.platform_label),
         h('span', { className: `eh-badge ${isVideo ? 'type-video' : 'type-image'}` }, isVideo ? '🎬 视频' : '🖼️ 图文'),
         h('span', { className: 'eh-badge st-stable' }, `🏢 ${w.org}`),
-        h('span', { className: 'eh-badge st-stable' }, `来源：${w.source === 'xhs_plugin' ? '小红书插件实时同步' : '创作者后台报表导入'}`),
+        h('span', { className: 'eh-badge st-stable' }, `来源：${w.supplemented ? '插件及报表补充' : w.source === 'report_import' ? '创作者后台报表导入' : '插件同步'}`),
       ),
-      h('h3', { style: { margin: '2px 0', fontSize: '16px', lineHeight: '1.45' } }, creatorWorkTitle(w.title, w.platform)),
+      h('h3', { className: 'eh-work-title-full' }, w.title),
       h('div', { style: { fontSize: '12px', color: '#64748b' } }, `发布账号：${w.account_name} · 发布日期：${w.date_str}`),
       h('div', { className: 'eh-form-grid' },
         ...nativeItems.map(([k, val]) => h('div', { className: 'eh-spark-box' },
@@ -2077,6 +2109,7 @@ const enterpriseHub = (() => {
   }
 
   async function openExportReportModal() {
+    const isFunnel = mState.activeTab === 'funnel';
     const selectedDims = new Set(['overview', 'org', 'platform', 'account', 'content']);
     const previewArea = h('textarea', { className: 'eh-textarea', rows: 12, readOnly: true, value: '正在生成经营数据简报…' });
     const msgEl = h('p', { className: 'eh-status' });
@@ -2084,11 +2117,12 @@ const enterpriseHub = (() => {
     let latestMeta = null;
 
     const refreshPreview = async () => {
-      const qs = buildMatrixQueryParams(false);
-      qs.set('dims', [...selectedDims].join(','));
+      const qs = buildMatrixQueryParams(isFunnel);
+      if (isFunnel) funnel.applyExportFilter(qs);
+      else qs.set('dims', [...selectedDims].join(','));
       previewArea.value = '正在按所选维度刷新简报…';
       try {
-        const res = await api(`/desk/matrix-dashboard/export?${qs}`);
+        const res = await api(`/desk/matrix-dashboard${isFunnel ? '/funnel' : ''}/export?${qs}`);
         latestMeta = res;
         latestCsv = res.csv_content || '';
         previewArea.value = res.briefing_text || '';
@@ -2154,7 +2188,7 @@ const enterpriseHub = (() => {
         const url = URL.createObjectURL(blob);
         const a = h('a', {
           href: url,
-          download: `AIMCN矩阵报表_${latestMeta?.scope_name || '汇总'}_${new Date().toISOString().slice(0, 10)}.csv`,
+          download: `AIMCN${isFunnel ? '数据漏斗' : '矩阵报表'}_${latestMeta?.scope_name || '汇总'}_${new Date().toISOString().slice(0, 10)}.csv`,
         });
         a.click();
         setTimeout(() => URL.revokeObjectURL(url), 2000);
@@ -2162,10 +2196,11 @@ const enterpriseHub = (() => {
     }, '📊 下载 Excel 明细 (.csv)');
 
     openModal({
-      title: '📤 导出多维经营简报与 Excel 明细',
+      title: isFunnel ? '导出漏斗经营简报与 CSV' : '📤 导出多维经营简报与 Excel 明细',
       subtitle: '同时满足领导群文字汇报与运营团队表格深度交叉分析',
       bodyNodes: [
-        h('div', { className: 'eh-field' }, h('span', null, '点选纳入文字简报的汇报模块：'), checksRow),
+        isFunnel ? h('div', { className: 'eh-status' }, '跟随当前筛选，CSV 包含汇总、机构、平台和账号明细。')
+          : h('div', { className: 'eh-field' }, h('span', null, '点选纳入文字简报的汇报模块：'), checksRow),
         previewArea,
         msgEl,
       ],
@@ -3209,6 +3244,7 @@ const enterpriseHub = (() => {
   }
 
   function reset() {
+    funnel.reset();
     mState.reqId++;
     sState.reqId++;
     iState.reqId++;
