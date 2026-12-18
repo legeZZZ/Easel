@@ -44,11 +44,64 @@ function coverURL(value, platform) {
   return null;
 }
 
+const numericWork = /^[1-9]\d{0,29}$/;
+
+// The existing workbench accepts at most 30 decimal digits. Keep original numeric
+// IDs, and put opaque WeChat IDs in a deterministic range above uint64.
+async function channelsWorkId(value) {
+  if (typeof value !== 'string') return null;
+  const id = value.trim();
+  if (numericWork.test(id)) return id;
+  if (!id || id.length > 1024 || /^(?:0+|undefined|null|nan|true|false)$/i.test(id) ||
+      !/^[A-Za-z0-9_.@+%:~\/=-]+$/.test(id) || id.includes('://') || !/[A-Za-z0-9]/.test(id)) return null;
+  const bytes = new TextEncoder().encode('wechat_channels:objectId:' + id);
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+  let number = 0n;
+  for (const byte of digest.slice(0, 12)) number = (number << 8n) | BigInt(byte);
+  return '9' + number.toString().padStart(29, '0');
+}
+
+function channelsTime(value) {
+  if (typeof value !== 'string' && typeof value !== 'number') return null;
+  let raw = String(value).trim();
+  if (/^\d{10}(?:\.\d+)?$/.test(raw)) raw = Math.round(Number(raw) * 1000);
+  else if (/^\d{13}(?:\d{3}|\d{6})?$/.test(raw)) raw = Number(raw.slice(0, 13));
+  else if (/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/.test(raw)) {
+    raw = raw.replace(' ', 'T') + '+08:00';
+  } else if (!/^\d{4}-\d{2}-\d{2}T.*(?:Z|[+-]\d\d:\d\d)$/.test(raw)) return null;
+  return timestamp(raw);
+}
+
+export async function uploadBatch(snapshot) {
+  if (snapshot?.platform !== 'wechat_channels' || !snapshot.list?.rows?.length) return pageBatch(snapshot);
+  let badId = 0, badTime = 0, mapped = 0;
+  const rows = await Promise.all(snapshot.list.rows.map(async row => {
+    const id = await channelsWorkId(row?.id);
+    const published = channelsTime(row?.post_time);
+    if (!id) badId++;
+    if (!published) badTime++;
+    if (!id || !published) return null;
+    if (id !== row.id.trim()) mapped++;
+    return {...row, id, published};
+  }));
+  const valid = rows.filter(Boolean);
+  const warnings = [];
+  if (valid.length !== rows.length) {
+    const message = '跳过 ' + (rows.length - valid.length) + ' 条作品（ID 异常 ' + badId + '，发布时间异常 ' + badTime + '）';
+    if (!valid.length) throw new Error(message + '，本次未上传。' + (badId ? '[WX-id]' : '[WX-time]'));
+    warnings.push(message);
+  }
+  if (mapped) warnings.push(mapped + ' 条视频号作品使用内部数字标识');
+  const batch = pageBatch({...snapshot, list: {...snapshot.list, rows: valid}});
+  batch.warnings = warnings;
+  return batch;
+}
+
 export function pageBatch(snapshot) {
   const platform = snapshot?.platform || 'xiaohongshu';
   if (!['xiaohongshu', 'douyin', 'wechat_channels'].includes(platform)) throw new Error('不支持的采集平台');
   const channels = platform === 'wechat_channels';
-  const validId = platform !== 'xiaohongshu' ? value => typeof value === 'string' && /^[1-9]\d{0,29}$/.test(value) : isID;
+  const validId = platform !== 'xiaohongshu' ? value => typeof value === 'string' && numericWork.test(value) : isID;
   const list = snapshot?.list;
   if (!list?.success || !(channels ? typeof snapshot.accountId === 'string' && /^[\w.-][\w.@-]{0,119}$/.test(snapshot.accountId) : validId(snapshot.accountId))) throw new Error('页面尚无可上传的报文，请刷新当前采集页面');
   const captured = timestamp(list.captured_at);
@@ -56,7 +109,7 @@ export function pageBatch(snapshot) {
   const unique = new Map();
   for (const row of list.rows) {
     if (!row || !validId(row.id)) continue;
-    const published = timestamp(row.post_time);
+    const published = timestamp(channels ? row.published ?? row.post_time : row.post_time);
     if (!published) continue;
     const metrics = {};
     const raw = {};

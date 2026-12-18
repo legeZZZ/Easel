@@ -1497,7 +1497,7 @@ const enterpriseHub = (() => {
         h('span', { style: { fontWeight: '700', color: '#475569' } }, label),
         h('span', null, `${work.org} · ${work.account_name} (${work.platform_label})`),
       ),
-      h('div', { style: { fontWeight: '700', fontSize: '13px', color: '#0f172a', marginBottom: '4px' } }, work.title),
+      h('div', { style: { fontWeight: '700', fontSize: '13px', color: '#0f172a', marginBottom: '4px' } }, creatorWorkTitle(work.title, work.platform)),
       h('div', { style: { fontSize: '12px', fontWeight: '700', color: '#2563eb' } }, metricText),
     );
   }
@@ -1599,7 +1599,7 @@ const enterpriseHub = (() => {
               onclick: () => openContentDetailDrawer(w),
             },
               h('td', { style: { maxWidth: '300px' } },
-                h('div', { style: { fontWeight: '600', color: '#0f172a' } }, w.title),
+                h('div', { style: { fontWeight: '600', color: '#0f172a' } }, creatorWorkTitle(w.title, w.platform)),
                 (w.choice_id || w.spark_id) ? h('span', { className: 'eh-badge st-growth', style: { marginTop: '3px' } },
                   w.spark_id ? '🔥 火种归因作品' : '📡 热点选题归因') : null,
               ),
@@ -1772,7 +1772,7 @@ const enterpriseHub = (() => {
         h('span', { className: 'eh-badge st-stable' }, `🏢 ${w.org}`),
         h('span', { className: 'eh-badge st-stable' }, `来源：${w.source === 'xhs_plugin' ? '小红书插件实时同步' : '创作者后台报表导入'}`),
       ),
-      h('h3', { style: { margin: '2px 0', fontSize: '16px', lineHeight: '1.45' } }, w.title),
+      h('h3', { style: { margin: '2px 0', fontSize: '16px', lineHeight: '1.45' } }, creatorWorkTitle(w.title, w.platform)),
       h('div', { style: { fontSize: '12px', color: '#64748b' } }, `发布账号：${w.account_name} · 发布日期：${w.date_str}`),
       h('div', { className: 'eh-form-grid' },
         ...nativeItems.map(([k, val]) => h('div', { className: 'eh-spark-box' },

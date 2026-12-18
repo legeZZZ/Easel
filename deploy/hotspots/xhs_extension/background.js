@@ -1,4 +1,4 @@
-import {pageBatch} from './batch.js';
+import {uploadBatch} from './batch.js';
 
 const HOST = 'https://124.221.86.114';
 const PAGES = {
@@ -70,6 +70,31 @@ chrome.action.onClicked.addListener(async tab => {
       await status(tab.id, '刷新', '#846717', '请刷新创作者采集页面，等作品列表出现后再点', 'error', false);
       return;
     }
+    if (target.platform === 'wechat_channels' && data?.reason) {
+      const suffix = Number.isSafeInteger(data.authCode) ? '（' + data.authCode + '）' : '';
+      const hints = {
+        loading: '作品或账号正在加载，请稍后再点。',
+        changed: '视频号标识不一致，已停止上传。请确认各标签页登录的是同一视频号，再重新打开作品页。',
+        logout: '视频号登录信息已清除，请重新登录后打开作品页。',
+        auth: '微信认证接口返回错误' + suffix + '，本次未上传。',
+        http: '微信认证请求返回 HTTP 错误' + suffix + '，本次未上传。',
+        expired: '视频号助手提示登录过期，请重新登录。',
+        network: '认证请求中断，未能从当前页面核实账号和作品，本次未上传。',
+        decode: '无法解析认证响应，且未能从当前页面核实账号和作品，本次未上传。',
+        missing: '认证响应和页面都缺少视频号标识，本次未上传。请反馈此诊断码。',
+        identifier: '当前视频号标识格式超出插件支持范围，本次未上传。请反馈此诊断码。',
+        identity: '未识别当前视频号，请确认已登录并刷新作品管理页。',
+        failed: '视频号列表请求失败，请检查页面是否提示登录过期或网络错误。',
+        format: '已找到列表，但无法解析作品字段。请反馈此提示及插件版本。',
+        multiple: '发现多个作品列表，请关闭其他列表或搜索结果后重试。',
+        unseen: '未检测到列表响应或已展示的作品，请确认在作品页并切换一次页码。',
+        timeout: '页面采集脚本未响应，请检查扩展的网站访问权限并重新打开作品页。',
+        route: '请打开微信视频号助手的作品列表。',
+      };
+      const code = Object.hasOwn(hints, data.reason) ? data.reason : 'timeout';
+      await status(tab.id, '检查', '#846717', hints[code] + ' [WX-' + code + ']', 'error');
+      return;
+    }
     if (!data?.listSeen || !data?.accountSeen) {
       const hint = data?.listSeen ? '已读到作品列表，尚未识别账号。请刷新创作者采集页面，再点一次。'
         : '尚未读到本页作品列表，请刷新当前页面，等作品列表出现后再点。';
@@ -77,7 +102,7 @@ chrome.action.onClicked.addListener(async tab => {
       return;
     }
     if ((data.snapshot?.platform || 'xiaohongshu') !== target.platform) throw new Error('采集平台与当前页面不匹配，请刷新页面');
-    const payload = pageBatch(data.snapshot);
+    const payload = await uploadBatch(data.snapshot);
     await status(tab.id, '…', '#285a8b', `正在上传当前页 ${payload.notes.length} 条作品`, 'pending');
     const response = await fetch(HOST + `/api/v1/collectors/${target.platform}/note-batches`, {method: 'POST', credentials: 'include', redirect: 'error',
       signal: AbortSignal.timeout(20000), headers: {'Content-Type': 'application/json', 'Idempotency-Key': payload.batch_id},
@@ -118,7 +143,9 @@ chrome.action.onClicked.addListener(async tab => {
     if (result?.status !== 'accepted' || result.batch_id !== payload.batch_id || result.accepted_count !== payload.notes.length) {
       throw new Error('工作台回执无法核对，请重试当前页');
     }
-    await status(tab.id, String(result.accepted_count), '#187050', `工作台已接收当前页 ${result.accepted_count} 条作品`, 'success');
+    const skipped = payload.warnings.find(message => message.startsWith('跳过'));
+    await status(tab.id, String(result.accepted_count), skipped ? '#846717' : '#187050',
+      `工作台已接收当前页 ${result.accepted_count} 条作品` + (skipped ? '\n' + skipped : ''), 'success');
   } catch (error) {
     const network = error instanceof TypeError || error.name === 'TimeoutError';
     await status(tab.id, network ? '网络' : '失败', '#9b3936',

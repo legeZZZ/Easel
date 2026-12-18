@@ -8,12 +8,14 @@
   let toast;
   let toastTimer;
 
-  function completeRead() {
+  function completeRead(reason, authCode) {
     if (!pendingRead) return;
     const {reply, timeout} = pendingRead;
     pendingRead = null;
     clearTimeout(timeout);
-    reply({snapshot, accountSeen, listSeen});
+    if (platform === 'wechat_channels' && reason) {
+      reply({reason, authCode: Number.isSafeInteger(authCode) ? authCode : null, accountSeen: false, listSeen: false});
+    } else reply({snapshot, accountSeen, listSeen});
   }
 
   function registrationField(label, value) {
@@ -96,7 +98,9 @@
     } else if (snapshot?.accountId !== accountId || snapshot.sequence !== latestList.sequence || snapshot.accountProfileId !== accountProfileId) {
       snapshot = {platform, accountId, accountProfileId, sequence: latestList.sequence, batchId: crypto.randomUUID(), list: latestList};
     }
-    completeRead();
+    if (platform !== 'wechat_channels' || (pendingRead && pendingRead.readId === event.data.readId)) {
+      completeRead(event.data.reason, event.data.authCode);
+    }
   });
   chrome.runtime.onMessage.addListener((message, sender, reply) => {
     if (sender.id !== chrome.runtime.id) return;
@@ -106,8 +110,9 @@
     }
     if (message?.type === 'READ_LOADED_NOTES') {
       completeRead();
-      pendingRead = {reply, timeout: setTimeout(completeRead, 350)};
-      window.postMessage({type: 'MCN_NOTE_OBSERVATION_READ_V2'}, origin);
+      const readId = platform === 'wechat_channels' ? crypto.randomUUID() : undefined;
+      pendingRead = {reply, readId, timeout: setTimeout(() => completeRead('timeout'), readId ? 1500 : 350)};
+      window.postMessage({type: 'MCN_NOTE_OBSERVATION_READ_V2', readId}, origin);
       return true;
     }
   });
