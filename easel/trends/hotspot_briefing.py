@@ -1624,8 +1624,18 @@ def _run_stage25_editorial_gate_lockfree(
             return left_revs + right_revs, (m_left if m_left != "safety-filter" else m_right)
 
     try:
-        # Note: GLM-5.3-Flash always runs thinking={"type":"enabled"}; minimal effort completes 70+ clusters in ~50s without 10k-token timeout
-        raw_reviews, used_model = _call_stage25_with_safety_bisect(review_inputs, 95)
+        if len(review_inputs) <= 78:
+            raw_reviews, used_model = _call_stage25_with_safety_bisect(review_inputs, 105)
+        else:
+            n_chunks = max(2, (len(review_inputs) + 39) // 40)
+            chunk_sz = (len(review_inputs) + n_chunks - 1) // n_chunks
+            raw_reviews = []
+            used_model = ""
+            for start_i in range(0, len(review_inputs), chunk_sz):
+                c_revs, m_chunk = _call_stage25_with_safety_bisect(review_inputs[start_i : start_i + chunk_sz], 75)
+                raw_reviews.extend(c_revs)
+                if m_chunk and m_chunk != "safety-filter":
+                    used_model = m_chunk
         refined = apply_editorial_reviews_to_clusters(
             clusters,
             raw_reviews,
@@ -1639,11 +1649,12 @@ def _run_stage25_editorial_gate_lockfree(
         LOGGER.warning("Stage-2.5 full pass retrying (count=%d): %s", len(review_inputs), first_exc)
         try:
             if len(review_inputs) > 16:
-                mid = len(review_inputs) // 2
+                n_chunks = max(2, (len(review_inputs) + 39) // 40)
+                chunk_sz = (len(review_inputs) + n_chunks - 1) // n_chunks
                 combined_reviews: list[dict] = []
                 used_model2 = ""
-                for chunk in (review_inputs[:mid], review_inputs[mid:]):
-                    c_revs, m_chunk = _call_stage25_with_safety_bisect(chunk, 65)
+                for start_i in range(0, len(review_inputs), chunk_sz):
+                    c_revs, m_chunk = _call_stage25_with_safety_bisect(review_inputs[start_i : start_i + chunk_sz], 75)
                     combined_reviews.extend(c_revs)
                     if m_chunk and m_chunk != "safety-filter":
                         used_model2 = m_chunk
@@ -1764,8 +1775,9 @@ def _run_stage2_window_clustering_lockfree(
                 int(it["id"]),
             ),
         )
-        mid = len(grouped_items) // 2
-        halves = (grouped_items[:mid], grouped_items[mid:])
+        n_chunks = max(2, (len(grouped_items) + 41) // 42)
+        chunk_sz = (len(grouped_items) + n_chunks - 1) // n_chunks
+        halves = [grouped_items[i : i + chunk_sz] for i in range(0, len(grouped_items), chunk_sz)]
         combined_raw: list[dict] = []
         chunk_model = ""
         bisect_ok = True
@@ -1778,7 +1790,7 @@ def _run_stage2_window_clustering_lockfree(
                     system_prompt,
                     {"hotspots": half},
                     max_tokens=12000,
-                    timeout=52,
+                    timeout=68,
                     thinking=False,
                     reasoning_effort="minimal",
                     allow_model_fallback=False,
