@@ -197,8 +197,8 @@ STAGE25_EDITORIAL_GATE_PROMPT = """你是健康与健康险内容团队的「午
 请结合每条的 **`fact` 真实新闻实质**（绝不只看标题字面盲猜！），一次性完成以下 3 项总编裁决：
 
 【一、跨批同事件补合并（`merge_into`）】：
-- 检查全表是否有两个不同的簇 `p` 其实属于**同一场正在发生的新闻事件**（例如因分批处理拆开的两条同轮寒潮强降雪预警/暴雪原因簇、或同一桩食安曝光案的前后进展簇）。
-- 若属于同一场具体事件，把次要簇的 `"merge_into"` 填为目标主簇的整数 `p`（主簇自身填 `null`）；若是两件独立的事或不同病例，必须保持 `null`！严禁把悲剧禁蹭类（`"X"`）与正常事件合并！
+- 检查全表是否有两个不同的簇 `p` 其实属于**同一场正在发生的具体新闻事件**（例如因分批处理拆开的两条同轮寒潮强降雪预警与暴雪原因簇）。
+- 只有**同一场具体灾害、同一桩具体案件或同一当事主体**的不同进展才能把次要簇的 `"merge_into"` 填为目标主簇的整数 `p`（主簇自身填 `null`）。若是**不同主播爆料、不同地域独立案件或同领域的两件独立话题**（例如网红连麦谈假牛肉 vs 某地查处濒死病猪案 vs 另一地历史判刑案），属于不同事件，**严禁合并，必须保持 `null`！**严禁把悲剧禁蹭类（`"X"`）与正常事件合并！
 
 【二、基于新闻事实复核时效分档（`k`）】：
 - 核对 `fact`：有明确近期发生时间、具体病例/当事人物、具体地域灾情、企业处罚、新政策/年底清零节点的填 `"event"`；
@@ -1536,7 +1536,7 @@ def _run_stage25_editorial_gate_lockfree(
             item_row["angle"] = first_angle
         review_inputs.append(item_row)
 
-    def _validate_reviews_coverage(parsed_obj: dict) -> list[dict]:
+    def _validate_reviews_coverage(parsed_obj: dict, expected_count: int) -> list[dict]:
         revs = parsed_obj.get("reviews")
         if not isinstance(revs, list) or not revs:
             raise LLMError("Stage-2.5 reviews list empty")
@@ -1556,24 +1556,25 @@ def _run_stage25_editorial_gate_lockfree(
                 continue
             if p_val in known_ids:
                 matched_p.add(p_val)
-        min_required = max(1, int(len(clusters) * 0.6))
+        min_required = max(1, int(expected_count * 0.6))
         if len(matched_p) < min_required:
-            raise LLMError(f"Stage-2.5 review coverage too low ({len(matched_p)}/{len(clusters)})")
+            raise LLMError(f"Stage-2.5 review coverage too low ({len(matched_p)}/{expected_count})")
         return revs
 
     try:
+        # Note: GLM-5.3-Flash always runs thinking={"type":"enabled"}; minimal effort completes 70+ clusters in ~50s without 10k-token timeout
         parsed, used_model = call_llm_json(
             STAGE25_EDITORIAL_GATE_PROMPT,
             {"clusters": review_inputs},
-            max_tokens=18000,
-            timeout=85,
+            max_tokens=16000,
+            timeout=95,
             thinking=False,
-            reasoning_effort="medium",
+            reasoning_effort="minimal",
             allow_model_fallback=False,
             required_keys=("reviews",),
             purpose="hotspot_briefing_editorial",
         )
-        raw_reviews = _validate_reviews_coverage(parsed)
+        raw_reviews = _validate_reviews_coverage(parsed, len(clusters))
         refined = apply_editorial_reviews_to_clusters(
             clusters,
             raw_reviews,
@@ -1585,25 +1586,45 @@ def _run_stage25_editorial_gate_lockfree(
         if stop is not None and stop.is_set():
             return clusters, "", False
         is_safety = isinstance(first_exc, ContentSafetyFilterError)
-        LOGGER.warning("Stage-2.5 medium pass retrying with low effort (safety=%s): %s", is_safety, first_exc)
+        LOGGER.warning("Stage-2.5 full pass retrying (safety=%s, count=%d): %s", is_safety, len(review_inputs), first_exc)
         retry_inputs = (
             [{**row, "fact": row["title"]} for row in review_inputs]
             if is_safety
             else review_inputs
         )
         try:
-            parsed2, used_model2 = call_llm_json(
-                STAGE25_EDITORIAL_GATE_PROMPT,
-                {"clusters": retry_inputs},
-                max_tokens=16000,
-                timeout=65,
-                thinking=False,
-                reasoning_effort="low",
-                allow_model_fallback=False,
-                required_keys=("reviews",),
-                purpose="hotspot_briefing_editorial",
-            )
-            raw_reviews2 = _validate_reviews_coverage(parsed2)
+            if len(retry_inputs) > 16 and not is_safety:
+                mid = len(retry_inputs) // 2
+                combined_reviews: list[dict] = []
+                used_model2 = ""
+                for chunk in (retry_inputs[:mid], retry_inputs[mid:]):
+                    p_chunk, m_chunk = call_llm_json(
+                        STAGE25_EDITORIAL_GATE_PROMPT,
+                        {"clusters": chunk},
+                        max_tokens=10000,
+                        timeout=65,
+                        thinking=False,
+                        reasoning_effort="minimal",
+                        allow_model_fallback=False,
+                        required_keys=("reviews",),
+                        purpose="hotspot_briefing_editorial",
+                    )
+                    combined_reviews.extend(_validate_reviews_coverage(p_chunk, len(chunk)))
+                    used_model2 = m_chunk or used_model2
+                raw_reviews2 = combined_reviews
+            else:
+                parsed2, used_model2 = call_llm_json(
+                    STAGE25_EDITORIAL_GATE_PROMPT,
+                    {"clusters": retry_inputs},
+                    max_tokens=16000,
+                    timeout=75,
+                    thinking=False,
+                    reasoning_effort="minimal",
+                    allow_model_fallback=False,
+                    required_keys=("reviews",),
+                    purpose="hotspot_briefing_editorial",
+                )
+                raw_reviews2 = _validate_reviews_coverage(parsed2, len(retry_inputs))
             refined2 = apply_editorial_reviews_to_clusters(
                 clusters,
                 raw_reviews2,
@@ -2340,13 +2361,10 @@ def _diversify_cards_by_tag(
             and head_tag
             and all((r.get("dynamic_tag") or "") == head_tag for r in result[-max_consecutive:])
         ):
-            head_has_ang = bool(head.get("grok_angles"))
             min_allowed = float(head.get("event_score") or 0.0) * min_score_ratio
             for idx in range(1, len(remaining)):
                 cand = remaining[idx]
                 if (cand.get("dynamic_tag") or "") == head_tag:
-                    continue
-                if curated_mode and bool(cand.get("grok_angles")) != head_has_ang:
                     continue
                 if float(cand.get("event_score") or 0.0) >= min_allowed:
                     pick_idx = idx
@@ -2729,27 +2747,40 @@ def load_window_briefing_sql_only(
                 event_score = round(raw_event_score, 2)
 
         # Orthogonal vitality x editorial_tier eligibility for midday-huddle first-screen focus
+        is_evergreen_card = primary_card["content_kind"] == "evergreen"
         if mode != "curated" or platform_filter:
             focus_eligible = True
         elif cluster_tier == "C":
             focus_eligible = False
         elif cluster_tier == "A":
             focus_eligible = bool(
-                cluster_in_board
+                is_evergreen_card
+                or cluster_in_board
                 or platform_count >= 2
                 or peak_heat >= 0.8
                 or (cluster_ai_focus and (ang_cnt >= 2 or event_age_hours <= 20.0))
             )
         elif cluster_tier == "B":
-            focus_eligible = bool(
-                cluster_in_board
-                or (platform_count >= 2 and peak_heat >= 2.5)
-                or peak_heat >= 5.0
-            )
+            if is_evergreen_card:
+                # Evergreen science topics are timeless: genuine medical/health B-tier evergreens stay eligible while C-tier recipes/memes are blocked
+                focus_eligible = bool(
+                    cluster_in_board
+                    or platform_count >= 2
+                    or peak_heat >= 0.4
+                    or cluster_ai_focus
+                    or ang_cnt >= 1
+                )
+            else:
+                focus_eligible = bool(
+                    cluster_in_board
+                    or (platform_count >= 2 and peak_heat >= 2.5)
+                    or peak_heat >= 5.0
+                )
         else:
             # Untiered fallback (e.g. AI sub-track or pre-Stage-2.5 digest)
             focus_eligible = bool(
-                cluster_in_board
+                is_evergreen_card
+                or cluster_in_board
                 or platform_count >= 2
                 or peak_heat >= 2.5
             )
@@ -2825,11 +2856,12 @@ def load_window_briefing_sql_only(
                 rc["is_focus"] = True
     else:
         # Curated multi-platform midday-huddle view: partition cleanly into Focus (8~14 top gems) + Secondary (collapsed drawer)
+        # Note: angle_bonus is already baked into event_score; do not use a hard -bool(grok_angles) wall that buries in-board Tier-A gems!
         items_out.sort(
             key=lambda c: (
-                -bool(c["grok_angles"]),
                 -float(c["event_score"]),
                 -int(c["in_board"]),
+                -bool(c["grok_angles"]),
                 int(c["topic_id"]),
             )
         )
