@@ -33,6 +33,7 @@ const hotspotBriefing = (() => {
   let activeKind = 'event';      // 'event' (时效热点事件) | 'evergreen' (常青科普话题)
   let activeTheme = '';          // '' = all AI dynamic categories within activeKind
   const expandedClusters = new Set();
+  const expandedSecondary = { event: false, evergreen: false };
   let payload = null;
   let cardByTopicId = new Map();
   let parentClusterByTopicId = new Map();
@@ -62,6 +63,10 @@ const hotspotBriefing = (() => {
 
   function cardKind(card) {
     return card?.content_kind === 'evergreen' ? 'evergreen' : 'event';
+  }
+
+  function isFocusCard(card) {
+    return card?.is_focus !== false;
   }
 
   function syncLegacyTrack(nextBriefTrack) {
@@ -134,13 +139,27 @@ const hotspotBriefing = (() => {
 
   function renderKindAndThemeBars(query) {
     const items = payload?.items || [];
-    let eventCount = 0;
-    let evergreenCount = 0;
+    let eventFocusCount = 0;
+    let eventTotalCount = 0;
+    let evergreenFocusCount = 0;
+    let evergreenTotalCount = 0;
     for (const cl of items) {
       if (query && !clusterMatchesQuery(cl, query)) continue;
-      if (cardKind(cl) === 'evergreen') evergreenCount += 1;
-      else eventCount += 1;
+      if (cardKind(cl) === 'evergreen') {
+        evergreenTotalCount += 1;
+        if (isFocusCard(cl)) evergreenFocusCount += 1;
+      } else {
+        eventTotalCount += 1;
+        if (isFocusCard(cl)) eventFocusCount += 1;
+      }
     }
+
+    const eventShownCount = (query || expandedSecondary.event || eventFocusCount === 0)
+      ? eventTotalCount
+      : eventFocusCount;
+    const evergreenShownCount = (query || expandedSecondary.evergreen || evergreenFocusCount === 0)
+      ? evergreenTotalCount
+      : evergreenFocusCount;
 
     const kindWrap = $('briefing-kind-switch');
     if (kindWrap) {
@@ -148,14 +167,17 @@ const hotspotBriefing = (() => {
       for (const btn of kindWrap.querySelectorAll('button[data-kind]')) {
         btn.setAttribute('aria-pressed', String(btn.dataset.kind === activeKind));
       }
-      if ($('kind-count-event')) $('kind-count-event').textContent = payload ? String(eventCount) : '';
-      if ($('kind-count-evergreen')) $('kind-count-evergreen').textContent = payload ? String(evergreenCount) : '';
+      if ($('kind-count-event')) $('kind-count-event').textContent = payload ? String(eventShownCount) : '';
+      if ($('kind-count-evergreen')) $('kind-count-evergreen').textContent = payload ? String(evergreenShownCount) : '';
     }
 
     const bar = $('briefing-themes');
-    if (!bar) return { eventCount, evergreenCount };
+    if (!bar) return { eventCount: eventTotalCount, evergreenCount: evergreenTotalCount };
 
-    const kindItems = items.filter(cl => cardKind(cl) === activeKind);
+    const showSecondaryActive = Boolean(query) || Boolean(expandedSecondary[activeKind]);
+    const allKindItems = items.filter(cl => cardKind(cl) === activeKind && (!query || clusterMatchesQuery(cl, query)));
+    const focusKindItems = allKindItems.filter(isFocusCard);
+    const kindItems = (showSecondaryActive || !focusKindItems.length) ? allKindItems : focusKindItems;
     const tagMap = new Map();
     for (const cl of kindItems) {
       const tg = cl.dynamic_tag || '热点速览';
@@ -169,7 +191,7 @@ const hotspotBriefing = (() => {
       activeTheme = '';
       bar.hidden = true;
       bar.replaceChildren();
-      return { eventCount, evergreenCount };
+      return { eventCount: eventTotalCount, evergreenCount: evergreenTotalCount };
     }
     if (activeTheme && !themes.some(t => t.theme_key === activeTheme)) {
       activeTheme = '';
@@ -179,7 +201,7 @@ const hotspotBriefing = (() => {
     const allBtn = el('button', undefined, 'briefing-theme-chip');
     allBtn.type = 'button';
     allBtn.setAttribute('aria-pressed', String(!activeTheme));
-    allBtn.append(el('span', '全部分类'), el('small', String(kindItems.length)));
+    allBtn.append(el('span', showSecondaryActive ? '全部分类' : '重点分类'), el('small', String(kindItems.length)));
     allBtn.addEventListener('click', () => {
       if (!activeTheme) return;
       activeTheme = '';
@@ -199,7 +221,7 @@ const hotspotBriefing = (() => {
       chips.push(btn);
     }
     bar.replaceChildren(...chips);
-    return { eventCount, evergreenCount };
+    return { eventCount: eventTotalCount, evergreenCount: evergreenTotalCount };
   }
 
   function collectDirectionLabels(card) {
@@ -297,12 +319,14 @@ const hotspotBriefing = (() => {
   }
 
   function buildTopicCardNode(card, displayRank, isRelatedSub = false) {
-    const li = el('li');
+    const isSec = !isRelatedSub && !isFocusCard(card);
+    const li = el('li', undefined, isSec ? 'is-secondary-row' : undefined);
     const sparkNode = buildSparklineNode(card);
     const cls = [
       'ranked-topic',
       isRelatedSub ? 'is-related-sub' : '',
       sparkNode ? 'has-spark' : '',
+      isSec ? 'is-secondary-card' : '',
     ].filter(Boolean).join(' ');
     const btn = el('button', undefined, cls);
     btn.type = 'button';
@@ -347,6 +371,10 @@ const hotspotBriefing = (() => {
           carryTag.title = `该事件链最早进榜距今约 ${Math.round(card.event_age_hours)} 小时，已自动让位当日新发事件`;
         }
         topRow.append(carryTag);
+      }
+      if (isSec) {
+        const secReason = !card.in_board ? '已下榜退潮' : '次要备选';
+        topRow.append(el('span', secReason, 'tag-secondary-hint'));
       }
     } else {
       topRow.append(el('span', '同事件衍生', 'tag-merged'));
@@ -395,11 +423,69 @@ const hotspotBriefing = (() => {
     return '健康 + 保险切入热点';
   }
 
-  function renderList({ preserveSelection = true } = {}) {
+  function appendClusterWithRelated(cluster, query, rankCounter, domRows, visibleCards) {
+    const related = cluster.related_items || [];
+    const matchingRelated = query ? related.filter(r => matchesQuery(r, query)) : related;
+    const dispRank = state.platform && cluster.signals[0] ? cluster.signals[0].rank : rankCounter;
+    visibleCards.push(cluster);
+    domRows.push(buildTopicCardNode(cluster, dispRank, false));
+
+    if (related.length > 0) {
+      const selectedInsideRelated = related.some(r => Number(r.topic_id) === Number(state.topic));
+      const isExpanded = Boolean(query && matchingRelated.length) || selectedInsideRelated || expandedClusters.has(Number(cluster.topic_id));
+      const subList = query ? matchingRelated : related;
+
+      if (!query) {
+        const foldLi = el('li', undefined, 'briefing-fold-row');
+        const foldBtn = el('button', undefined, 'briefing-fold-toggle');
+        foldBtn.type = 'button';
+        foldBtn.setAttribute('aria-expanded', String(isExpanded));
+        foldBtn.append(
+          el('span', isExpanded
+            ? `收起同事件其余 ${related.length} 条衍生热搜`
+            : `同事件衍生 ${related.length} 条热搜：${related.slice(0, 2).map(r => r.title.slice(0, 14)).join(' / ')}${related.length > 2 ? '…' : ''}`),
+          el('span', isExpanded ? '▴' : '展开 ▾')
+        );
+        foldBtn.addEventListener('click', () => {
+          const cid = Number(cluster.topic_id);
+          if (expandedClusters.has(cid)) expandedClusters.delete(cid);
+          else expandedClusters.add(cid);
+          renderList({ preserveSelection: true });
+        });
+        foldLi.append(foldBtn);
+        domRows.push(foldLi);
+      }
+
+      if (isExpanded) {
+        for (const subCard of subList) {
+          visibleCards.push(subCard);
+          const subDispRank = state.platform && subCard.signals[0] ? subCard.signals[0].rank : '↳';
+          domRows.push(buildTopicCardNode(subCard, subDispRank, true));
+        }
+      }
+    }
+  }
+
+  function renderList({ preserveSelection = true, allowAutoOpenSecondary = true } = {}) {
     if (!isActiveView()) return;
     renderModeAndTrackControls();
 
     const query = ($('query')?.value || '').trim().toLowerCase();
+    const items = payload?.items || [];
+
+    // Safeguard: if active topic just drifted into secondary on an hourly refresh, keep secondary open so user never loses focus
+    if (allowAutoOpenSecondary && preserveSelection && state.topic && !expandedSecondary[activeKind]) {
+      const selParent = parentClusterByTopicId.get(Number(state.topic));
+      if (selParent && cardKind(selParent) === activeKind && !isFocusCard(selParent)) {
+        expandedSecondary[activeKind] = true;
+      }
+    }
+    // Safeguard: if activeKind has 0 focus items but >0 secondary items, auto-open secondary
+    const rawKindItems = items.filter(cl => cardKind(cl) === activeKind);
+    if (rawKindItems.length > 0 && !rawKindItems.some(isFocusCard)) {
+      expandedSecondary[activeKind] = true;
+    }
+
     const { eventCount, evergreenCount } = renderKindAndThemeBars(query);
 
     const snapshot = currentSnapshot();
@@ -410,14 +496,13 @@ const hotspotBriefing = (() => {
       ? `${platformObj?.label || '单平台'} · ${modeTitle}`
       : modeTitle;
 
-    const items = payload?.items || [];
     const period = state.hours >= 72 ? `近 ${state.hours / 24} 天` : `近 ${state.hours} 小时`;
     const kindName = activeKind === 'evergreen' ? '常青科普话题' : '时效热点事件';
 
-    const domRows = [];
-    const visibleCards = [];
-    let rankCounter = 0;
-    let foldedInKind = 0;
+    const matchingFocus = [];
+    const matchingSecondary = [];
+    let focusFolded = 0;
+    let totalFolded = 0;
 
     for (const cluster of items) {
       if (cardKind(cluster) !== activeKind) continue;
@@ -425,56 +510,77 @@ const hotspotBriefing = (() => {
       const related = cluster.related_items || [];
       const primaryMatches = matchesQuery(cluster, query);
       const matchingRelated = query ? related.filter(r => matchesQuery(r, query)) : related;
-
       if (query && !primaryMatches && !matchingRelated.length) {
         continue;
       }
+      totalFolded += related.length;
+      if (isFocusCard(cluster)) {
+        focusFolded += related.length;
+        matchingFocus.push(cluster);
+      } else {
+        matchingSecondary.push(cluster);
+      }
+    }
 
+    const domRows = [];
+    const visibleCards = [];
+    let rankCounter = 0;
+
+    for (const cluster of matchingFocus) {
       rankCounter += 1;
-      foldedInKind += related.length;
-      const dispRank = state.platform && cluster.signals[0] ? cluster.signals[0].rank : rankCounter;
-      visibleCards.push(cluster);
-      domRows.push(buildTopicCardNode(cluster, dispRank, false));
+      appendClusterWithRelated(cluster, query, rankCounter, domRows, visibleCards);
+    }
 
-      if (related.length > 0) {
-        const selectedInsideRelated = related.some(r => Number(r.topic_id) === Number(state.topic));
-        const isExpanded = Boolean(query && matchingRelated.length) || selectedInsideRelated || expandedClusters.has(Number(cluster.topic_id));
-        const subList = query ? matchingRelated : related;
+    const secOpen = Boolean(query) || Boolean(expandedSecondary[activeKind]) || matchingFocus.length === 0;
+    if (matchingSecondary.length > 0) {
+      const divLi = el('li', undefined, 'briefing-secondary-row');
+      if (query || matchingFocus.length === 0) {
+        const bannerText = query
+          ? `以下匹配到 ${matchingSecondary.length} 条次要 / 已退潮候选`
+          : `当前分类共 ${matchingSecondary.length} 条次要 / 已退潮候选`;
+        divLi.append(el('div', bannerText, 'briefing-secondary-banner'));
+      } else {
+        const secBtn = el('button', undefined, 'briefing-secondary-toggle');
+        secBtn.type = 'button';
+        secBtn.setAttribute('aria-expanded', String(secOpen));
+        const scopeHint = activeTheme ? `「${activeTheme}」其余` : '其余';
+        secBtn.append(
+          el('span', secOpen
+            ? `收起${scopeHint} ${matchingSecondary.length} 条次要 / 已退潮候选`
+            : `查看${scopeHint} ${matchingSecondary.length} 条次要 / 已退潮候选（不漏长尾）`),
+          el('span', secOpen ? '收起 ▴' : '展开 ▾')
+        );
+        secBtn.addEventListener('click', () => {
+          const nextOpen = !expandedSecondary[activeKind];
+          expandedSecondary[activeKind] = nextOpen;
+          renderList({ preserveSelection: true, allowAutoOpenSecondary: nextOpen });
+        });
+        divLi.append(secBtn);
+      }
+      domRows.push(divLi);
 
-        if (!query) {
-          const foldLi = el('li', undefined, 'briefing-fold-row');
-          const foldBtn = el('button', undefined, 'briefing-fold-toggle');
-          foldBtn.type = 'button';
-          foldBtn.setAttribute('aria-expanded', String(isExpanded));
-          foldBtn.append(
-            el('span', isExpanded
-              ? `收起同事件其余 ${related.length} 条衍生热搜`
-              : `同事件衍生 ${related.length} 条热搜：${related.slice(0, 2).map(r => r.title.slice(0, 14)).join(' / ')}${related.length > 2 ? '…' : ''}`),
-            el('span', isExpanded ? '▴' : '展开 ▾')
-          );
-          foldBtn.addEventListener('click', () => {
-            const cid = Number(cluster.topic_id);
-            if (expandedClusters.has(cid)) expandedClusters.delete(cid);
-            else expandedClusters.add(cid);
-            renderList({ preserveSelection: true });
-          });
-          foldLi.append(foldBtn);
-          domRows.push(foldLi);
-        }
-
-        if (isExpanded) {
-          for (const subCard of subList) {
-            visibleCards.push(subCard);
-            const subDispRank = state.platform && subCard.signals[0] ? subCard.signals[0].rank : '↳';
-            domRows.push(buildTopicCardNode(subCard, subDispRank, true));
-          }
+      if (secOpen) {
+        for (const cluster of matchingSecondary) {
+          rankCounter += 1;
+          appendClusterWithRelated(cluster, query, rankCounter, domRows, visibleCards);
         }
       }
     }
 
-    const captionParts = [period, `${rankCounter} 个${kindName}`];
-    if (!query && !activeTheme && foldedInKind > 0) {
-      captionParts.push(`已折叠 ${foldedInKind} 条同事件重复热搜`);
+    const captionParts = [period];
+    if (mode === 'curated' && !state.platform && matchingSecondary.length > 0 && !query) {
+      captionParts.push(`重点精选 ${matchingFocus.length} 个${kindName}`);
+      if (!secOpen) {
+        captionParts.push(`另收起 ${matchingSecondary.length} 条次要/退潮候选`);
+      } else {
+        captionParts.push(`已展开 ${matchingSecondary.length} 条次要候选`);
+      }
+    } else {
+      captionParts.push(`${matchingFocus.length + (secOpen ? matchingSecondary.length : 0)} 个${kindName}`);
+    }
+    const shownFolded = secOpen ? totalFolded : focusFolded;
+    if (!query && !activeTheme && shownFolded > 0) {
+      captionParts.push(`已折叠 ${shownFolded} 条同事件重复热搜`);
     }
     $('ranking-caption').textContent = payload ? captionParts.join(' · ') : period;
 
@@ -919,6 +1025,8 @@ const hotspotBriefing = (() => {
         activeKind = 'event';
         activeTheme = '';
         expandedClusters.clear();
+        expandedSecondary.event = false;
+        expandedSecondary.evergreen = false;
         payload = null;
         void loadAndRender({ preserveSelection: false });
       });
@@ -951,6 +1059,8 @@ const hotspotBriefing = (() => {
         activeKind = 'event';
         activeTheme = '';
         expandedClusters.clear();
+        expandedSecondary.event = false;
+        expandedSecondary.evergreen = false;
         const legacyChanged = syncLegacyTrack(nextBt);
         payload = null;
         void loadAndRender({ preserveSelection: false });
@@ -999,6 +1109,8 @@ const hotspotBriefing = (() => {
     activeKind = 'event';
     activeTheme = '';
     expandedClusters.clear();
+    expandedSecondary.event = false;
+    expandedSecondary.evergreen = false;
     payload = null;
     cardByTopicId.clear();
     parentClusterByTopicId.clear();

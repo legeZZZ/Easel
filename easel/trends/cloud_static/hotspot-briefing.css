@@ -578,3 +578,55 @@
   border-radius: 4px;
   font-weight: 650;
 }
+
+.tag-secondary-hint {
+  background: #eff2f5;
+  color: #5c7084;
+  border: 1px solid #d5dfe7;
+  font-size: .73rem;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-weight: 600;
+}
+
+.briefing-secondary-row {
+  background: #f3f7f9;
+  border-top: 1px solid #d2e0e7 !important;
+}
+
+.briefing-secondary-toggle {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 40px;
+  padding: 9px 15px;
+  border: 0;
+  background: transparent;
+  color: #264a63;
+  font-size: .83rem;
+  font-weight: 700;
+  text-align: left;
+}
+
+.briefing-secondary-toggle:hover {
+  background: #e6f1f4;
+  color: #0d5b63;
+}
+
+.briefing-secondary-banner {
+  padding: 8px 15px;
+  color: #4b647a;
+  font-size: .79rem;
+  font-weight: 700;
+}
+
+.ranked-topic.is-secondary-card {
+  background: #fafcfd;
+}
+
+.ranked-topic.is-secondary-card:hover,
+.ranked-topic.is-secondary-card[aria-pressed="true"] {
+  background: #eaf5f6;
+}

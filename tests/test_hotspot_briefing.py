@@ -15,6 +15,7 @@ from easel.trends.desk import EditorialDesk
 from easel.trends.hotspot_briefing import (
     DIGEST_VERSION,
     MAX_DYNAMIC_TAGS_PER_KIND,
+    apply_editorial_reviews_to_clusters,
     consolidate_excess_tags_deterministic,
     filter_fresh_event_snippets,
     reconcile_cluster_partition,
@@ -266,6 +267,19 @@ class HotspotBriefingTests(unittest.TestCase):
                     return {
                         "clusters": [{"p": tid, "r": [], "t": "全网热议", "k": "event"} for tid in ids_in]
                     }, "glm-5.3-flash"
+                if purpose == "hotspot_briefing_editorial":
+                    return {
+                        "reviews": [
+                            {
+                                "p": cl["p"],
+                                "merge_into": None,
+                                "k": cl["k"],
+                                "tier": "A",
+                                "focus": True,
+                            }
+                            for cl in user_payload["clusters"]
+                        ]
+                    }, "glm-5.3-flash"
                 raise AssertionError(f"Unexpected LLM purpose: {purpose}")
 
             with (
@@ -367,8 +381,8 @@ class HotspotBriefingTests(unittest.TestCase):
 
         html_text = (root / "easel" / "trends" / "cloud_static" / "index.html").read_text(encoding="utf-8")
         self.assertIn("沪ICP备2026064807号-1", html_text)
-        self.assertIn("hotspot-briefing.js?v=briefing-8", html_text)
-        self.assertIn("hotspot-briefing.css?v=briefing-8", html_text)
+        self.assertIn("hotspot-briefing.js?v=briefing-9", html_text)
+        self.assertIn("hotspot-briefing.css?v=briefing-9", html_text)
         self.assertIn("dashboard.js?v=briefing-8", html_text)
         self.assertIn('id="briefing-kind-switch"', html_text)
         self.assertIn('id="briefing-mini-chart"', html_text)
@@ -495,6 +509,19 @@ class HotspotBriefingTests(unittest.TestCase):
                     return {
                         "taxonomy": ["寒潮防冻与防摔", "日常健康防护"],
                         "mapping": mapping,
+                    }, "glm-5.3-flash"
+                if purpose == "hotspot_briefing_editorial":
+                    return {
+                        "reviews": [
+                            {
+                                "p": cl["p"],
+                                "merge_into": None,
+                                "k": cl["k"],
+                                "tier": "A",
+                                "focus": idx < 10,
+                            }
+                            for idx, cl in enumerate(user_payload["clusters"])
+                        ]
                     }, "glm-5.3-flash"
                 raise AssertionError(f"Unexpected purpose {purpose}")
 
@@ -666,6 +693,169 @@ class HotspotBriefingTests(unittest.TestCase):
 
                 # 3. Anti-clumping: the two '饮食控糖与食安' items (602, 603) are interleaved cleanly if another viable tag exists
                 self.assertEqual(set(ordered_tids), {601, 602, 603, 604})
+
+    def test_editorial_gatekeeper_merges_cross_chunk_filters_x_locks_c_and_protects_a_gems(self):
+        # 1. Union-Find cross-chunk merge + cycle resistance + strict X-tier isolation
+        base_clusters = [
+            {"primary_id": 701, "related_ids": [702], "tag": "冰雪寒潮防护", "kind": "event"},
+            {"primary_id": 703, "related_ids": [], "tag": "寒潮降雪预警", "kind": "event"},
+            {"primary_id": 704, "related_ids": [], "tag": "儿童家庭安全", "kind": "event"},
+            {"primary_id": 705, "related_ids": [], "tag": "生活防烫常识", "kind": "event"},
+        ]
+        heat_map = {701: 12.0, 702: 9.0, 703: 14.0, 704: 8.0, 705: 2.0}
+        ver_map = {701: True, 702: True, 703: True, 704: True, 705: True}
+        reviews = [
+            # 701 and 703 point to each other (2-cycle!) AND 703 points to 702 (a related_id!) -> must merge cleanly without loop!
+            {"p": 701, "merge_into": 703, "k": "event", "tier": "A", "focus": True},
+            {"p": 703, "merge_into": 702, "k": "event", "tier": "A", "focus": False},
+            # 704 is X (missing child tragedy) trying to merge_into 701 -> MUST be rejected so X never pollutes 701!
+            {"p": 704, "merge_into": 701, "k": "event", "tier": "X", "focus": True},
+            # 705 refined from event -> evergreen
+            {"p": 705, "merge_into": None, "k": "evergreen", "tier": "A", "focus": True},
+        ]
+        refined = apply_editorial_reviews_to_clusters(base_clusters, reviews, heat_by_tid=heat_map, verified_by_tid=ver_map)
+        all_ids = [t for c in refined for t in (c["primary_id"], *c["related_ids"])]
+        self.assertEqual(sorted(all_ids), [701, 702, 703, 704, 705])
+        self.assertEqual(len(refined), 3)
+        snow = next(c for c in refined if 701 in (c["primary_id"], *c["related_ids"]))
+        self.assertEqual(set([snow["primary_id"], *snow["related_ids"]]), {701, 702, 703})
+        self.assertEqual(snow["tier"], "A")
+        self.assertTrue(snow["focus"])
+        tragedy = next(c for c in refined if c["primary_id"] == 704)
+        self.assertEqual(tragedy["tier"], "X")
+        self.assertFalse(tragedy["focus"])
+        scald = next(c for c in refined if c["primary_id"] == 705)
+        self.assertEqual(scald["kind"], "evergreen")
+
+        # 2. End-to-end API projection: X never resurrects via residual_tids, C locked to is_focus=False, in-board carryover A gem protected in is_focus=True, plus half-pipeline Stage-2.5 retry!
+        with tempfile.TemporaryDirectory() as tmp:
+            archive = HotspotArchive(Path(tmp) / "hotspots.sqlite3")
+            desk = EditorialDesk(archive)
+            settings = CloudSettings(
+                database=archive.path,
+                read_token=token_hex(16),
+                write_token=token_hex(16),
+                team_owner_username="owner_super",
+            )
+            app = create_app(settings, schedule=False)
+            base = "/api/v1/desk"
+
+            now = datetime(2026, 12, 18, 9, 5, tzinfo=SHANGHAI).timestamp()
+            bucket = hour_id(now)
+            old_bucket = bucket - 22 * HOUR
+
+            with archive.connect() as db:
+                db.execute("INSERT INTO hourly_runs VALUES (?,?,?)", (old_bucket, old_bucket + 1, old_bucket + 2))
+                db.execute("INSERT INTO hourly_runs VALUES (?,?,?)", (bucket, now, now + 2))
+                for snap in (old_bucket, bucket):
+                    db.execute(
+                        "INSERT INTO hourly_sources VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                        (snap, "weibo", "微博热搜", "直取", "https://s.weibo.com/", "fresh", "snapshot", snap, snap, None, 15),
+                    )
+                # 801: 22h-old carryover A-tier gem still on board at #30 (个人养老金1.2万额度将清零)
+                # 802..806: 5 fresh A-tier medical/food-safety events
+                # 807: fresh high-rank C-tier literal false-positive (京沪考研考生须摘眼镜检查)
+                # 808: X-tier tragedy (广东3岁女童失联超6日)
+                # 809: dead off-board B-tier from 22h ago at rank #29 (heat ~ 0.1)
+                entries = [
+                    (old_bucket, "weibo", "w801_o", 801, 10, "个人养老金1.2万额度将清零", "https://s.weibo.com/801", "年底前缴存个人养老金可享1.2万元税前扣除。"),
+                    (bucket, "weibo", "w801", 801, 30, "个人养老金1.2万额度将清零", "https://s.weibo.com/801", "年底前缴存个人养老金可享1.2万元税前扣除。"),
+                    (bucket, "weibo", "w802", 802, 2, "京沪考研考生须摘眼镜检查", "https://s.weibo.com/802", "考研安检严防智能眼镜拍摄作弊，入场须摘眼镜核验。"),
+                    (bucket, "weibo", "w803", 803, 3, "广东一3岁女童失联超6日", "https://s.weibo.com/803", "警方与救援队持续搜寻失联女童。"),
+                    (old_bucket, "weibo", "w809_o", 809, 29, "某公司实行每周4.5天工作制", "https://s.weibo.com/809", "某企业试行周五下午弹性休假制度引发职场讨论。"),
+                ]
+                for idx_a, tid_a in enumerate((804, 805, 806, 807, 808), start=4):
+                    entries.append((bucket, "weibo", f"w{tid_a}", tid_a, idx_a, f"核心医疗食安热点{tid_a}", f"https://s.weibo.com/{tid_a}", f"第{tid_a}号临床医学与食品安全权威通报详情超过四十五字直接采信。"))
+                db.executemany("INSERT INTO hourly_entries VALUES (?,?,?,?,?,?,?,?)", entries)
+
+                grok_res = [
+                    {
+                        "topic_id": tid,
+                        "direction": "health_insurance" if tid == 801 else "healthy_living",
+                        "category": "新政解读" if tid == 801 else None,
+                        "angle": f"切口{tid}",
+                        "reason": "r",
+                        "relevance": 0.92,
+                        "evidence": [{"platform": "weibo", "rank": 5, "snapshot_id": bucket}],
+                    }
+                    for tid in (801, 802, 803, 804, 805, 806, 807, 808, 809)
+                ]
+                db.execute("INSERT INTO inference_runs VALUES (?,?,?)", ("grok-g", now + 1, json.dumps({"run_id": "grok-g", "model": "grok", "snapshot_ids": [bucket], "results": grok_res}, ensure_ascii=False)))
+                db.execute("INSERT INTO inference_snapshots VALUES (?,?)", ("grok-g", bucket))
+
+            stage25_attempts = {"n": 0}
+            cluster_calls = {"n": 0}
+
+            def gate_llm(system_prompt: str, user_payload: dict, *, purpose: str = "", **kwargs):
+                if purpose == "hotspot_briefing_profile":
+                    t0 = user_payload["headlines"][0]
+                    return {
+                        "has_verified_fact": True,
+                        "content_kind": "event",
+                        "suggested_tag": "医保与养老保障" if "养老金" in t0 else "疾病早筛与食安",
+                        "one_liner": f"{t0}的一句话核实新闻事实背景",
+                        "what_happened": f"{t0}的完整核实新闻事实来龙去脉与专家结论。",
+                        "public_focus": "网友热议。",
+                    }, "glm-5.3-flash"
+                if purpose == "hotspot_briefing_cluster":
+                    ids = [it["id"] for it in user_payload["hotspots"]]
+                    if "健康 & 健康险热点候选" in system_prompt:
+                        cluster_calls["n"] += 1
+                    return {
+                        "taxonomy": ["医保与养老保障", "疾病早筛与食安", "职场与社会"],
+                        "clusters": [{"p": x, "r": [], "t": "医保与养老保障" if x == 801 else "疾病早筛与食安", "k": "event"} for x in ids],
+                    }, "glm-5.3-flash"
+                if purpose == "hotspot_briefing_editorial":
+                    stage25_attempts["n"] += 1
+                    if stage25_attempts["n"] <= 2:
+                        raise LLMError("Transient Stage-2.5 timeout on both medium and low attempts of Run 1")
+                    revs = []
+                    for cl in user_payload["clusters"]:
+                        pid = cl["p"]
+                        if pid == 803:
+                            revs.append({"p": pid, "merge_into": None, "k": "event", "tier": "X", "focus": False})
+                        elif pid == 802:
+                            revs.append({"p": pid, "merge_into": None, "k": "event", "tier": "C", "focus": False})
+                        elif pid == 809:
+                            revs.append({"p": pid, "merge_into": None, "k": "event", "tier": "B", "focus": False})
+                        else:
+                            revs.append({"p": pid, "merge_into": None, "k": "event", "tier": "A", "focus": True})
+                    return {"reviews": revs}, "glm-5.3-flash"
+                raise AssertionError(f"Unexpected purpose {purpose}")
+
+            with (
+                patch.dict(os.environ, {"ZHIPU_API_KEY": "test-key"}, clear=False),
+                patch("easel.trends.hotspot_briefing.call_llm_json", side_effect=gate_llm),
+            ):
+                # Run 1: Stage-2 succeeds, Stage-2.5 fails -> main_cluster_ok=True, main_editorial_ok=False
+                run_hourly_briefing_pipeline(desk, target_snapshot_id=bucket)
+                self.assertEqual(cluster_calls["n"], 1)
+                # Backdate created_at past 600s cooldown -> Run 2 must reuse Stage-2 clusters (cluster_calls stays 1!) and only retry Stage-2.5!
+                with desk.write() as db:
+                    db.execute("UPDATE desk_ai_window_digests SET created_at = created_at - 700 WHERE snapshot_id = ?", (bucket,))
+                run_hourly_briefing_pipeline(desk, target_snapshot_id=bucket)
+                self.assertEqual(cluster_calls["n"], 1)
+                self.assertEqual(stage25_attempts["n"], 3)
+
+            inv = desk.invite("owner_super", "总编", "admin", org="总部")
+            with TestClient(app, base_url="https://testserver") as client:
+                client.post(f"{base}/activate", json={"code": inv["code"], "password": "SuperPass88!"}).raise_for_status()
+                resp = client.get(
+                    f"{base}/hotspot-briefing", params={"snapshot_id": bucket, "hours": 24, "mode": "curated", "track": "main"}
+                ).raise_for_status().json()
+
+                ret_ids = [it["topic_id"] for it in resp["items"]]
+                # X tragedy (803) MUST NOT appear or resurrect via residual_tids!
+                self.assertNotIn(803, ret_ids)
+                # C false-positive (802: 考研摘眼镜) and dead off-board B (809) MUST be secondary (is_focus=False)!
+                focus_ids = [it["topic_id"] for it in resp["items"] if it["is_focus"]]
+                secondary_ids = [it["topic_id"] for it in resp["items"] if not it["is_focus"]]
+                self.assertIn(801, focus_ids)       # Carryover in-board A gem (个人养老金清零) protected in Focus!
+                self.assertNotIn(802, focus_ids)    # 考研摘眼镜 blocked from Focus!
+                self.assertIn(802, secondary_ids)
+                self.assertIn(809, secondary_ids)
+                self.assertEqual(resp["focus_counts"]["event"], len(focus_ids))
+                self.assertEqual(resp["secondary_counts"]["event"], len(secondary_ids))
 
 
 if __name__ == "__main__":
