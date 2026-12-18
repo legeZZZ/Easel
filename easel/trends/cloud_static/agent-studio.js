@@ -48,12 +48,14 @@ const agentStudio = (() => {
   let ideasItems = [];
   let ideasTrackLabel = '';
   let ideasLoadedForSig = '';
+  let ideasInFlightSig = '';
   let ideasLoading = false;
   let ideasReqSeq = 0;
 
   let hotspots = [];
   let hotspotsTrackLabel = '';
   let hotspotsLoadedForSig = '';
+  let hotspotsInFlightSig = '';
   let hotspotsLoading = false;
   let hotspotsReqSeq = 0;
   let selectedHotspot = null;
@@ -247,9 +249,9 @@ const agentStudio = (() => {
     const acc = activeAccount();
     if (!acc) return;
     const sig = computeAccountSig(acc);
-    if (createMode === 'question' && ideasLoadedForSig !== sig && !ideasLoading) {
+    if (createMode === 'question' && ideasLoadedForSig !== sig && (!ideasLoading || ideasInFlightSig !== sig)) {
       void loadIdeas(false);
-    } else if (createMode === 'hotspot' && hotspotsLoadedForSig !== sig && !hotspotsLoading) {
+    } else if (createMode === 'hotspot' && hotspotsLoadedForSig !== sig && (!hotspotsLoading || hotspotsInFlightSig !== sig)) {
       void loadHotspots(false);
     }
   }
@@ -570,15 +572,17 @@ const agentStudio = (() => {
       accSel.addEventListener('change', () => {
         selectedAccountId = Number(accSel.value);
         lastAccountSig = computeAccountSig(activeAccount());
+        hotspots = [];
+        ideasItems = [];
         angleCandidates = [];
         currentResearchBrief = null;
         currentResearchToken = '';
         selectedHotspot = null;
         draftInputText = '';
-        renderWorkspace();
         if (studioWorkMode === 'free_create') {
           ensureActiveTabRecommendationsLoaded();
         }
+        renderWorkspace();
       });
       leftGroup.append(accSel);
 
@@ -601,6 +605,13 @@ const agentStudio = (() => {
         el('strong', '🎯 账号一句话人设：'),
         document.createTextNode(acc.positioning || '（暂未填写人设定位）')
       );
+      const legacyClones = boot?.presets?.legacy_clone_examples || [];
+      if (acc.positioning && legacyClones.includes(acc.positioning.trim())) {
+        const upgBtn = el('button', '✨ 10秒换成你的真实生活人设（防撞号·更易拿自然流）→', 'as-legacy-upgrade-btn');
+        upgBtn.type = 'button';
+        upgBtn.addEventListener('click', () => jumpToPublishingAccounts({ editAccountId: acc.id }));
+        roBox.append(upgBtn);
+      }
       bar.append(roBox);
       return bar;
     }
@@ -609,16 +620,16 @@ const agentStudio = (() => {
     const topRow = el('div', undefined, 'as-account-row');
     const titleWrap = el('div');
     titleWrap.append(
-      el('strong', '第一步：请先在「我的账号」登记你的发布账号与一句话人设'),
+      el('strong', '第一步：先花 10 秒在「我的账号」登记账号（不用憋专业定位词！）'),
       el(
         'p',
         boot?.inactive_account_count > 0
           ? `提示：你在「我的账号」中有 ${boot.inactive_account_count} 个已停用账号，重新勾选“使用中”即可直接开始创作。`
-          : '登记账号时写一句人设概括（上方配有全赛道参考示例），创作台就会自动按该账号为你定制选题想法与匹配热点。',
+          : '随便用大白话写一句你的过往工作或生活特点，AI 自动帮你提炼全网热点通吃的生活人设与小红书主页简介；实在没头绪也能一键选「通用生活明白人」直接起号。',
         'as-header-sub'
       )
     );
-    const goBtn = el('button', '➕ 去「我的账号」登记账号 →', 'as-btn primary');
+    const goBtn = el('button', '➕ 去「我的账号」10秒定人设 →', 'as-btn primary');
     goBtn.type = 'button';
     goBtn.addEventListener('click', () => jumpToPublishingAccounts({ openNew: true }));
     topRow.append(titleWrap, goBtn);
@@ -627,7 +638,7 @@ const agentStudio = (() => {
     const refExamples = boot?.presets?.persona_reference_examples || [];
     if (refExamples.length) {
       const refBox = el('div', undefined, 'as-pos-examples-box');
-      refBox.append(el('p', '💡 登记账号时可参考的一句话人设示例：', 'publishing-hint'));
+      refBox.append(el('p', '💡 不同真实背景提炼出的生活化人设效果参考（不锁死题材，全网热点都能接）：', 'publishing-hint'));
       const list = el('div', undefined, 'as-chips');
       for (const ex of refExamples) {
         const tag = el('span', `${ex.tag}：${ex.text}`, 'as-chip');
@@ -648,6 +659,7 @@ const agentStudio = (() => {
     const targetAccId = acc.id;
     const targetSig = computeAccountSig(acc);
     const reqId = ++ideasReqSeq;
+    ideasInFlightSig = targetSig;
     ideasLoading = true;
     renderWorkspace();
 
@@ -678,6 +690,7 @@ const agentStudio = (() => {
     const targetAccId = acc.id;
     const targetSig = computeAccountSig(acc);
     const reqId = ++hotspotsReqSeq;
+    hotspotsInFlightSig = targetSig;
     hotspotsLoading = true;
     renderWorkspace();
 
@@ -2383,10 +2396,23 @@ const agentStudio = (() => {
         studioWorkMode = 'free_create';
       }
 
+      let preferredNewId = 0;
+      try {
+        const rawSel = sessionStorage.getItem('as_select_pub_id');
+        if (rawSel) {
+          preferredNewId = Number(rawSel) || 0;
+          sessionStorage.removeItem('as_select_pub_id');
+        }
+      } catch {}
+
       if (boot.my_accounts?.length > 0) {
-        const stillValid = preserveSelection && selectedAccountId && boot.my_accounts.some(a => a.id === Number(selectedAccountId));
-        if (!stillValid) {
-          selectedAccountId = boot.my_accounts[0].id;
+        if (preferredNewId && boot.my_accounts.some(a => a.id === preferredNewId)) {
+          selectedAccountId = preferredNewId;
+        } else {
+          const stillValid = preserveSelection && selectedAccountId && boot.my_accounts.some(a => a.id === Number(selectedAccountId));
+          if (!stillValid) {
+            selectedAccountId = boot.my_accounts[0].id;
+          }
         }
       } else {
         selectedAccountId = null;
@@ -2396,6 +2422,8 @@ const agentStudio = (() => {
       const newSig = computeAccountSig(activeAccount());
       if (newSig !== lastAccountSig) {
         lastAccountSig = newSig;
+        hotspots = [];
+        ideasItems = [];
         angleCandidates = [];
         currentResearchBrief = null;
         currentResearchToken = '';
@@ -2494,10 +2522,12 @@ const agentStudio = (() => {
     ideasItems = [];
     ideasTrackLabel = '';
     ideasLoadedForSig = '';
+    ideasInFlightSig = '';
     ideasLoading = false;
     hotspots = [];
     hotspotsTrackLabel = '';
     hotspotsLoadedForSig = '';
+    hotspotsInFlightSig = '';
     hotspotsLoading = false;
     selectedHotspot = null;
     draftInputText = '';

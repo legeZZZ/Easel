@@ -28,27 +28,40 @@ DEFAULT_ZHIPU_WEB_SEARCH_URL = "https://open.bigmodel.cn/api/paas/v4/web_search"
 DEFAULT_ZHIPU_MCP_WEB_SEARCH_URL = "https://open.bigmodel.cn/api/mcp/web_search_prime/mcp"
 ENV_LABEL_CLEAN_RE = re.compile(r"(?:\u5185\u7f51|\u5916\u7f51|intranet|dmz)", re.IGNORECASE)
 
-# 5 Permanent 1-sentence persona reference examples shown above the account positioning input
+# Legacy static hard-insurance examples kept only to detect & gently prompt old cloned accounts to upgrade
+LEGACY_HARD_INSURANCE_EXAMPLES: tuple[str, ...] = (
+    "专注0-12岁儿童医疗险与门急诊险挑选对比，帮新手爸妈看懂条款少花冤枉钱",
+    "拆解百万医疗险保证续保、免赔额与院外特药责任，帮三口之家把保障预算花在刀刃上",
+    "专聊体检结节、三高与50-70岁父母防癌及医疗险怎么选，讲透健康告知与核保条件",
+    "一线服务家庭客户，用大白话整理医保共济、异地就医备案与医疗险理赔材料清单",
+    "专注50-75岁中老年日常健康养生、慢病生活调理与换季防病避坑科普",
+)
+
+# Diverse V8 open-topic lifestyle persona examples (never lock narrow topic cages; catch any daily hotspot)
 PERSONA_REFERENCE_EXAMPLES: list[dict[str, str]] = [
     {
-        "tag": "少儿险解读",
-        "text": "专注0-12岁儿童医疗险与门急诊险挑选对比，帮新手爸妈看懂条款少花冤枉钱",
+        "tag": "前财务算账派",
+        "text": "做过6年财务的二胎家庭主理人，习惯用算明白账的口吻，结合热搜拆解饮食真相、运动防护与家庭看诊省钱避坑清单",
     },
     {
-        "tag": "家庭百万医疗",
-        "text": "拆解百万医疗险保证续保、免赔额与院外特药责任，帮三口之家把保障预算花在刀刃上",
+        "tag": "95后较真成分党",
+        "text": "独居养猫的95后打工人，爱扒生活热搜背后的真实健康数据、体检报告门道与年轻人看诊不花冤枉钱攻略",
     },
     {
-        "tag": "带病体/父母医疗",
-        "text": "专聊体检结节、三高与50-70岁父母防癌及医疗险怎么选，讲透健康告知与核保条件",
+        "tag": "前老师清单控",
+        "text": "当过老师的温和实在派，擅长把复杂的日常健康误区、换季防护与家人办事留单流程整理成一页大白话清单",
     },
     {
-        "tag": "就医与理赔实操",
-        "text": "一线服务家庭客户，用大白话整理医保共济、异地就医备案与医疗险理赔材料清单",
+        "tag": "职场运动老友",
+        "text": "爱跑步打球的85后奶爸，常和同龄人聊科学运动不伤身、中年体能回血与突发磕碰看诊留单的实用常识",
     },
     {
-        "tag": "中老年健康养生",
-        "text": "专注50-75岁中老年日常健康养生、慢病生活调理与换季防病避坑科普",
+        "tag": "陪诊明白人子女",
+        "text": "常陪退休爸妈体检办事的独生子女，用过来人视角聊长辈防摔控糖、饮食辟谣与跨城看诊省心门道",
+    },
+    {
+        "tag": "通用生活明白人",
+        "text": "身边懂健康与办事门道的生活明白人，用接地气的大白话拆解热门健康传言、日常防病动作与看诊避坑提醒",
     },
 ]
 
@@ -201,13 +214,55 @@ def sanitize_external_url(raw_url: str | None) -> str:
     return text
 
 
+OPEN_LIFESTYLE_MARKER_RE = re.compile(
+    r"(?:日常热搜|每日热搜|生活热搜|结合热搜|热搜里|热门健康|全网.*热点|生活热点|全热点|都接得住|从吃喝.{0,12}到.{0,12}(?:体检|看诊))"
+)
+NARROW_VERTICAL_LOCK_RE = re.compile(
+    r"^(?:专注|专聊|专讲|主讲|专门测评|聚焦).{0,24}(?:险|核保|条款|食谱|菜谱|周计划|便当|中老年|50-7[05]岁)"
+)
+SENIOR_VERTICAL_POSITIONING_RE = re.compile(
+    r"(?:中老年|老年|老人|长辈|银发|养老|退休爸妈|父母防癌|50-\d{2}岁|60-\d{2}岁)"
+)
+
+
+def is_open_lifestyle_positioning(positioning: str) -> bool:
+    """Detect V8 open-topic lifestyle personas (who speak from personal/career identity across broad hotspots)."""
+    pos = clean_env_labels((positioning or "").strip())
+    if not pos or NARROW_VERTICAL_LOCK_RE.search(pos):
+        return False
+    domain_hits = sum(
+        1
+        for pat in (
+            r"(?:饮食|吃喝|配料|控糖)",
+            r"(?:运动|护膝|护身|骑行|夜跑|体能)",
+            r"(?:体检|早筛|身体信号)",
+            r"(?:看诊|留单|少跑腿|省钱避坑|避坑清单|换季防护)",
+        )
+        if re.search(pat, pos)
+    )
+    if OPEN_LIFESTYLE_MARKER_RE.search(pos) and domain_hits >= 1:
+        return True
+    return domain_hits >= 3
+
+
+def is_senior_vertical_positioning(positioning: str) -> bool:
+    """True ONLY for dedicated senior/elderly vertical accounts (never triggered by '身边老友/当过老师/一家老小')."""
+    pos = clean_env_labels((positioning or "").strip())
+    if not pos or is_open_lifestyle_positioning(pos):
+        return False
+    return bool(SENIOR_VERTICAL_POSITIONING_RE.search(pos))
+
+
 def is_insurance_positioning(positioning: str) -> bool:
-    return bool(INSURANCE_POSITIONING_RE.search(positioning or ""))
+    pos = (positioning or "").strip()
+    if not pos or is_open_lifestyle_positioning(pos):
+        return False
+    return bool(INSURANCE_POSITIONING_RE.search(pos))
 
 
 def is_food_recipe_positioning(positioning: str) -> bool:
     pos = (positioning or "").strip()
-    if not pos or is_insurance_positioning(pos):
+    if not pos or is_open_lifestyle_positioning(pos) or is_insurance_positioning(pos):
         return False
     return bool(FOOD_RECIPE_POSITIONING_RE.search(pos))
 
@@ -217,6 +272,9 @@ def extract_positioning_core(positioning: str, max_len: int = 24) -> str:
     cleaned = clean_env_labels((positioning or "").strip())
     if not cleaned:
         return "日常实用科普"
+    if is_open_lifestyle_positioning(cleaned):
+        return "日常健康避坑"[:max_len]
+    cleaned = re.sub(r"^扎根[\u4e00-\u9fff]{2,8}[、，,]\s*", "", cleaned)
     # Strip leading "<身份自称>，专注/记录/分享..." BEFORE comma-splitting so "<身份>，专注<核心方向>" keeps the specialty!
     without_lead = re.sub(
         r"^(?:[^，,。；;！!\n]{1,14}[，,]\s*)?(?:常记录|专门分享|常分享|专注|专聊|专讲|聚焦|深耕|常聊|分享|记录|主讲|拆解)\s*",
@@ -224,7 +282,7 @@ def extract_positioning_core(positioning: str, max_len: int = 24) -> str:
         cleaned,
     ).strip()
     target_text = without_lead or cleaned
-    first_seg = re.split(r"[，,。；;！!\n]", target_text)[0].strip()
+    first_seg = re.split(r"[，,、。；;！!\n]", target_text)[0].strip()
     core = first_seg or target_text
     return core[:max_len]
 
@@ -242,6 +300,16 @@ def build_offline_positioning_ideas(positioning: str, matched_id: str = "") -> l
             {"title": "带娃看诊排队3小时太崩溃？含特需部的少儿中高端医疗险值不值得配", "why_fit": "客观对比普通部与特需版预算差异"},
             {"title": "早产、黄疸或卵圆孔未闭的宝宝，挑少儿医疗险健康告知重点看哪几项？", "why_fit": "非标体宝宝家长刚需痛点，评论区易提问互动"},
             {"title": "孩子在校运动意外磕碰骨折，学平险和少儿意外医疗险怎么报销不吃亏？", "why_fit": "校园意外高频场景，讲清票据留存与报销顺序"},
+        ]
+
+    if is_open_lifestyle_positioning(pos):
+        return [
+            {"title": "一杯现制奶茶热量顶大半碗米饭？点单记住这2个替换口令少踩坑", "why_fit": "高频吃喝二阶热量算账，路人点击与收藏率高"},
+            {"title": "大体重减肥别一上来猛跑5公里！护好膝盖先过这2道缓冲关", "why_fit": "反常识运动护身标尺，顺带讲清突发扭伤留单细节"},
+            {"title": "拿到年度体检单别自己瞎搜吓自己！先看懂这3个分级关键词", "why_fit": "高收藏体检人话对照清单，自然建立靠谱明白人信任"},
+            {"title": "寒潮室内外温差近20度！清晨起床与推门记住这3步护血管", "why_fit": "家庭群高转发换季防护卡，顺手提醒异地看诊备案"},
+            {"title": "带家人去急诊或拍片检查，结账前顺手留齐哪3张单据少跑腿？", "why_fit": "买方实用办事备忘单，读者遇到事真能翻出来照做"},
+            {"title": "连续熬夜加班心慌猛掉发？打工人低成本回血先停掉这2件事", "why_fit": "精准戳中职场身体信号，评论区容易对账互动"},
         ]
 
     if is_insurance_positioning(pos):

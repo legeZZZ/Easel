@@ -460,9 +460,8 @@ def select_insider_bridge_ammo(
 def build_v8_angle_system_prompt(bridge_ammo: dict) -> str:
     """Compile V8 Step-1 Angle Strategist Prompt: Real-Life Persona Filter + 80% Second-Order Traffic Hook + 20% Buyer-Side Bridge."""
     mode = bridge_ammo["bridge_mode"]
-    is_ins = bridge_ammo["is_insurance_account"]
 
-    if is_ins or mode == "direct_5_5":
+    if mode == "direct_5_5":
         bridge_rule = (
             "当前为【直球专业保障解读模式（5:5）】：热点事件仅作真实痛点引子（不消费悲剧、不站队八卦），"
             "3个角度必须100%紧扣热点中的核心医学/意外场景实体，直接拆解对应的险种条款硬标尺、核保分级（如TI-RADS分级/病理分型）或医保商保报销衔接！"
@@ -528,14 +527,13 @@ def build_v8_post_system_prompt(
     locked_card_count: int | None = None,
 ) -> str:
     """Compile V8 Step-2 Master Copywriter Prompt: Adaptive 3-4 Pages (No 12-Box Filler!), Zero Spoiler Cover, Buyer-Side Soft Bridge."""
-    is_ins = bridge_ammo["is_insurance_account"]
     mode = bridge_ammo["bridge_mode"]
 
     if locked_card_count in (3, 4, 5):
         page_rule = (
             f"本次严格输出 **{locked_card_count} 张** 3:4 竖版卡片（`page_no` 从 1 到 {locked_card_count}，第 {locked_card_count} 页 `role=\"summary\"`），保持原有页数结构不增删！"
         )
-    elif is_ins or mode == "direct_5_5":
+    elif mode == "direct_5_5":
         page_rule = (
             "采用 **4 张** 严谨专业递进卡：`P1(cover)` 核心矛盾单据/实物高反差封面 → `P2(content)` 核心挑选标尺/底层机理 → "
             "`P3(content, matrix_compare)` 红黄绿3档对号入座矩阵表 → `P4(summary, checklist_card)` 投保/报销前必备核对清单。"
@@ -550,7 +548,7 @@ def build_v8_post_system_prompt(
             "   - **4张充实结构（仅当既有底层机理又有3档清晰分级对照、干货极充实时使用）**：`P1(cover)` → `P2(content 机理)` → `P3(content, matrix_compare 3档对号表)` → `P4(summary, checklist_card 行动+内行提醒)`。"
         )
 
-    if is_ins or mode == "direct_5_5":
+    if mode == "direct_5_5":
         bridge_exec_rule = (
             "【专业条款标尺落地】：把险种分级、核保条件（如TI-RADS分级/病理分型）、免赔额与医保结算顺序讲透；未点名商品名时不硬塞商品名、不承诺包赔。"
         )
@@ -638,3 +636,370 @@ def build_v8_post_system_prompt(
   "hashtags": ["精准搜索标签1", "精准搜索标签2", "精准搜索标签3", "精准搜索标签4", "精准搜索标签5"],
   "first_comment": "24-58字读者低头就能报数或二选一站队的置顶首评"
 }}"""
+
+
+# -------------------- V8 Open-Ended Persona Distiller & Zero-Barrier Starter --------------------
+
+PERSONA_INSPIRATION_GROUPS: list[dict] = [
+    {
+        "id": "career",
+        "label": "💼 过往职业底色",
+        "leads": [
+            {
+                "tag": "财务/会计出身",
+                "seed": "以前做过[6年财务会计]，看啥都习惯帮家里人算清隐藏成本和明白账",
+            },
+            {
+                "tag": "老师/幼师出身",
+                "seed": "以前当过[5年老师]，说话温和有条理，擅长把复杂健康常识拆成一页重点",
+            },
+            {
+                "tag": "HR/行政出身",
+                "seed": "干过[多年HR行政]，对五险一金、体检福利和打工人办事避坑门道很熟",
+            },
+            {
+                "tag": "医护/药房/体检经历",
+                "seed": "有过[体检中心或药房工作经历]，平时亲戚朋友看不懂检查报告都爱找我翻成大白话",
+            },
+            {
+                "tag": "一线服务老手",
+                "seed": "做过[8年家庭客户服务]，见过太多看诊留单的小疏忽，说话实在不绕弯子",
+            },
+        ],
+    },
+    {
+        "id": "life_stage",
+        "label": "🏠 家庭人生阶段",
+        "leads": [
+            {
+                "tag": "上有老下有小",
+                "seed": "[36岁]上有退休爸妈下有上学娃，平时最操心一家老小换季少生病、看诊少折腾",
+            },
+            {
+                "tag": "95后独居养宠",
+                "seed": "[95后独居养猫]打工人，作息偶尔熬夜，爱研究年轻人低成本养生与体检省钱",
+            },
+            {
+                "tag": "二胎宝妈/奶爸",
+                "seed": "[二胎宝妈/奶爸]，踩过不少带娃突发急诊、校园磕碰和家庭常备清单的坑",
+            },
+            {
+                "tag": "陪诊独生子女",
+                "seed": "常陪[60多岁退休爸妈]检查办事的独生子女，专门攒长辈防摔控糖和异地备案经验",
+            },
+        ],
+    },
+    {
+        "id": "lifestyle",
+        "label": "🏃 兴趣与活法",
+        "leads": [
+            {
+                "tag": "跑步/球类运动党",
+                "seed": "平时喜欢[夜跑和打羽毛球]，爱研究中年人怎么科学运动不伤膝盖、突发扭伤怎么处理",
+            },
+            {
+                "tag": "配料表成分较真党",
+                "seed": "买吃喝日用必看[配料表和检测数据]，专帮身边朋友扒清网红健康传言的真假",
+            },
+            {
+                "tag": "菜场烟火买手",
+                "seed": "周末爱逛菜场研究[清爽控糖饮食]，关注一家人怎么吃得舒服又不给身体添负担",
+            },
+            {
+                "tag": "户外自驾玩家",
+                "seed": "周末爱带家人[徒步露营自驾]，习惯提前备齐出行安全防护与突发应急清单",
+            },
+        ],
+    },
+    {
+        "id": "helper",
+        "label": "🧭 身边明白人",
+        "leads": [
+            {
+                "tag": "办事百事通",
+                "seed": "朋友圈里的[办事明白人]，社区便民福利、看诊留单流程总能帮大家少跑冤枉路",
+            },
+            {
+                "tag": "反焦虑理性派",
+                "seed": "最讨厌吓唬人的营销号，遇到热搜健康传言喜欢[查清权威数据]，给朋友吃定心丸",
+            },
+            {
+                "tag": "一页清单控",
+                "seed": "重度[一页纸清单控]，再绕的规则和健康标准都能浓缩成3条连老人都能看懂的卡片",
+            },
+            {
+                "tag": "实在唠嗑老友",
+                "seed": "在[本地生活多年]的热心老友，不讲晦涩术语，只聊普通家庭省钱省心的实在话",
+            },
+        ],
+    },
+]
+
+QUICK_STARTER_ARCHETYPES: list[dict] = [
+    {
+        "id": "bill_calculator",
+        "voice_tag": "生活算账明白人 · 全热点通吃",
+        "positioning_tpl": "{prefix}擅长算清生活明白账的身边老友，用实在口吻结合日常热搜拆解饮食真相、运动防护与家庭看诊省钱避坑清单",
+        "bio_lines": [
+            "👋 身边爱算明白账的生活观察员",
+            "🔍 扒热搜健康真相 · 算清日常隐藏成本",
+            "📋 攒看诊留单与少花冤枉钱的实用清单",
+            "❤️ 说人话、记实账，有用就顺手存下",
+        ],
+        "nick_suffixes": ["算清生活账", "生活避坑本", "实在记账本"],
+        "hotspot_demos": [
+            {
+                "hotspot": "吃喝热搜《珍珠奶茶的珍珠是塑料做的？》",
+                "demo_title": "奶茶没塑料，但这笔350大卡热量账更扎心",
+                "angle_note": "前80%折算大半碗米饭热量账与寒天平替，尾页顺手提醒体检临界别乱开慢病药留档",
+            },
+            {
+                "hotspot": "运动热搜《32岁小伙夜跑半个月膝盖积液》",
+                "demo_title": "省了健身卡却赔上拍片钱？跑步前先算承重账",
+                "angle_note": "前80%算清体重×4倍膝盖冲击账，尾页提醒突发扭伤问诊病历写清外力起因防报销卡壳",
+            },
+        ],
+    },
+    {
+        "id": "checklist_curator",
+        "voice_tag": "一页纸清单控 · 全热点通吃",
+        "positioning_tpl": "{prefix}习惯把复杂事捋成一页清单的生活明白人，围绕热门健康话题分享身体信号自查、换季防护与看诊留单备忘录",
+        "bio_lines": [
+            "👋 专治信息杂乱的一页纸清单控",
+            "📌 热门健康避坑 · 身体信号自查 · 办事备忘",
+            "🧭 把复杂门道浓缩成老人也能看懂的3步卡",
+            "❤️ 刷到有用的清单，记得顺手收藏备用",
+        ],
+        "nick_suffixes": ["一页避坑卡", "生活备忘录", "清爽清单本"],
+        "hotspot_demos": [
+            {
+                "hotspot": "健康热搜《10岁男孩结肠密密麻麻全是息肉》",
+                "demo_title": "别光看热搜吓自己！胃肠早筛对号入座3档表",
+                "angle_note": "前80%给绿黄红3档筛查时间窗清单，尾页提醒切完小息肉务必存好病理分型原件",
+            },
+            {
+                "hotspot": "民生热搜《断崖式降温多地迎寒潮雨雪》",
+                "demo_title": "降温最怕20度温差！给爸妈存好这3条防摔卡",
+                "angle_note": "前80%给清晨推门护血管与滑倒60秒自救清单，尾页提醒异地过冬1分钟手机备案",
+            },
+        ],
+    },
+    {
+        "id": "rational_debunker",
+        "voice_tag": "去伪存真观察员 · 全热点通吃",
+        "positioning_tpl": "{prefix}讨厌焦虑营销的理性生活观察员，结合每日热搜帮身边朋友给健康传言去伪存真，顺带分享看诊办事少吃亏门道",
+        "bio_lines": [
+            "👋 拒绝贩卖焦虑的理性健康观察员",
+            "🔬 热搜传言去伪存真 · 只摆真实数据与替代方案",
+            "🛡️ 顺手分享普通人看诊办事容易漏的买方常识",
+            "❤️ 少走弯路少踩坑，活得明白又松弛",
+        ],
+        "nick_suffixes": ["较真生活志", "去伪存真记", "理性避坑指南"],
+        "hotspot_demos": [
+            {
+                "hotspot": "吃喝热搜《珍珠奶茶的珍珠是塑料做的？》",
+                "demo_title": "传了十年的塑料珍珠，真正坑你的是淀粉回生",
+                "angle_note": "前80%拆解木薯淀粉4°C老化变硬与糖分真相，尾页点破年度体检与保障检查的先后顺序",
+            },
+            {
+                "hotspot": "职场热搜《95后女生连续加班半个月猛冒白发》",
+                "demo_title": "压力白发还能黑回来吗？熬夜党先停掉这2件事",
+                "angle_note": "前80%拆毛囊酪氨酸酶断供逆转窗口期，尾页提醒排查心慌失眠慎留情绪类诊断词",
+            },
+        ],
+    },
+    {
+        "id": "family_friend",
+        "voice_tag": "家庭健康实在老友 · 全热点通吃",
+        "positioning_tpl": "{prefix}操心一家老小日常健康的实在老友，用唠家常的大白话聊热搜饮食避坑、运动护身与家人看诊少跑腿经验",
+        "bio_lines": [
+            "👋 操心一家老小健康小事的实在朋友",
+            "🍵 日常饮食运动避坑 · 换季居家护理经验",
+            "📂 分享带家人看诊留单、少跑冤枉路的真门道",
+            "❤️ 唠实在话、办明白事，欢迎常来串门",
+        ],
+        "nick_suffixes": ["家庭明白账", "日常健康笔记", "生活避坑手记"],
+        "hotspot_demos": [
+            {
+                "hotspot": "运动热搜《32岁小伙夜跑半个月膝盖积液》",
+                "demo_title": "劝家人减肥别一上来猛跑！护膝先过这2关",
+                "angle_note": "前80%给大体重低冲击替代运动与靠墙静蹲标尺，尾页点拨运动慢性劳损与突发扭伤留单区别",
+            },
+            {
+                "hotspot": "校园热搜《小学生体育课磕碰家长急挂特需门诊》",
+                "demo_title": "带娃半夜看急诊别慌！出门前顺手带齐这3样",
+                "angle_note": "前80%给居家观察红绿灯边界，尾页提醒特需诊室报销范围与多方报销发票分割单",
+            },
+        ],
+    },
+]
+
+PERSONA_DISTILL_SYSTEM_PROMPT = """你是小红书百万粉起号策划总监，专门帮没有新媒体经验的创作者，把**随口说的一句真实个人背景/生活特点**，提炼成**去硬广味、千人千面、且能通吃全网热点的「生活身份账号人设」**。
+
+核心铁律（必须 100% 遵守）：
+1. 【保留活人底色，绝不锁死窄题材笼子！】：
+   - 创作者提交的 `self_intro` 可能是过往职业（财务/老师/HR/护士/理赔客服/个体户…）、家庭阶段（宝妈/二胎奶爸/独居养宠95后/陪诊独生女…）或兴趣性格（跑步/钓鱼/看配料表/爱列清单…）。
+   - 提炼出的 `positioning`（32~68字一句话）必须清晰立住**「我是谁 + 用什么独特视角/口吻说话」**，同时**把内容敞口打开到全场景日常热点**（如：结合日常热搜拆解饮食真相、运动防护、体检早筛与家庭看诊省钱避坑清单），**绝对禁止把人锁死在单一窄题材（如“只讲早餐食谱”或“只聊羽毛球”）**！
+2. 【彻底去硬保险推销味（保障自然流入 V8 8:2 软桥接）】：
+   - 除非用户在 `self_intro` 中明确要求“我就要专门做少儿医疗险/百万医疗险条款测评号”，否则 `positioning`、`nickname_suggestions` 与 `bio_suggestion` 中**严禁出现“保险代理人、保单整理师、百万医疗险、重疾险、核保、投保、理赔专家、财富管家”等卖保险硬广词**！
+   - 把创作者的买方专业度自然翻译成讨喜的生活词：**“看诊省钱避坑”“办事留单门道”“家庭健康明白账”“健康档案保护”**（这样0粉新号才能拿到公域自然流量，并在尾页20%丝滑做买方内行桥接）。
+3. 【当场给出有体感的「昵称 + 小红书主页简介 + 2个跨界真热点切法示范」】：
+   - `voice_tag`（6~14字）：一眼看懂的人设风格签（如 `前财务算账派 · 全热点通吃`、`95后养猫较真党 · 全热点通吃`）。
+   - `nickname_suggestions`（3个，每个4~9字）：亲切有记忆点的小红书昵称灵感（若已提供 `account_name` 可在其基础上衍生优化，严禁带“保险/保单/规划师”）。
+   - `bio_suggestion`（3~4行，用 `\\n` 换行）：可直接复制贴进小红书个人主页的活人感简介（含身份底色、分享价值、买方避坑亮点；严禁医院/科室/处方等医疗限流词，严禁留微信号/私信导流）。
+   - `hotspot_demos`（严格 2 条跨领域热点示范，一条选【吃喝/职场/消费日常热搜】，另一条选【运动损伤/体检早筛/寒潮家庭看诊热搜】）：用该创作者独有的身份口吻拟出 `demo_title`（13~20字高点击不泄底标题，严禁虚构“我生病/我受伤”假经历），并用 `angle_note`（28~55字）说明“这个人设怎么在前半段讲干货拿流量 + 尾页顺手埋哪条买方内行提醒”（全程用“去看诊/去急诊窗口/去检查”，避开“去医院/儿科/骨科”等医疗限流词）！
+
+仅输出严格 JSON（字符串内部引号一律用中文「」或“”，严禁未转义英文双引号）：
+{
+  "voice_tag": "6-14字人设风格标签",
+  "positioning": "32-68字鲜活个人底色+说话腔调+敞开接全网生活健康与看诊避坑热点的完整一句话定位",
+  "nickname_suggestions": ["亲切昵称1", "亲切昵称2", "亲切昵称3"],
+  "bio_suggestion": "👋 第一行真实身份底色\\n🔍 第二行平时爱拆的生活健康干货\\n📋 第三行买方看诊省钱/避坑价值\\n❤️ 第四行亲切招呼语",
+  "hotspot_demos": [
+    {
+      "hotspot": "跨界热点1（如：吃喝热搜《珍珠奶茶的珍珠是塑料做的？》）",
+      "demo_title": "13-20字带有该人设鲜明口吻的爆款标题",
+      "angle_note": "28-55字说明该人设前80%怎么切二阶干货、后20%顺手点拨什么看诊/护档门道"
+    },
+    {
+      "hotspot": "跨界热点2（如：运动热搜《32岁小伙夜跑半个月膝盖积液》）",
+      "demo_title": "13-20字带有该人设鲜明口吻的爆款标题",
+      "angle_note": "28-55字说明该人设前80%怎么切二阶干货、后20%顺手点拨什么留单/省钱门道"
+    }
+  ]
+}"""
+
+
+def build_quick_starter_persona(
+    *,
+    account_name: str = "",
+    display_name: str = "",
+    org: str = "总部",
+    variant_index: int | None = None,
+) -> dict:
+    """Instant (<5ms) zero-barrier differentiated starter persona for newcomers who don't know what to write yet."""
+    clean_acc = clean_env_labels((account_name or "").strip())[:16]
+    clean_disp = clean_env_labels((display_name or "").strip())[:10]
+    clean_org = clean_env_labels((org or "总部").strip())
+
+    if variant_index is None:
+        seed_raw = f"{clean_org}:{clean_acc}:{clean_disp}"
+        idx = hashlib.sha256(seed_raw.encode("utf-8")).digest()[0] % len(QUICK_STARTER_ARCHETYPES)
+    else:
+        idx = int(variant_index) % len(QUICK_STARTER_ARCHETYPES)
+
+    arch = QUICK_STARTER_ARCHETYPES[idx]
+    prefix = f"扎根{clean_org}、" if clean_org and clean_org != "总部" else ""
+    base_nick = clean_acc or (clean_disp if clean_disp and not clean_disp.startswith("ag-") else "阿禾")
+    base_nick = re.sub(r"[丨|·\-_].*$", "", base_nick).strip()[:5] or "阿禾"
+
+    nicks = [f"{base_nick}{suf}" for suf in arch["nick_suffixes"]]
+    if clean_acc and clean_acc not in nicks:
+        nicks = [clean_acc] + nicks[:2]
+
+    return {
+        "mode": "quick_starter",
+        "archetype_id": arch["id"],
+        "voice_tag": arch["voice_tag"],
+        "positioning": arch["positioning_tpl"].format(prefix=prefix),
+        "nickname_suggestions": nicks[:3],
+        "bio_suggestion": "\n".join(arch["bio_lines"]),
+        "hotspot_demos": [dict(d) for d in arch["hotspot_demos"]],
+    }
+
+
+HARD_INSURANCE_SOFTEN_MAP: tuple[tuple[str, str], ...] = (
+    ("保险代理人", "家庭服务老手"),
+    ("保单整理师", "生活账本达人"),
+    ("财富管家", "生活算账达人"),
+    ("中高端医疗险", "优质看诊服务"),
+    ("百万医疗险", "大病看诊花费"),
+    ("百万医疗", "大病看诊花费"),
+    ("防癌医疗", "长辈早筛防护"),
+    ("医疗险", "看诊花费"),
+    ("重疾险", "家庭风险兜底"),
+    ("重疾", "家庭大病防护"),
+    ("意外险", "突发应急准备"),
+    ("少儿险", "孩子看诊准备"),
+    ("儿童险", "孩子看诊准备"),
+    ("防癌险", "长辈早筛防护"),
+    ("惠民保", "城市普惠防护"),
+    ("学平险", "校园看诊准备"),
+    ("孕中险", "孕期看诊准备"),
+    ("长护险", "长辈照护准备"),
+    ("护理险", "长辈照护准备"),
+    ("年金险", "养老现金流准备"),
+    ("增额终身寿", "家庭长期储蓄"),
+    ("家财险", "居家安全准备"),
+    ("健康险", "家庭健康功课"),
+    ("养老险", "退休生活准备"),
+    ("商业险", "补充防护方案"),
+    ("寿险", "家庭责任兜底"),
+    ("智能核保", "体检指标自查"),
+    ("健康告知", "体检异常核对"),
+    ("保证续保", "长期稳定规则"),
+    ("保障规划", "家庭避坑功课"),
+    ("保障避坑", "日常省钱避坑"),
+    ("卖保险", "做家庭风险功课"),
+    ("医保共济", "家庭看诊省钱"),
+    ("医保", "看诊结算"),
+    ("共济", "家庭账户互助"),
+    ("理赔", "看诊留单"),
+    ("报销", "结算省钱"),
+    ("核保", "体检档案保护"),
+    ("投保", "配置准备"),
+    ("续保", "长期衔接"),
+    ("免赔", "自付门槛"),
+    ("保单", "家庭备忘单"),
+    ("保险", "家庭风险功课"),
+)
+
+
+def soften_open_lifestyle_terms(text: str) -> str:
+    """Scrub hard-sell insurance vocabulary into buyer-friendly experiential lifestyle language."""
+    out = text or ""
+    for hard_term, soft_term in HARD_INSURANCE_SOFTEN_MAP:
+        out = out.replace(hard_term, soft_term)
+    return out
+
+
+def fallback_distill_persona(
+    *,
+    self_intro: str,
+    account_name: str = "",
+    display_name: str = "",
+    org: str = "总部",
+) -> dict:
+    """High-taste offline deterministic distiller when LLM is disabled or unreachable."""
+    intro = clean_env_labels(re.sub(r"[\[\]【】]", "", (self_intro or "").strip()))
+    if len(intro) < 2:
+        return build_quick_starter_persona(account_name=account_name, display_name=display_name, org=org)
+
+    explicit_ins_review = bool(re.search(r"(?:测评|专讲|专注).*(?:医疗险|重疾险|少儿险|条款)", intro))
+    soft_intro = intro if explicit_ins_review else soften_open_lifestyle_terms(intro)
+    soft_intro = soft_intro.rstrip("。，、；;,. ")[:34]
+
+    starter = build_quick_starter_persona(account_name=account_name, display_name=display_name, org=org)
+    if explicit_ins_review:
+        positioning = f"{soft_intro}，用客观买方视角拆解热门健康事件背后的保障条款标尺与看诊报销避坑清单"
+        voice_tag = "买方条款拆解派 · 专业直球"
+    else:
+        positioning = (
+            f"{soft_intro}，习惯用实在好懂的口吻，结合日常热搜拆解饮食真相、运动防护、体检早筛与家庭看诊省钱避坑清单"
+        )
+        voice_tag = f"{soft_intro[:7]}视角 · 全热点通吃"
+
+    bio_lines = [
+        f"👋 {soft_intro}",
+        "🔍 结合日常热搜扒清饮食、运动与体检真干货",
+        "📋 顺手整理普通人看诊留单、少花冤枉钱的实用清单",
+        "❤️ 说实在话、记明白账，有用记得顺手存下",
+    ]
+    return {
+        "mode": "custom",
+        "voice_tag": voice_tag,
+        "positioning": positioning[:160],
+        "nickname_suggestions": starter["nickname_suggestions"],
+        "bio_suggestion": "\n".join(bio_lines),
+        "hotspot_demos": starter["hotspot_demos"],
+    }

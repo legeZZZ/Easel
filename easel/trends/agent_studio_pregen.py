@@ -862,9 +862,13 @@ def execute_daily_package_pipeline(
             topic_subject=selected_title,
             is_food_track=food_track,
         )
+        use_lifestyle_palette = (
+            not research_brief.get("is_insurance_account")
+            or bridge_ammo.get("bridge_mode") != "direct_5_5"
+        )
         palette_seed = (
             pick_palette_seed_for_account(publishing_account_id, org, positioning)
-            if not research_brief.get("is_insurance_account")
+            if use_lifestyle_palette
             else None
         )
         suite_style_spec, cards = direct_suite_visual_prompts(

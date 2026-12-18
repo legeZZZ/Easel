@@ -16,6 +16,66 @@ const publishingDesk = (() => {
   const audiencePicker = $('publishing-audience-tree');
   const audienceCount = $('publishing-audience-count');
   const audienceLimit = 12;
+  const distillEndpoint = '/desk/agent-studio/personas/distill';
+  const LEGACY_CLONE_SET = new Set([
+    '专注0-12岁儿童医疗险与门急诊险挑选对比，帮新手爸妈看懂条款少花冤枉钱',
+    '拆解百万医疗险保证续保、免赔额与院外特药责任，帮三口之家把保障预算花在刀刃上',
+    '专聊体检结节、三高与50-70岁父母防癌及医疗险怎么选，讲透健康告知与核保条件',
+    '一线服务家庭客户，用大白话整理医保共济、异地就医备案与医疗险理赔材料清单',
+    '专注50-75岁中老年日常健康养生、慢病生活调理与换季防病避坑科普',
+  ]);
+  const INSPIRATION_GROUPS = [
+    {
+      id: 'career',
+      label: '💼 过往职业底色',
+      leads: [
+        {tag: '财务/会计出身', seed: '以前做过[6年财务会计]，看啥都习惯帮家里人算清隐藏成本和明白账'},
+        {tag: '老师/幼师出身', seed: '以前当过[5年老师]，说话温和有条理，擅长把复杂健康常识拆成一页重点'},
+        {tag: 'HR/行政出身', seed: '干过[多年HR行政]，对五险一金、体检福利和打工人办事避坑门道很熟'},
+        {tag: '医护/药房/体检经历', seed: '有过[体检中心或药房工作经历]，平时亲戚朋友看不懂检查报告都爱找我翻成大白话'},
+        {tag: '一线服务老手', seed: '做过[8年家庭客户服务]，见过太多看诊留单的小疏忽，说话实在不绕弯子'},
+      ],
+    },
+    {
+      id: 'life_stage',
+      label: '🏠 家庭人生阶段',
+      leads: [
+        {tag: '上有老下有小', seed: '[36岁]上有退休爸妈下有上学娃，平时最操心一家老小换季少生病、看诊少折腾'},
+        {tag: '95后独居养宠', seed: '[95后独居养猫]打工人，作息偶尔熬夜，爱研究年轻人低成本养生与体检省钱'},
+        {tag: '二胎宝妈/奶爸', seed: '[二胎宝妈/奶爸]，踩过不少带娃突发急诊、校园磕碰和家庭常备清单的坑'},
+        {tag: '陪诊独生子女', seed: '常陪[60多岁退休爸妈]检查办事的独生子女，专门攒长辈防摔控糖和异地备案经验'},
+      ],
+    },
+    {
+      id: 'lifestyle',
+      label: '🏃 兴趣与活法',
+      leads: [
+        {tag: '跑步/球类运动党', seed: '平时喜欢[夜跑和打羽毛球]，爱研究中年人怎么科学运动不伤膝盖、突发扭伤怎么处理'},
+        {tag: '配料表成分较真党', seed: '买吃喝日用必看[配料表和检测数据]，专帮身边朋友扒清网红健康传言的真假'},
+        {tag: '菜场烟火买手', seed: '周末爱逛菜场研究[清爽控糖饮食]，关注一家人怎么吃得舒服又不给身体添负担'},
+        {tag: '户外自驾玩家', seed: '周末爱带家人[徒步露营自驾]，习惯提前备齐出行安全防护与突发应急清单'},
+      ],
+    },
+    {
+      id: 'helper',
+      label: '🧭 身边明白人',
+      leads: [
+        {tag: '办事百事通', seed: '朋友圈里的[办事明白人]，社区便民福利、看诊留单流程总能帮大家少跑冤枉路'},
+        {tag: '反焦虑理性派', seed: '最讨厌吓唬人的营销号，遇到热搜健康传言喜欢[查清权威数据]，给朋友吃定心丸'},
+        {tag: '一页清单控', seed: '重度[一页纸清单控]，再绕的规则和健康标准都能浓缩成3条连老人都能看懂的卡片'},
+        {tag: '实在唠嗑老友', seed: '在[本地生活多年]的热心老友，不讲晦涩术语，只聊普通家庭省钱省心的实在话'},
+      ],
+    },
+  ];
+  const selfIntroInput = $('publishing-self-intro');
+  const distillBtn = $('publishing-distill-btn');
+  const quickStarterBtn = $('publishing-quick-starter-btn');
+  const inspoTabsBox = $('publishing-inspo-tabs');
+  const inspoChipsBox = $('publishing-inspo-chips');
+  const personaPreviewBox = $('publishing-persona-preview');
+  let activeInspoGroupId = 'career';
+  let starterVariantCursor = null;
+  let distilling = false;
   let scope = 'team';
   let items = [];
   let audienceTree = [];
@@ -34,6 +94,243 @@ const publishingDesk = (() => {
     }
   }
 
+  async function copyPlainText(text, btn, doneText = '✅ 已复制') {
+    const orig = btn.textContent;
+    try {
+      if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(text);
+      } else {
+        const ta = el('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.append(ta);
+        ta.select();
+        document.execCommand('copy');
+        ta.remove();
+      }
+      btn.textContent = doneText;
+      setTimeout(() => { btn.textContent = orig; }, 1800);
+    } catch {
+      btn.textContent = '请长按手动复制';
+      setTimeout(() => { btn.textContent = orig; }, 2000);
+    }
+  }
+
+  function renderInspirationPicker() {
+    if (!inspoTabsBox || !inspoChipsBox) return;
+    inspoTabsBox.replaceChildren(...INSPIRATION_GROUPS.map(group => {
+      const btn = el('button', group.label, 'pub-inspo-tab');
+      btn.type = 'button';
+      btn.setAttribute('role', 'tab');
+      btn.setAttribute('aria-selected', String(group.id === activeInspoGroupId));
+      btn.addEventListener('click', () => {
+        activeInspoGroupId = group.id;
+        renderInspirationPicker();
+      });
+      return btn;
+    }));
+    const activeGroup = INSPIRATION_GROUPS.find(g => g.id === activeInspoGroupId) || INSPIRATION_GROUPS[0];
+    inspoChipsBox.replaceChildren(...activeGroup.leads.map(lead => {
+      const chip = el('button', undefined, 'pub-inspo-chip');
+      chip.type = 'button';
+      chip.append(el('strong', `${lead.tag}：`), document.createTextNode(lead.seed));
+      chip.addEventListener('click', () => {
+        if (!selfIntroInput) return;
+        selfIntroInput.value = lead.seed;
+        selfIntroInput.focus();
+        const openIdx = lead.seed.indexOf('[');
+        const closeIdx = lead.seed.indexOf(']');
+        if (openIdx >= 0 && closeIdx > openIdx) {
+          selfIntroInput.setSelectionRange(openIdx, closeIdx + 1);
+        } else {
+          selfIntroInput.setSelectionRange(lead.seed.length, lead.seed.length);
+        }
+      });
+      return chip;
+    }));
+  }
+
+  function resetPersonaBuilder() {
+    starterVariantCursor = null;
+    distilling = false;
+    if (selfIntroInput) selfIntroInput.value = '';
+    if (distillBtn) {
+      distillBtn.disabled = false;
+      distillBtn.textContent = '✨ AI 提炼我的人设';
+    }
+    if (quickStarterBtn) {
+      quickStarterBtn.disabled = false;
+      quickStarterBtn.textContent = '⚡ 没头绪？一键用「通用生活明白人」先起号';
+    }
+    if (personaPreviewBox) {
+      personaPreviewBox.hidden = true;
+      personaPreviewBox.replaceChildren();
+    }
+    renderInspirationPicker();
+  }
+
+  function renderLegacyUpgradeNoticeIfNeeded(positioningText) {
+    if (!personaPreviewBox) return;
+    const trimmed = (positioningText || '').trim();
+    if (!LEGACY_CLONE_SET.has(trimmed)) return;
+    const tip = el(
+      'p',
+      '💡 当前账号使用的是早期默认保险模板（同机构多人照抄易撞号、0粉新号较难拿自然流）。在上方随便写一句你的真实过往职业或生活特点并点「✨ AI 提炼我的人设」，即可升级成全网热点通吃的鲜活个人人设！',
+      'pub-legacy-tip'
+    );
+    personaPreviewBox.replaceChildren(tip);
+    personaPreviewBox.hidden = false;
+  }
+
+  function renderPersonaPreview(preview, generatorLabel = '') {
+    if (!personaPreviewBox || !preview) return;
+    const box = personaPreviewBox;
+    box.replaceChildren();
+
+    const head = el('div', undefined, 'pub-preview-head');
+    const titleText = preview.mode === 'quick_starter'
+      ? '⚡ 已启用「通用生活明白人」零门槛起号方案（可直接保存开干，后续随时可改）'
+      : '🎉 已按你的真实特点定制专属账号人设';
+    head.append(el('strong', titleText));
+    if (preview.voice_tag) {
+      head.append(el('span', `🏷️ ${preview.voice_tag}`, 'pub-voice-badge'));
+    }
+    box.append(head);
+
+    if (Array.isArray(preview.nickname_suggestions) && preview.nickname_suggestions.length) {
+      const nickRow = el('div', undefined, 'pub-preview-row');
+      nickRow.append(el('div', '🪪 账号昵称灵感（点击可一键填入上方「账号名称」）：', 'pub-preview-label'));
+      const nickWrap = el('div', undefined, 'pub-nick-chips');
+      for (const nick of preview.nickname_suggestions) {
+        const btn = el('button', `＋ ${nick}`, 'pub-nick-chip');
+        btn.type = 'button';
+        btn.addEventListener('click', () => {
+          if (form.elements.name) {
+            form.elements.name.value = nick;
+            form.elements.name.focus();
+          }
+        });
+        nickWrap.append(btn);
+      }
+      nickRow.append(nickWrap);
+      box.append(nickRow);
+    }
+
+    if (preview.bio_suggestion) {
+      const platLabel = platformNames[form.elements.platform?.value] || '小红书';
+      const bioRow = el('div', undefined, 'pub-preview-row');
+      const bioHead = el('div', undefined, 'pub-preview-label');
+      bioHead.append(el('span', `📱 ${platLabel}个人主页简介建议（去硬广味，建号可直接贴）：`));
+      const copyBtn = el('button', '📋 一键复制主页简介', 'as-btn sm');
+      copyBtn.type = 'button';
+      copyBtn.addEventListener('click', () => { void copyPlainText(preview.bio_suggestion, copyBtn, '✅ 简介已复制'); });
+      bioHead.append(copyBtn);
+      bioRow.append(bioHead, el('pre', preview.bio_suggestion, 'pub-bio-box'));
+      box.append(bioRow);
+    }
+
+    if (Array.isArray(preview.hotspot_demos) && preview.hotspot_demos.length) {
+      const demoRow = el('div', undefined, 'pub-preview-row');
+      demoRow.append(el('div', '🔥 效果体感预览：用你这个人设接不同领域真热点，发出来是这种感觉：', 'pub-preview-label'));
+      const grid = el('div', undefined, 'pub-demo-grid');
+      for (const demo of preview.hotspot_demos) {
+        const cardEl = el('div', undefined, 'pub-demo-card');
+        cardEl.append(
+          el('span', demo.hotspot || '日常热搜', 'pub-demo-hotspot'),
+          el('div', `《${demo.demo_title}》`, 'pub-demo-title'),
+          el('div', demo.angle_note || '', 'pub-demo-note')
+        );
+        grid.append(cardEl);
+      }
+      demoRow.append(grid);
+      box.append(demoRow);
+    }
+
+    if (generatorLabel) {
+      const foot = el('span', generatorLabel, 'publishing-hint');
+      foot.style.fontSize = '11.5px';
+      box.append(foot);
+    }
+
+    box.hidden = false;
+  }
+
+  async function runPersonaDistill(mode = 'custom') {
+    if (distilling) return false;
+    const version = formVersion;
+    const introVal = (selfIntroInput?.value || '').trim();
+    if (mode === 'custom' && introVal.replace(/[\[\]【】]/g, '').trim().length < 2) {
+      formStatus.className = 'error';
+      formStatus.textContent = '请先用一句大白话写下你的真实特点（或点灵感词带入，也可点右上角「⚡ 通用生活明白人先起号」）';
+      selfIntroInput?.focus();
+      return false;
+    }
+
+    let variantIdx = null;
+    if (mode === 'quick_starter') {
+      starterVariantCursor = starterVariantCursor === null
+        ? Math.floor(Math.random() * 4)
+        : (starterVariantCursor + 1) % 4;
+      variantIdx = starterVariantCursor;
+    }
+
+    distilling = true;
+    formStatus.className = '';
+    formStatus.textContent = mode === 'quick_starter'
+      ? '正在为你匹配差异化通用生活明白人底盘…'
+      : '✨ AI 正在按你的真实底色提炼专属人设、主页简介与跨界热点示范（约 3~6 秒）…';
+    if (distillBtn) {
+      distillBtn.disabled = true;
+      if (mode === 'custom') distillBtn.textContent = '✨ 正在提炼…';
+    }
+    if (quickStarterBtn) quickStarterBtn.disabled = true;
+
+    try {
+      const res = await api(distillEndpoint, 'POST', {
+        mode,
+        self_intro: mode === 'custom' ? introVal : '',
+        account_name: (form.elements.name?.value || '').trim(),
+        platform: form.elements.platform?.value || 'xiaohongshu',
+        variant_index: variantIdx,
+      });
+      if (version !== formVersion) return false;
+      const pv = res?.preview;
+      if (pv?.positioning && form.elements.positioning) {
+        form.elements.positioning.value = pv.positioning;
+      }
+      renderPersonaPreview(
+        pv,
+        mode === 'quick_starter'
+          ? '💡 已自动填入下方「最终生效的一句话人设」，点页面底部「保存账号」即可直接去领今日成品包！'
+          : '💡 已自动填入下方「最终生效的一句话人设」，满意可直接点底部「保存账号」（也可在下方框内顺手改字）。'
+      );
+      if (mode === 'quick_starter' && quickStarterBtn) {
+        quickStarterBtn.textContent = '🔄 换一种通用明白人口吻（4种防撞号）';
+      }
+      const platLabel = platformNames[form.elements.platform?.value] || '小红书';
+      formStatus.className = '';
+      formStatus.textContent = mode === 'quick_starter'
+        ? '已生成通用生活明白人起号人设！'
+        : `✨ 专属人设与${platLabel}主页简介已生成！`;
+      return true;
+    } catch (err) {
+      if (version !== formVersion) return false;
+      formStatus.className = 'error';
+      formStatus.textContent = err.message || '人设提炼失败，请稍后重试或直接在下方框内手写一句话定位';
+      return false;
+    } finally {
+      if (version === formVersion) {
+        distilling = false;
+        if (distillBtn) {
+          distillBtn.disabled = false;
+          distillBtn.textContent = '✨ AI 提炼我的人设';
+        }
+        if (quickStarterBtn) quickStarterBtn.disabled = false;
+      }
+    }
+  }
+
   function closeForm() {
     formVersion++;
     form.hidden = true;
@@ -43,6 +340,7 @@ const publishingDesk = (() => {
     submit.disabled = false;
     saveWithoutLink.hidden = true;
     formStatus.textContent = '';
+    resetPersonaBuilder();
   }
 
   function showAudienceCount() {
@@ -82,9 +380,14 @@ const publishingDesk = (() => {
     form.elements.active.checked = account?.active ?? true;
     for (const id of account?.audience_ids || []) selectedAudiences.add(id);
     renderAudiencePicker();
+    renderLegacyUpgradeNoticeIfNeeded(account?.positioning || '');
     form.hidden = false;
     form.scrollIntoView({block: 'nearest'});
-    form.elements[account ? 'positioning' : 'platform'].focus({preventScroll: true});
+    if (account) {
+      (selfIntroInput || form.elements.positioning).focus({preventScroll: true});
+    } else {
+      form.elements.platform.focus({preventScroll: true});
+    }
   }
 
   function card(account) {
@@ -297,22 +600,14 @@ const publishingDesk = (() => {
   }
 
   add.addEventListener('click', () => openForm());
-  $('publishing-positioning-examples')?.addEventListener('click', event => {
-    const chip = event.target.closest('button[data-example]');
-    if (!chip) return;
-    const exampleText = chip.dataset.example || '';
-    const posField = form.elements.positioning;
-    if (!posField || !exampleText) return;
-    const currentVal = posField.value.trim();
-    const isExistingExample = Array.from(
-      $('publishing-positioning-examples').querySelectorAll('button[data-example]')
-    ).some(b => b.dataset.example === currentVal);
-    if (currentVal.length > 10 && !isExistingExample && currentVal !== exampleText) {
-      if (!window.confirm('要用这条参考示例替换当前已填写的人设定位吗？')) return;
+  renderInspirationPicker();
+  distillBtn?.addEventListener('click', () => { void runPersonaDistill('custom'); });
+  quickStarterBtn?.addEventListener('click', () => { void runPersonaDistill('quick_starter'); });
+  selfIntroInput?.addEventListener('keydown', event => {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      void runPersonaDistill('custom');
     }
-    posField.value = exampleText;
-    posField.focus();
-    posField.setSelectionRange(exampleText.length, exampleText.length);
   });
   $('publishing-cancel').addEventListener('click', () => {
     closeForm();
@@ -350,7 +645,19 @@ const publishingDesk = (() => {
 
   form.addEventListener('submit', async event => {
     event.preventDefault();
-    if (submit.disabled) return;
+    if (submit.disabled || distilling) return;
+    if (!form.elements.positioning.value.trim()) {
+      const pendingIntro = (selfIntroInput?.value || '').replace(/[\[\]【】]/g, '').trim();
+      if (pendingIntro.length >= 2) {
+        const ok = await runPersonaDistill('custom');
+        if (!ok || !form.elements.positioning.value.trim()) return;
+      } else {
+        formStatus.className = 'error';
+        formStatus.textContent = '请先写一句自我介绍点「✨ AI 提炼我的人设」，或直接点右上角「⚡ 通用生活明白人先起号」';
+        (selfIntroInput || form.elements.positioning).focus();
+        return;
+      }
+    }
     const values = Object.fromEntries(new FormData(form));
     values.active = form.elements.active.checked;
     values.audience_ids = [...selectedAudiences];
@@ -365,6 +672,9 @@ const publishingDesk = (() => {
     try {
       const saved = await api(target, editing ? 'PUT' : 'POST', values);
       if (version !== formVersion) return;
+      try {
+        if (saved?.id) sessionStorage.setItem('as_select_pub_id', String(saved.id));
+      } catch {}
       closeForm();
       if (filter.value && filter.value !== saved.platform) filter.value = '';
       add.focus({preventScroll: true});

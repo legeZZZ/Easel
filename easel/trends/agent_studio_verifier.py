@@ -358,7 +358,7 @@ def verify_and_repair_post(
 ) -> tuple[dict, dict]:
     """Run 0ms deterministic gate + bounded LLM Editor-in-Chief audit + single-shot JSON-Patch surgical repair."""
     active_budget = budget or DeadlineBudget(58.0)
-    is_ins = bool(bridge_ammo.get("is_insurance_account"))
+    is_ins = bool(bridge_ammo.get("is_insurance_account")) and bridge_ammo.get("bridge_mode") == "direct_5_5"
 
     # Enforce lock_card_count upfront before 1..N & final role='summary' normalization
     if lock_card_count and isinstance(built.get("cards"), list) and len(built["cards"]) > lock_card_count:

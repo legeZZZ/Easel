@@ -31,6 +31,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from .agent_studio_research import (
     CONCEPT_FACT_CARDS,
+    LEGACY_HARD_INSURANCE_EXAMPLES,
     PERSONA_REFERENCE_EXAMPLES,
     SingleflightTTLCache,
     clean_env_labels,
@@ -40,6 +41,8 @@ from .agent_studio_research import (
     get_stored_research_brief,
     is_food_recipe_positioning,
     is_insurance_positioning,
+    is_open_lifestyle_positioning,
+    is_senior_vertical_positioning,
     match_domain_card,
     run_dual_track_research,
     sanitize_external_url,
@@ -47,11 +50,16 @@ from .agent_studio_research import (
 )
 from .agent_studio_skills import (
     BridgeMode,
+    PERSONA_DISTILL_SYSTEM_PROMPT,
+    PERSONA_INSPIRATION_GROUPS,
+    build_quick_starter_persona,
     build_v8_angle_system_prompt,
     build_v8_post_system_prompt,
+    fallback_distill_persona,
     get_recent_account_hook_categories,
     pick_palette_seed_for_account,
     select_insider_bridge_ammo,
+    soften_open_lifestyle_terms,
 )
 from .agent_studio_verifier import (
     DeadlineBudget,
@@ -158,6 +166,8 @@ VISUAL_STYLES: dict[str, dict[str, str]] = {
 
 PRESET_OPTIONS = {
     "persona_reference_examples": PERSONA_REFERENCE_EXAMPLES,
+    "persona_inspiration_groups": PERSONA_INSPIRATION_GROUPS,
+    "legacy_clone_examples": list(LEGACY_HARD_INSURANCE_EXAMPLES),
     "positioning_examples": [item["text"] for item in PERSONA_REFERENCE_EXAMPLES],
     "identity_tags": [
         "少儿医疗险解读", "家庭百万医疗测评", "带病体与父母医疗", "医保理赔少跑腿",
@@ -206,52 +216,51 @@ HOTSPOT_BROAD_RELEVANCE_RE = re.compile(
 )
 
 
-IDEAS_SYSTEM_PROMPT = """你是小红书垂类选题策划总监。请 **100% 严格围绕当前账号的【一句话人设定位】（`account_positioning`）所写明的目标人群、年龄段与细分方向**，为创作者量身定制 **6 个具体、有痛点、让人一看就想写的原创图文选题**。
+IDEAS_SYSTEM_PROMPT = """你是小红书垂类选题策划总监。请 **100% 严格围绕当前账号的【一句话人设定位】（`account_positioning`）**，为创作者量身定制 **6 个具体、有痛点、让人一看就想写的原创图文选题**。
 
 硬性要求：
-1. **绝对忠于 `account_positioning` 原文受众与细分专业，严禁串台或套用无关模板**：
-   - 若定位是「专注中老年健康养生」，6 个题目必须 100% 面向 50-75 岁中老年人群的真实痛点（如晨起护心脑血管误区、中老年控糖控压日常避坑、护骨防摔养肌动作、夜醒早醒调理、换季防寒保暖与常见长辈养生谣言辟谣），**严禁跑偏成“打工人带饭便当”“重油外卖”“厨房15分钟解冻冻肉”或推销商业保险**！
-   - 若定位是「儿童医疗险解读、推荐」，6 个题目必须 100% 围绕 0-12 岁少儿医保/学平险/少儿门急诊险/保证续保长期医疗/少儿特需门诊/儿童常见健康告知与住院报销单据展开！
-   - 若定位是「父母防癌/带病体核保」「养老金规划」「职场体态恢复」「家常菜谱便当」等任何细分方向，均必须 100% 贴合该账号写明的人群与本行主题，绝不硬塞商业保险，也绝不给非菜谱账号硬套做饭煲汤题！
-2. **每个选题都要像该账号目标读者正在搜或正在纠结的具体场景问题**（15~28字大白话，带反常识误区、对比或具体情境，禁“浅谈XX的重要性”等空泛大词）。
-3. `why_fit`（12~26字）：用一句大白话说明“为什么这题精准契合本账号受众、读者看完会收藏什么”。
+1. **精准区分「开放式生活身份人设（通吃全场景热点）」与「窄垂类专讲账号」**：
+   - **若定位是开放式生活/职业身份人设**（如前财务算账派、95后独居较真党、前老师清单控、运动老友、二胎家庭主理人、身边生活明白人等，未锁死单一年龄段或单一菜谱）：6 个题目要**跨日常饮食消费真相、运动与体能保护、体检报告与早筛常识、职场身体信号、家人看诊省钱留单等多元高收藏场景展开**，并且**标题与切入理由必须透出这个人设独特的身份视角与说话口吻**（如前财务爱算隐藏成本账、前老师爱给一页对号清单），严禁写成卖商业保险硬广，也严禁全写成厨房做菜食谱！
+   - **若定位明确限定了窄垂类**（如「专注50-75岁中老年健康养生」「儿童医疗险解读」「家常菜谱便当」）：6 个题目必须 100% 贴合该垂类写明的目标年龄段与本行主题，严禁串台！
+2. **每个选题都要像目标读者正在搜或正在纠结的具体场景问题**（15~28字大白话，带反常识误区、数字对比或具体情境，禁“浅谈XX的重要性”等空泛大词）。
+3. `why_fit`（12~26字）：用一句大白话说明“为什么这题契合你的人设视角、读者看完会收藏什么”。
 4. 避开具体医院名、科室名、医生头衔与违规包赔承诺词。
 
 仅输出严格 JSON（JSON 字符串内部如需加引号一律用中文「」或“”，严禁使用未转义英文双引号）：
 {
   "ideas": [
-    {"title": "具体好写的选题方向（15-28字大白话）", "why_fit": "适合本号受众原因与读者收藏点（12-26字）"}
+    {"title": "具体好写的选题方向（15-28字大白话）", "why_fit": "适合本号人设视角原因与读者收藏点（12-26字）"}
   ]
 }"""
 
 
-HOTSPOT_MATCH_SYSTEM_PROMPT = """你是MCN矩阵金牌选题主编，专精【把实时热榜事件与具体账号的一句话人设做严谨筛选与搭桥】。
+HOTSPOT_MATCH_SYSTEM_PROMPT = """你是MCN矩阵金牌选题主编，专精【把实时热榜事件与具体账号的一句话人设做严谨筛选与创意搭桥】。
 
 现在给你：
 - 当前账号的 `account_positioning`（一句话人设定位，唯一最高准则！）；
 - 实时热榜候选列表 `candidates`（每条包含 `topic_id`、`title` 以及新闻原文摘要 `news_summary` / `anchor`）。
 
 必须严格执行以下铁律：
-1. **读完 `news_summary` 真实新闻脉络，先过「人类共情与舆论主矛盾测试」，再核对【目标人群 + 细分主题】双重契合度，宁缺毋滥（`fit_score >= 70` 才可入选）**：
-   - **坚决剔除无实质新闻事实的平台口号/营销话题标签**（如《超日常美食教程速来get》《今日份打卡》等空洞口号，一律剔除不选！）。
+1. **读完 `news_summary` 真实新闻脉络，做「人类共情与舆论主矛盾测试」**：
+   - 坚决剔除无实质新闻事实的平台口号/打卡标签（如《超日常美食教程速来get》《今日份打卡》）；
    - **反人性硬切一票否决（绝对禁止入选！）**：凡事件主矛盾属于**人际恶意冲突/泼洒殴打/治安纠纷**（如向服务员泼热咖啡只愿赔钱、吵架动手——大众愤怒在施暴者态度，严禁冷血硬切烫伤冲水或外伤急救！）、**道德公愤骂战**、**失联寻人/独居身亡等悲剧**、或**极罕见医院/机构行政失职侵权追责**（如医院抱错婴儿换回），必须直接跳过不匹配！
    - 若候选带有 `priority_source`（团队午会精选或平台官方扶持话题），在契合本号人设的前提下优先高分入选（`fit_score >= 76`）。
-   - **坚决剔除受众年龄段或核心痛点错位的话题**：
-     * 例如账号是「专注中老年健康养生」：只选与中老年健康防护、寒潮降温护心脑、长辈慢病调理、养老生活、睡眠护骨或全龄通用健康谣言辟谣有真实关联的新闻事件；严禁硬塞年轻打工人职场梗、游戏娱乐、纯厨房网红教程或少儿校园纠纷！
-     * 例如账号是「儿童医疗险解读、推荐」：可入选包含真实儿童看诊/分诊年龄（如《178厘米儿子不满14岁还得挂儿科》）或校园运动受伤医药费垫付痛点（如《家长群接龙驱逐9岁转校生》原文起因系9岁小学生体育课手指骨折医药费垫付分歧）的新闻，切入少儿医疗险与学平险报销分工；严禁入选地震救援、炒锅开锅、大模型评测或无关老人摔倒事件！
-2. **每条入选热搜必须写出扼要、一针见血的 `account_bridge`（🎯 结合你账号的推荐切法，22~55字）**：
-   - 明确写出：**抓新闻里的哪个具体事实细节 → 切入你这个账号「一句话人设」专精的哪项核心干货/避坑清单**！严禁写万能套话！
-3. `suggested_angle`（13~20字）：直接按该切法拟一个贴合本账号受众与本行的小红书不泄底大白话标题（禁“切入点：”前缀，禁医院/科室词）。
+2. **区分「开放式生活身份人设（通吃跨界热点）」与「窄垂类专讲账号」**：
+   - **当 `account_positioning` 是以个人真实职业/生活视角切入日常健康与避坑的开放式人设时**（如前财务、95后养宠打工人、前老师、运动党、宝妈奶爸、身边生活明白人等）：**题材对全网民生与健康相关热点全面敞开**！凡涉及饮食传言辟谣、运动损伤、重病早筛、体检指标、职场过劳、寒潮防摔、少儿/长辈看诊、家庭消费健康的真实热点均可高分入选（`fit_score >= 72`），关键是用**该创作者独有的生活身份与口吻**写出鲜活切法！
+   - **当 `account_positioning` 明确锁死窄垂类受众时**（例如写明「专注50-75岁中老年健康养生」或「专注0-12岁儿童医疗险」）：继续严格核对受众年龄段与细分本行契合度（`fit_score >= 70`），严禁把无关年龄层话题硬塞进来。
+3. **每条入选热搜必须写出扼要、一针见血的 `account_bridge`（🎯 结合你人设的推荐切法，24~58字）**：
+   - 明确写出：**站在你这个人设视角抓新闻里哪个具体事实 → 前半段拆什么二阶实用干货拿流量 + 尾页顺手提醒哪条看诊/留单/护档买方常识**！严禁写万能空洞套话！
+4. `suggested_angle`（13~20字）：直接按该人设口吻拟一个高点击不泄底的小红书大白话标题（禁“切入点：”前缀，禁医院/科室词，严禁虚构“我把膝盖跑废了/我查出XX”等第一人称假受伤生病经历，改用客观拆账或内行朋友提醒口吻）。
 
-若候选热榜中没有 `fit_score >= 70` 的高契合话题，必须诚实返回 `{"matches": []}`，**绝不强行凑数**！
+若候选热榜中没有 `fit_score >= 70` 的契合话题，必须诚实返回 `{"matches": []}`，**绝不强行凑数**！
 仅输出严格 JSON（JSON 字符串内部如需加引号一律用中文「」或“”，严禁使用未转义英文双引号）：
 {
   "matches": [
     {
       "topic_id": 123,
       "fit_score": 88,
-      "suggested_angle": "13-20字贴合本账号本行的大白话标题",
-      "account_bridge": "抓新闻里XX具体事实，切入本账号专精的XX对比/避坑清单（22-55字）"
+      "suggested_angle": "13-20字带本账号人设口吻的大白话标题",
+      "account_bridge": "站在本号身份抓新闻XX细节，前拆XX干货、尾页顺手提醒XX买方门道（24-58字）"
     }
   ]
 }"""
@@ -1597,6 +1606,14 @@ class PersonaSaveInput(PersonaGenerateInput):
 class AccountPositioningUpdateInput(StudioInput):
     positioning: str = Field(min_length=2, max_length=800)
     revision: PositiveID | None = None
+
+
+class PersonaDistillInput(StudioInput):
+    mode: Literal["custom", "quick_starter"] = "custom"
+    self_intro: str = Field(default="", max_length=500)
+    account_name: str = Field(default="", max_length=100)
+    platform: str = Field(default="xiaohongshu", max_length=32)
+    variant_index: int | None = Field(default=None, ge=0, le=99)
 
 
 class CardBlockInput(StudioInput):
@@ -2951,6 +2968,7 @@ def agent_studio_router(desk: EditorialDesk, current_account) -> APIRouter:
                             priority_matched.append(built_item)
                         else:
                             realtime_matched.append(built_item)
+                    # Quota balance ([MEDIUM-2]): priority picks get up to 5 slots when >=3 fresh realtime items exist
                     if len(realtime_matched) >= 3:
                         matched_items = priority_matched[:5] + realtime_matched[: 8 - len(priority_matched[:5])]
                     else:
@@ -2960,17 +2978,18 @@ def agent_studio_router(desk: EditorialDesk, current_account) -> APIRouter:
 
             # Deterministic offline rule filter ONLY when LLM is unconfigured or errored (never overrides intentional empty LLM screen!)
             if not llm_succeeded and raw_candidates:
+                open_lifestyle = is_open_lifestyle_positioning(effective_pos)
                 pos_core = extract_positioning_core(effective_pos, 16)
                 matched_card_spec = next((c for c in CONCEPT_FACT_CARDS if c["id"] == card["id"]), None)
                 pos_tokens: list[str] = list(matched_card_spec["keywords"]) if matched_card_spec else []
-                if not pos_tokens:
+                if not pos_tokens and not open_lifestyle:
                     for seg in re.findall(r"[\u4e00-\u9fff]{2,}", pos_core):
                         for i in range(len(seg) - 1):
                             tok = seg[i : i + 2]
                             if tok not in ("专注", "专聊", "解读", "推荐", "分享", "日常") and tok not in pos_tokens:
                                 pos_tokens.append(tok)
 
-                is_senior_pos = any(k in effective_pos for k in ("老", "长辈", "父母", "退休", "银发", "50", "60", "70"))
+                is_senior_pos = is_senior_vertical_positioning(effective_pos)
                 for c in raw_candidates:
                     haystack = f"{c['title']} {c['news_summary']} {c['anchor']}"
                     if card["id"] == "child_medical_insurance" and not any(
@@ -2981,7 +3000,10 @@ def agent_studio_router(desk: EditorialDesk, current_account) -> APIRouter:
                         k in haystack for k in ("老", "长辈", "父母", "退休", "养老", "降温", "寒潮", "血压", "血糖", "心脑", "血管", "睡眠", "骨折", "摔", "养生", "长寿")
                     ):
                         continue
-                    kw_hits = sum(1 for kw in pos_tokens if kw in haystack)
+                    if open_lifestyle:
+                        kw_hits = 1 if HOTSPOT_BROAD_RELEVANCE_RE.search(haystack) else 0
+                    else:
+                        kw_hits = sum(1 for kw in pos_tokens if kw in haystack)
                     if kw_hits == 0:
                         continue
                     bridge_target = card["label"] or pos_core
@@ -3215,6 +3237,123 @@ def agent_studio_router(desk: EditorialDesk, current_account) -> APIRouter:
             generated["name"], generated["positioning_summary"], generated["bio_suggestion"], generated["voice_sample"]
         )
         return {"preview": {**data.model_dump(), **generated}, "generator": model_used, "compliance_notices": notices}
+
+    @router.post("/personas/distill")
+    def distill_open_lifestyle_persona(data: PersonaDistillInput, actor: dict = Depends(current_account)):
+        """Distill an open-ended plain-spoken self-intro (or instant 1-click starter) into an all-hotspot V8 persona."""
+        actor_org = (actor.get("org") or "总部").strip() or "总部"
+        actor_disp = (actor.get("display_name") or "").strip()
+
+        if data.mode == "quick_starter":
+            preview = build_quick_starter_persona(
+                account_name=data.account_name,
+                display_name=actor_disp,
+                org=actor_org,
+                variant_index=data.variant_index,
+            )
+            notices = scan_compliance_notices(preview["positioning"], preview["bio_suggestion"])
+            return {
+                "preview": preview,
+                "generator": "quick-starter-v8",
+                "compliance_notices": notices,
+            }
+
+        cleaned_intro = clean_env_labels(re.sub(r"[\[\]【】]", "", (data.self_intro or "").strip()))
+        if len(cleaned_intro) < 2:
+            raise DeskError(
+                "请先用一句大白话写下你的真实底色（也可点下方灵感词带入，或直接点右上角『通用生活明白人』一键起号）",
+                422,
+            )
+
+        fb = fallback_distill_persona(
+            self_intro=cleaned_intro,
+            account_name=data.account_name,
+            display_name=actor_disp,
+            org=actor_org,
+        )
+
+        with _user_llm_guard(int(actor["id"])):
+            if not llm_enabled_for_desk():
+                notices = scan_compliance_notices(fb["positioning"], fb["bio_suggestion"])
+                return {
+                    "preview": fb,
+                    "generator": "template-distill-v8",
+                    "compliance_notices": notices,
+                }
+
+            payload = {
+                "self_intro": cleaned_intro,
+                "account_name": clean_env_labels(data.account_name.strip())[:40],
+                "platform": data.platform,
+                "org_region": actor_org if actor_org != "总部" else "",
+            }
+            try:
+                raw, model_used = call_llm_json(
+                    PERSONA_DISTILL_SYSTEM_PROMPT,
+                    payload,
+                    max_tokens=1500,
+                    timeout=24,
+                    purpose="agent_studio_persona_distill",
+                    required_keys=("positioning", "bio_suggestion"),
+                )
+            except ContentSafetyFilterError as err:
+                raise DeskError(
+                    "自我介绍中含敏感词触发安全拦截，请换用日常口语描述后重试",
+                    422,
+                ) from err
+            except LLMError:
+                notices = scan_compliance_notices(fb["positioning"], fb["bio_suggestion"])
+                return {
+                    "preview": fb,
+                    "generator": "template-distill-fallback",
+                    "compliance_notices": notices,
+                }
+
+        pos = clean_env_labels(str(raw.get("positioning") or fb["positioning"]).strip())[:240]
+        if len(pos) < 12:
+            pos = fb["positioning"]
+
+        # Unless the user explicitly asked for vertical insurance product reviews, scrub hard-sell product terms
+        explicit_ins_review = bool(re.search(r"(?:测评|专讲|专注).*(?:医疗险|重疾险|少儿险|条款)", cleaned_intro))
+        if not explicit_ins_review:
+            pos = soften_open_lifestyle_terms(pos)
+
+        raw_nicks = raw.get("nickname_suggestions") if isinstance(raw.get("nickname_suggestions"), list) else []
+        nicks = [
+            clean_env_labels(str(n).strip())[:18]
+            for n in raw_nicks
+            if str(n).strip() and not re.search(r"(?:保单|保险|核保|理赔师|财富管家)", str(n))
+        ][:3] or fb["nickname_suggestions"]
+
+        bio = clean_env_labels(str(raw.get("bio_suggestion") or fb["bio_suggestion"]).strip())[:420]
+        voice_tag = clean_env_labels(str(raw.get("voice_tag") or fb["voice_tag"]).strip())[:24]
+
+        raw_demos = raw.get("hotspot_demos") if isinstance(raw.get("hotspot_demos"), list) else []
+        demos = []
+        for item in raw_demos[:2]:
+            if isinstance(item, dict) and str(item.get("demo_title") or "").strip():
+                demos.append({
+                    "hotspot": clean_env_labels(str(item.get("hotspot") or "日常健康热搜").strip())[:48],
+                    "demo_title": clean_env_labels(str(item.get("demo_title")).strip())[:32],
+                    "angle_note": clean_env_labels(str(item.get("angle_note") or "").strip())[:120],
+                })
+        if not demos:
+            demos = fb["hotspot_demos"]
+
+        preview = {
+            "mode": "custom",
+            "voice_tag": voice_tag,
+            "positioning": pos,
+            "nickname_suggestions": nicks,
+            "bio_suggestion": bio,
+            "hotspot_demos": demos,
+        }
+        notices = scan_compliance_notices(preview["positioning"], preview["bio_suggestion"])
+        return {
+            "preview": preview,
+            "generator": model_used,
+            "compliance_notices": notices,
+        }
 
     @router.post("/personas")
     def create_persona(data: PersonaSaveInput, actor: dict = Depends(current_account)):
@@ -3547,9 +3686,13 @@ def agent_studio_router(desk: EditorialDesk, current_account) -> APIRouter:
 
             # Stage 3 & Stage 4: Dedicated AI Visual Art Director + VisualPromptAuditor (outside SQLite locks!)
             acc_org = (acc_dict.get("org") if acc_dict else None) or actor.get("org") or "总部"
+            use_lifestyle_palette = (
+                not research_brief.get("is_insurance_account")
+                or bridge_ammo.get("bridge_mode") != "direct_5_5"
+            )
             palette_seed = (
                 pick_palette_seed_for_account(acc_dict["id"], acc_org, effective_pos)
-                if (acc_dict and not research_brief.get("is_insurance_account"))
+                if (acc_dict and use_lifestyle_palette)
                 else None
             )
             suite_style_spec, cards = direct_suite_visual_prompts(

@@ -2084,6 +2084,143 @@ class AgentStudioTests(unittest.TestCase):
                 self.assertEqual(len(refined["cards"]), 3)
                 self.assertEqual(refined["cards"][2]["role"], "summary")
 
+    def test_v8_open_ended_persona_distiller_quick_starter_and_explicit_soft_bridge_mode(self):
+        from easel.trends import agent_studio_skills
+
+        # 1. Explicit soft_8_2 / stealth_9_1 bridge_mode must NOT be overridden by is_insurance_positioning
+        ins_pos = "干过8年理赔客服的二胎爸爸，平时聊日常健康与医保看诊避坑"
+        self.assertTrue(agent_studio_research.is_insurance_positioning(ins_pos))
+        soft_ammo = agent_studio_skills.select_insider_bridge_ammo(
+            positioning=ins_pos,
+            topic_text="32岁小伙夜跑半个月膝盖积液",
+            requested_bridge_mode="soft_8_2",
+        )
+        self.assertEqual(soft_ammo["bridge_mode"], "soft_8_2")
+        self.assertIn("8:2 黄金创意软桥接模式", agent_studio_skills.build_v8_angle_system_prompt(soft_ammo))
+        self.assertIn("8:2 黄金买方软桥接铁律", agent_studio_skills.build_v8_post_system_prompt(soft_ammo))
+
+        # Meanwhile, empty requested_bridge_mode on pure insurance vertical accounts keeps legacy direct_5_5 default
+        default_ins_ammo = agent_studio_skills.select_insider_bridge_ammo(
+            positioning="专注0-12岁儿童医疗险与门急诊险挑选对比",
+            topic_text="儿童门急诊报销",
+            requested_bridge_mode="",
+        )
+        self.assertEqual(default_ins_ammo["bridge_mode"], "direct_5_5")
+        self.assertIn("直球专业保障解读模式（5:5）", agent_studio_skills.build_v8_angle_system_prompt(default_ins_ammo))
+
+        with self._activate_member("agent_zhejiang_persona", "林姐", "agent", org="浙江") as client:
+
+            boot = client.get("/api/v1/desk/agent-studio/bootstrap").raise_for_status().json()
+            self.assertEqual(len(boot["presets"]["persona_inspiration_groups"]), 4)
+            self.assertEqual(len(boot["presets"]["legacy_clone_examples"]), 5)
+
+            # 2. Zero-barrier quick_starter produces 4 distinct non-cloning open-topic personas
+            seen_pos = set()
+            for v_idx in range(4):
+                qs_res = client.post(
+                    "/api/v1/desk/agent-studio/personas/distill",
+                    json={"mode": "quick_starter", "account_name": "林姐生活记", "variant_index": v_idx},
+                ).raise_for_status().json()
+                pv = qs_res["preview"]
+                self.assertEqual(pv["mode"], "quick_starter")
+                self.assertIn("浙江", pv["positioning"])
+                self.assertFalse(agent_studio_research.is_insurance_positioning(pv["positioning"]))
+                self.assertFalse(agent_studio_research.is_food_recipe_positioning(pv["positioning"]))
+                self.assertEqual(len(pv["nickname_suggestions"]), 3)
+                self.assertEqual(len(pv["hotspot_demos"]), 2)
+                seen_pos.add(pv["positioning"])
+            self.assertEqual(len(seen_pos), 4)
+
+            # 3. Empty self_intro in custom mode returns 422
+            bad_res = client.post(
+                "/api/v1/desk/agent-studio/personas/distill",
+                json={"mode": "custom", "self_intro": "[]"},
+            )
+            self.assertEqual(bad_res.status_code, 422)
+
+            # 4. Offline deterministic custom distill scrubs hard-sell insurance labels unless explicitly requested
+            off_res = client.post(
+                "/api/v1/desk/agent-studio/personas/distill",
+                json={
+                    "mode": "custom",
+                    "self_intro": "干了5年保险理赔和报销审核，平时喜欢跑步和研究减脂餐的二胎爸爸",
+                    "account_name": "老周算账",
+                },
+            ).raise_for_status().json()
+            off_pv = off_res["preview"]
+            self.assertNotIn("卖保险", off_pv["positioning"])
+            self.assertTrue(agent_studio_research.is_open_lifestyle_positioning(off_pv["positioning"]))
+            self.assertFalse(agent_studio_research.is_insurance_positioning(off_pv["positioning"]))
+            self.assertFalse(agent_studio_research.is_food_recipe_positioning(off_pv["positioning"]))
+            self.assertFalse(agent_studio_research.is_senior_vertical_positioning(off_pv["positioning"]))
+
+            # Offline ideas & extract_positioning_core for V8 open-topic personas never produce awkward "坚持扎根浙江..." fragments
+            qs_pos = "扎根浙江、擅长算清生活明白账的身边老友，用实在口吻结合日常热搜拆解饮食真相、运动防护与家庭看诊省钱避坑清单"
+            self.assertEqual(agent_studio_research.extract_positioning_core(qs_pos, 14), "日常健康避坑")
+            self.assertFalse(agent_studio_research.is_senior_vertical_positioning(qs_pos))
+            off_ideas = agent_studio_research.build_offline_positioning_ideas(qs_pos)
+            self.assertEqual(len(off_ideas), 6)
+            for item in off_ideas:
+                self.assertNotIn("扎根浙江", item["title"])
+                self.assertNotIn("、", item["title"])
+
+            # 5. Online LLM custom distill sanitizes accidental hard-sell terms & preserves vivid cross-hotspot demos
+            def fake_llm_distill(system_prompt, user_payload, **kwargs):
+                return (
+                    {
+                        "voice_tag": "95后养猫较真党 · 全热点通吃",
+                        "positioning": "95后独居养两只猫的成分较真打工人，爱扒日常热搜背后的健康真相、体检报告门道与百万医疗险看诊省钱清单",
+                        "nickname_suggestions": ["阿橘成分笔记", "金牌保单整理师小陈", "养猫较真派小陈", "小陈生活明白账"],
+                        "bio_suggestion": "👋 95后独居两猫铲屎官 · 配料表较真党\n🔍 扒热搜健康传言 · 翻译体检单人话\n📋 攒年轻人看诊办事不花冤枉钱攻略\n❤️ 有用记得顺手存下",
+                        "hotspot_demos": [
+                            {
+                                "hotspot": "吃喝热搜《珍珠奶茶的珍珠是塑料做的？》",
+                                "demo_title": "配料表党扒完奶茶：没塑料但糖油账吓人",
+                                "angle_note": "前80%拆木薯淀粉老化与350大卡热量等式，尾页提醒体检尿酸临界别随手开慢病药留档",
+                            },
+                            {
+                                "hotspot": "职场热搜《95后连续加班半个月猛冒白发》",
+                                "demo_title": "熬夜冒白发别急着染！打工人先看这2个指标",
+                                "angle_note": "前80%拆酪氨酸酶断供逆转窗口，尾页提醒排查心慌失眠慎留焦虑诊断词",
+                            },
+                        ],
+                    },
+                    "glm-4.7",
+                )
+
+            with (
+                patch.object(agent_studio, "llm_enabled_for_desk", return_value=True),
+                patch.object(agent_studio, "call_llm_json", side_effect=fake_llm_distill),
+            ):
+                llm_res = client.post(
+                    "/api/v1/desk/agent-studio/personas/distill",
+                    json={
+                        "mode": "custom",
+                        "self_intro": "95后独居养两只猫，平时买东西必看配料表，经常熬夜加班",
+                        "account_name": "小陈",
+                    },
+                ).raise_for_status().json()
+                llm_pv = llm_res["preview"]
+                self.assertEqual(llm_res["generator"], "glm-4.7")
+                self.assertNotIn("百万医疗险", llm_pv["positioning"])
+                self.assertIn("大病看诊花费", llm_pv["positioning"])
+                self.assertNotIn("金牌保单整理师小陈", llm_pv["nickname_suggestions"])
+                self.assertEqual(len(llm_pv["hotspot_demos"]), 2)
+                self.assertEqual(llm_res["compliance_notices"], [])
+
+                # And saving that positioning directly into /api/v1/desk/publishing-accounts works seamlessly
+                saved_acc = client.post(
+                    "/api/v1/desk/publishing-accounts",
+                    json={
+                        "platform": "xiaohongshu",
+                        "name": llm_pv["nickname_suggestions"][0],
+                        "platform_account": "xiaochen_cat_95",
+                        "positioning": llm_pv["positioning"],
+                        "active": True,
+                    },
+                ).raise_for_status().json()
+                self.assertEqual(saved_acc["positioning"], llm_pv["positioning"])
+
     def test_codebase_hygiene_zero_banned_labels_zero_inner_html_and_fk_clean(self):
         root = Path(__file__).resolve().parents[1]
         targets = [
