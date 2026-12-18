@@ -44,7 +44,7 @@ from .wechat_mcn_ingest import (
 SHANGHAI = timezone(timedelta(hours=8))
 STALE_SECONDS = 24 * 3600
 PositiveID = Annotated[int, Field(gt=0, le=9223372036854775807)]
-TimeRange = Literal["1d", "7d", "30d", "90d", "custom"]
+TimeRange = Literal["1d", "7d", "30d", "90d", "custom", "last_week", "last_month"]
 XHS_NOTE_TYPES: dict[int, str] = {1: "image_text", 2: "video"}
 
 SCHEMA = """
@@ -68,6 +68,7 @@ CREATE TABLE IF NOT EXISTS desk_platform_contents (
     five_sec_rate_pct REAL,
     avg_watch_sec REAL,
     ctr_pct REAL,
+    available_fields TEXT,
     source TEXT NOT NULL DEFAULT 'report_import',
     imported_by INTEGER REFERENCES desk_accounts(id),
     updated_at REAL NOT NULL,
@@ -112,6 +113,10 @@ def ensure_matrix_dashboard_schema(desk: EditorialDesk) -> None:
     ensure_publishing_accounts_schema(desk.archive)
     with desk.write() as db:
         db.executescript(SCHEMA)
+    # executescript commits its transaction. Serialize the check and migration across workers.
+    with desk.write() as db:
+        if "available_fields" not in {r[1] for r in db.execute("PRAGMA table_info(desk_platform_contents)")}:
+            db.execute("ALTER TABLE desk_platform_contents ADD COLUMN available_fields TEXT")
 
 
 def shanghai_date(iso_text: str) -> date | None:
@@ -141,6 +146,12 @@ def resolve_matrix_window(
     now_ts: float | None = None,
 ) -> tuple[date, date, int, str]:
     today = datetime.fromtimestamp(time.time() if now_ts is None else now_ts, SHANGHAI).date()
+    if time_range == "last_week":
+        monday = today - timedelta(days=today.weekday())
+        return monday - timedelta(days=7), monday - timedelta(days=1), 7, "上周"
+    if time_range == "last_month":
+        last = today.replace(day=1) - timedelta(days=1)
+        return last.replace(day=1), last, last.day, "上月"
     if time_range == "1d":
         yest = today - timedelta(days=1)
         return yest, yest, 1, "昨日(1天)"
@@ -204,6 +215,32 @@ def avg_optional(works: list[dict], field: str, *, only_video: bool = False) -> 
     return round(sum(vals) / len(vals), 2) if vals else None
 
 
+def _apply_funnel_report(work: dict, report: dict) -> None:
+    """Only supplement a public plugin work on an exact account + stable ID match."""
+    imported = work["source"] == "report_import"
+    raw = report["available_fields"]
+    if raw is None:
+        # Old reports defaulted missing counts to zero and could infer CTR.
+        available = {k for k, v in report.items() if v is not None}
+        for key in ("views", "likes", "comments", "shares", "collects", "followers_gained"):
+            if report[key] == 0:
+                available.discard(key)
+        available.discard("ctr_pct")
+        work["legacy_report"] = True
+    else:
+        available = set(json.loads(raw))
+    if imported and "published_at" not in available:
+        work["undated"] = True
+    for key in ("impressions", "views", "likes", "comments", "shares", "collects", "recommends",
+                "followers_gained", "completion_rate_pct", "five_sec_rate_pct", "avg_watch_sec", "ctr_pct"):
+        if imported:
+            if key not in available:
+                work[key] = None
+        elif work[key] is None and key in available and report[key] is not None:
+            work[key] = report[key]
+            work["supplemented"] = True
+
+
 def load_visible_matrix_data(
     db,
     actor: dict,
@@ -211,6 +248,8 @@ def load_visible_matrix_data(
     requested_org: str | None = None,
     platform_code: PlatformCode | None = None,
     now_ts: float | None = None,
+    funnel: bool = False,
+    only_account_id: int | None = None,
 ) -> tuple[str | None, list[dict], list[dict]]:
     """Single source of truth for matrix accounts & works enforcing Blocker-3 (owner_only) & Blocker-4 (org)."""
     now = time.time() if now_ts is None else now_ts
@@ -225,14 +264,15 @@ def load_visible_matrix_data(
         WHERE p.active = 1
           AND (? IS NULL OR p.org = ?)
           AND (? IS NULL OR p.platform = ?)
+          AND (? IS NULL OR p.id = ?)
         ORDER BY p.id ASC
-    """, (org_scope, org_scope, platform_code, platform_code)).fetchall()]
+    """, (org_scope, org_scope, platform_code, platform_code, only_account_id, only_account_id)).fetchall()]
 
     if not accounts:
         return org_scope, [], []
 
     attributions: dict[tuple[int, str], dict] = {}
-    for ar in db.execute("SELECT * FROM desk_work_attributions").fetchall():
+    for ar in (() if funnel else db.execute("SELECT * FROM desk_work_attributions")):
         attributions[(int(ar["publishing_account_id"]), ar["work_uid"])] = {
             "choice_id": ar["choice_id"],
             "spark_id": ar["spark_id"],
@@ -241,7 +281,7 @@ def load_visible_matrix_data(
     all_works: list[dict] = []
     for acc in accounts:
         aid = int(acc["id"])
-        is_owner = int(acc["owner_id"]) == int(actor["id"])
+        is_owner = not funnel and int(acc["owner_id"]) == int(actor["id"])
         acc["is_owner"] = is_owner
         acc["org"] = acc.get("org") or "总部"
         acc["platform_label"] = PLATFORM_LABELS.get(acc["platform"], acc["platform"])
@@ -250,6 +290,7 @@ def load_visible_matrix_data(
         sync_candidates: list[float] = []
         seen_xhs_ids: set[str] = set()
         seen_xhs_minute_titles: set[tuple[str, str]] = set()
+        private_xhs_pairs: set[tuple[str, str]] = set()
         acc_works: list[dict] = []
 
         if acc["platform"] == "xiaohongshu":
@@ -280,6 +321,18 @@ def load_visible_matrix_data(
                 WHERE n.account_id = ? AND (? OR n.owner_only = 0)
             """, (aid, is_owner)).fetchall()
 
+            # Suppress matching report copies even when the private note itself is hidden.
+            if not is_owner:
+                for hidden in db.execute("""
+                    SELECT n.note_id, o.published_at, o.title
+                    FROM desk_xhs_notes n JOIN desk_xhs_observations o
+                    ON o.batch_id=n.latest_batch_id AND o.note_id=n.note_id
+                    WHERE n.account_id=? AND n.owner_only=1
+                """, (aid,)):
+                    seen_xhs_ids.add(hidden["note_id"])
+                    private_xhs_pairs.add((
+                        shanghai_minute_key(hidden["published_at"]), normalize_title_for_key(hidden["title"]),
+                    ))
             for xr in xhs_rows:
                 nid = xr["note_id"]
                 seen_xhs_ids.add(nid)
@@ -330,11 +383,17 @@ def load_visible_matrix_data(
                     "choice_id": attr.get("choice_id"),
                     "spark_id": attr.get("spark_id"),
                 }
+                if funnel:
+                    for field in ("views", "likes", "comments", "shares", "followers_gained"):
+                        work_obj[field] = xr[field]
+                    work_obj["collects"] = xr["favorites"]
                 acc_works.append(work_obj)
 
         imp_rows = [dict(row) for row in db.execute("""
             SELECT * FROM desk_platform_contents WHERE publishing_account_id = ?
         """, (aid,)).fetchall()]
+        if funnel:
+            reports = {r["content_key"]: r for r in imp_rows}
         if acc["platform"] in TABLES:
             platform = acc["platform"]
             prefix = TABLES[platform]
@@ -360,14 +419,15 @@ def load_visible_matrix_data(
 
             imp_rows = [row for row in imp_rows if not duplicate_import(row)]
             imp_rows.extend(plugin_rows)
-        sync_candidates.extend(float(row["updated_at"]) for row in imp_rows)
 
         for ir in imp_rows:
             ckey = ir["content_key"]
             if acc["platform"] == "xiaohongshu":
                 dedup_pair = (shanghai_minute_key(ir["published_at"]), normalize_title_for_key(ir["title"]))
-                if ckey in seen_xhs_ids or dedup_pair in seen_xhs_minute_titles:
+                auto_match = (not funnel or ckey.startswith("auto:")) and dedup_pair in seen_xhs_minute_titles
+                if ckey in seen_xhs_ids or dedup_pair in private_xhs_pairs or auto_match:
                     continue
+            sync_candidates.append(float(ir["updated_at"]))
             pub_day = shanghai_date(ir["published_at"])
             if pub_day is None:
                 continue
@@ -416,7 +476,21 @@ def load_visible_matrix_data(
                 "choice_id": attr.get("choice_id"),
                 "spark_id": attr.get("spark_id"),
             }
+            if funnel:
+                for field in ("views", "likes", "comments", "shares", "collects", "followers_gained"):
+                    work_obj[field] = ir[field]
             acc_works.append(work_obj)
+
+        if funnel:
+            for work in acc_works:
+                report = reports.get(work["content_id"])
+                if report:
+                    _apply_funnel_report(work, report)
+                    if work.get("supplemented"):
+                        sync_candidates.append(float(report["updated_at"]))
+                parts = [work[key] for key in ("likes", "comments", "shares")]
+                work["interactions"] = sum(parts) if None not in parts else None
+                work["public_url"] = None
 
         last_sync_ts = max(sync_candidates) if sync_candidates else None
         acc["has_data"] = bool(last_sync_ts is not None or acc_works)
@@ -897,6 +971,7 @@ def matrix_dashboard_router(desk: EditorialDesk, account_dep, hq_admin_dep=None)
                     item["five_sec_rate_pct"],
                     item["avg_watch_sec"],
                     item["ctr_pct"],
+                    json.dumps(item["available_fields"]),
                     "report_import",
                     actor["id"],
                     now,
@@ -910,9 +985,10 @@ def matrix_dashboard_router(desk: EditorialDesk, account_dep, hq_admin_dep=None)
                         publishing_account_id, content_key, platform, content_type, title, published_at,
                         public_url, impressions, views, likes, comments, collects, shares, recommends,
                         followers_gained, completion_rate_pct, five_sec_rate_pct, avg_watch_sec, ctr_pct,
-                        source, imported_by, updated_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        available_fields, source, imported_by, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     ON CONFLICT(publishing_account_id, content_key) DO UPDATE SET
+                        available_fields = excluded.available_fields,
                         content_type = excluded.content_type,
                         title = excluded.title,
                         published_at = excluded.published_at,

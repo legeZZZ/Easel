@@ -1,5 +1,18 @@
 'use strict';
 
+// Shared by account details and the matrix dashboard. Keep the original title for search.
+const titleSegments = typeof Intl.Segmenter === 'function'
+  ? new Intl.Segmenter('zh-CN', {granularity: 'grapheme'}) : null;
+
+function creatorWorkTitle(title, platform) {
+  if (!title || platform !== 'wechat_channels') return title || '';
+  const chars = titleSegments
+    ? Array.from(titleSegments.segment(title), part => part.segment) : Array.from(title);
+  const label = el('span', chars.length > 20 ? chars.slice(0, 20).join('') + '…' : title);
+  label.title = title;
+  return label;
+}
+
 const xhsNotes = (() => {
   const panel = $('publishing-detail');
   const title = $('publishing-detail-title');
@@ -218,14 +231,15 @@ const xhsNotes = (() => {
     next.disabled = true;
     status('douyin-summary', '正在读取同步作品…');
     try {
-      const data = await api(active.path + (active.channels ? '/channels-works' : '/douyin-works') + '?offset=' + offset);
+      const data = await api(active.path + (active.platform === 'wechat_channels' ? '/channels-works' : '/douyin-works') + '?offset=' + offset);
       if (context !== active) return;
-      const keys = active.channels ? ['views', 'likes', 'recommends', 'comments', 'shares']
+      const keys = active.platform === 'wechat_channels' ? ['views', 'likes', 'recommends', 'comments', 'shares']
         : ['views', 'likes', 'comments', 'favorites', 'shares', 'average_view_seconds', 'cover_click_rate', 'danmaku'];
       if (!offset) active.works = table($('douyin-works'), ['作品', '发布时间', '同步时间', ...keys.map(k => k === 'recommends' ? '推荐' : metrics[k])]);
       for (const item of data.items) {
         const row = el('tr');
-        const name = el('td', item.title || item.note_id);
+        const name = el('td');
+        name.append(creatorWorkTitle(item.title, active.platform) || item.note_id);
         if (item.owner_only) name.append(el('small', '仅自己可见'));
         row.append(name, el('td', time(item.published_at)), el('td', time(item.received_at)),
           ...keys.map(k => el('td', metricValue(k, item.metrics[k]))));
@@ -270,7 +284,7 @@ const xhsNotes = (() => {
       else profile.removeAttribute('href');
       $('publishing-detail-profile').hidden = false;
       if (['douyin', 'wechat_channels'].includes(account.platform)) {
-        active.channels = account.platform === 'wechat_channels';
+        active.platform = account.platform;
         $('douyin-account-data').querySelector('h2').textContent = platforms[account.platform] + '同步作品';
         status('publishing-detail-status', '');
         $('douyin-account-data').hidden = false;

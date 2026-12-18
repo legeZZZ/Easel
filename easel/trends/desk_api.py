@@ -26,6 +26,7 @@ from .hotspot_dispatch import hotspot_dispatch_router
 from .llm_client import llm_enabled_for_desk
 from .matrix import AccountMatrix, matrix_router
 from .matrix_dashboard import matrix_dashboard_router
+from .matrix_funnel import matrix_funnel_router
 from .note_ingest import note_router
 from .orgs import is_hq_actor, validate_org
 from .platform_insights import platform_insights_router
@@ -472,6 +473,7 @@ def desk_router(desk: EditorialDesk, read_machine, team_owner_username: str = ""
     router.include_router(hotspot_briefing_router(desk, admin_actor))
     router.include_router(hotspot_dispatch_router(desk, admin_actor, hq_admin_actor))
     router.include_router(matrix_dashboard_router(desk, admin_actor, hq_admin_actor))
+    router.include_router(matrix_funnel_router(desk, admin_actor))
     router.include_router(spark_studio_router(desk, admin_actor))
     router.include_router(platform_insights_router(desk, admin_actor))
     router.include_router(agent_studio_router(desk, account))

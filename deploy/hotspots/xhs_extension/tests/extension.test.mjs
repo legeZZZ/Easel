@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import {readFileSync, writeFileSync} from 'node:fs';
 import {randomUUID} from 'node:crypto';
-import {pageBatch} from '../batch.js';
+import {pageBatch, uploadBatch} from '../batch.js';
 const uid = '1234567890123456789', sec = 'MS4wLjABAAAAfixture123456';
 const nid = '7654321098765432101';
 const identity = {status_code: 0, uid, sec_uid: sec};
@@ -103,7 +103,7 @@ test('background selects platform endpoint, sends session and verifies receipts'
   const fetch=async(url,options)=>{requests.push({url,options});const payload=JSON.parse(options.body);if(mode==='conflict')return {ok:false,status:403,json:async()=>({detail:'当前抖音账号与工作台登录人或登记主页不匹配'})};
   if(mode==='binding')return {ok:false,status:409,json:async()=>({detail:'请在本人名下登记抖音账号，填写主页'})};
     return {ok:mode!=='missing',status:mode==='missing'?404:201,json:async()=>({status:'accepted',batch_id:payload.batch_id,accepted_count:mode==='mismatch'?2:1})};};
-  vm.runInNewContext(readFileSync(new URL('../background.js',import.meta.url),'utf8').replace("import {pageBatch} from './batch.js';",''),{chrome,pageBatch,URL,fetch,AbortSignal,TypeError});
+  vm.runInNewContext(readFileSync(new URL('../background.js',import.meta.url),'utf8').replace("import {uploadBatch} from './batch.js';",''),{chrome,uploadBatch,URL,fetch,AbortSignal,TypeError});
   const tab={id:7,url:'https://creator.douyin.com/creator-micro/content/manage'};
   await click(tab);assert.equal(requests[0].url,'https://124.221.86.114/api/v1/collectors/douyin/note-batches');
   assert.equal(requests[0].options.credentials,'include');assert.equal(requests[0].options.headers['Idempotency-Key'],data.snapshot.batchId);assert.equal(statuses.at(-1),'1');
@@ -136,7 +136,7 @@ test('409 diagnostics distinguish profile precedence, inactive and duplicate reg
   let items=[];
   const ctx={URL,AbortSignal,chrome:{action:{onClicked:{addListener(){}}}},
     fetch:async (url,options)=>{assert.ok(url.endsWith('/publishing-accounts?scope=mine'));assert.equal(options.credentials,'include');return {ok:true,json:async()=>({items})}}};
-  vm.runInNewContext(readFileSync(new URL('../background.js',import.meta.url),'utf8').replace("import {pageBatch} from './batch.js';",''),ctx);
+  vm.runInNewContext(readFileSync(new URL('../background.js',import.meta.url),'utf8').replace("import {uploadBatch} from './batch.js';",''),ctx);
   const check=()=>ctx.bindingHint({account_id:uid,account_profile_id:sec});
   const record={platform:'douyin',active:true,platform_account:uid};
   assert.match(await check(),/未查到/);

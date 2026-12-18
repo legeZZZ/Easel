@@ -95,4 +95,12 @@ def build_app():
 if __name__ == "__main__":
     print(f"Local preview ready: http://localhost:{PREVIEW_PORT}/#accounts-overview")
     print(f"Login: {PREVIEW_USER} / {PREVIEW_PASSWORD} (DB: {PREVIEW_DB})")
-    uvicorn.run(build_app(), host="127.0.0.1", port=PREVIEW_PORT)
+    # Static files are read on every request. Rebuild the API router on Python edits too.
+    uvicorn.run(
+        "deploy.hotspots.dev_preview:build_app",
+        factory=True,
+        host="127.0.0.1",
+        port=PREVIEW_PORT,
+        reload=True,
+        reload_dirs=[str(ROOT / "easel" / "trends")],
+    )
