@@ -51,7 +51,7 @@
 | `platform_insights.py` | **M3 平台洞察**：100% 真实运行埋点、大模型调用成功率/耗时观测、严格同批单调 5 阶内容归因漏斗（`L1≥L2≥L3≥L4≥L5`）、模块效能明细表、机构 24h 同步鲜活度排行与实时系统巡检告警 | `desk_llm_calls`（并聚合 `desk_activity`、`desk_account_dispatches`、`desk_sparks`、`desk_work_attributions`） |
 | `note_ingest.py` | 小红书创作者后台浏览器扩展批量上报接收（`/api/v1/collectors/xiaohongshu/note-batches`）及单账号同步批次趋势 | `desk_xhs_bindings`、`desk_xhs_batches`、`desk_xhs_notes`、`desk_xhs_observations` |
 | `channels_ingest.py` / `creator_ingest.py` | 微信视频号插件 `/api/v1/collectors/wechat_channels/note-batches`，finderUsername 归属校验、账号详情 channels-works、矩阵看板，共用抖音批次校验与存储逻辑 | `desk_channels_bindings`、`desk_channels_batches`、`desk_channels_notes`、`desk_channels_observations` |
-| `wechat_mcn_ingest.py` | 视频号机构管理平台（MCN）全量签约作者汇总表导入与双模鉴权批量接收（`/api/v1/collectors/wechat-channels/author-batches`），`sph...` ID 与双向唯一昵称对账（保留 `v2_...@finder` 不误覆写）、防旧表倒灌、50% 骤降防误清熔断及分省覆盖率 `effective_org` 恒等核算 | `desk_wechat_mcn_batches`、`desk_wechat_mcn_authors`、`desk_wechat_mcn_observations` |
+| `wechat_mcn_ingest.py` | 视频号机构管理平台（MCN）三类官方数据表（作者周期数据 `author-batches`、视频合作作者签约名册 `cooperation-batches` 含认证状态三分态合并、单篇视频详情 `video-detail-batches` 含有效分享合成）导入与双模鉴权批量接收（20MB 上限），双名册权威合成与 `sph...`/唯一昵称对账、防旧表倒灌、50% 骤降防误清熔断及分省覆盖率/单篇视频严格跨省隔离核算 | `desk_wechat_mcn_batches`、`desk_wechat_mcn_coop_batches`、`desk_wechat_mcn_video_batches`、`desk_wechat_mcn_authors`、`desk_wechat_mcn_videos`、`desk_wechat_mcn_observations`、`desk_wechat_mcn_coop_observations`、`desk_wechat_mcn_video_observations` |
 | `douyin_ingest.py` | 抖音创作者作品管理页扩展批量接收（`/api/v1/collectors/douyin/note-batches`），UID/sec_uid 归属绑定、幂等存储及矩阵看板投影，私密作品仅持有人可见 | `desk_douyin_bindings`、`desk_douyin_batches`、`desk_douyin_notes`、`desk_douyin_observations` |
 | `matrix.py` | 三维矩阵知识库（IP 大类 × 内容特征 × 经营目的 → 创作路径） | `desk_matrix_configs`、`desk_matrix_assignments` |
 | `llm_client.py` | 零第三方依赖标准库大模型客户端（优先支持智谱 `glm-4.7` / `glm-4-plus` 自动回退与 `1301` 安全过滤异常识别，兼容 `xAI Grok`） | — |
@@ -81,8 +81,8 @@
 | `GET /api/v1/desk/matrix-dashboard/funnel`、`/funnel/details`、`/funnel/diagnosis`、`/funnel/export` | 同矩阵看板管理权限，按机构隔离 | 分别提供全量漏斗、分页明细、环节归因与文字简报及 CSV，支持 `last_week` 和 `last_month` |
 | `PATCH /api/v1/desk/matrix-dashboard/accounts/{id}/meta` | 账号持有人或本机构 `editor`/`admin` | 更新账号所属机构与当前粉丝数并写入 `desk_account_follower_logs` 日快照 |
 | `POST /api/v1/desk/matrix-dashboard/import` | 账号持有人或本机构 `editor`/`admin` | `application/octet-stream` 流式上传 `.xlsx/.csv/.tsv` 创作者后台作品表并幂等去重入库 |
-| `GET /api/v1/desk/matrix-dashboard/wechat-mcn-authors` | `admin`（按 `org` 隔离） | 按覆盖状态（`all/covered/uncovered/uncovered_active`）、分支机构、关键词与指标排序分页检索视频号 MCN 在册作者名录 |
-| `POST /api/v1/desk/matrix-dashboard/wechat-mcn-import` | 总部 `admin` / 超级管理员 | 流式导入视频号 MCN「作者数据」官方 `.csv`（含 `UTF-8/GB18030` 解码、防倒灌及 50% 骤降熔断）并自动刷新覆盖率 |
+| `GET /api/v1/desk/matrix-dashboard/wechat-mcn-authors`、`GET /api/v1/desk/matrix-dashboard/wechat-mcn-videos` | `admin`（按 `org` 隔离） | 分页检索视频号 MCN 在册作者名录（支持覆盖状态、代发表已授权、官方认证、30天内合作到期筛选）及单篇视频详情明细（按全库唯一昵称关联作者并严格执行分省隔离） |
+| `POST /api/v1/desk/matrix-dashboard/wechat-mcn-import` | 总部 `admin` / 超级管理员 | 流式自动嗅探导入视频号 MCN 三类官方 `.csv`（合作作者表 / 作者周期数据表 / 单篇视频详情表，上限 20MB，含 `UTF-8/GB18030` 解码、防倒灌及 50% 骤降熔断）并自动刷新覆盖率 |
 | `GET /api/v1/desk/matrix-dashboard/export` | 已登录成员（按 `org` 隔离） | 生成多维微信/邮件文字汇报简报与防公式注入的 UTF-8 BOM Excel `.csv` |
 | `GET/POST /api/v1/desk/sparks`、`PUT/DELETE /sparks/{id}` | 已登录成员 / 作者或 `editor`/`admin` | 火种工坊列表查询、新建好作品拆解/好点子、编辑状态与绑定真实已同步作品归因 |
 | `POST /api/v1/desk/sparks/parse`、`/tags`、`/{id}/vote`、`/{id}/comments`、`/{id}/handoff` | 已登录成员 | `GLM-4.7` 智能拆解、团队自定义标签沉淀、投票、评论及一键流转 `#creator-desk` 建稿 |

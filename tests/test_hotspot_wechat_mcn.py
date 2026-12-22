@@ -11,7 +11,13 @@ from fastapi.testclient import TestClient
 
 from easel.trends.cloud import CloudSettings, create_app
 from easel.trends.orgs import ORGANIZATIONS, map_wechat_mcn_manager_to_org
-from easel.trends.wechat_mcn_ingest import UPLOAD_PATH, WECHAT_MCN_EXTENSION_ORIGIN
+from easel.trends.wechat_mcn_ingest import (
+    COOP_UPLOAD_PATH,
+    UPLOAD_PATH,
+    VIDEO_UPLOAD_PATH,
+    WECHAT_MCN_EXTENSION_ORIGIN,
+    ensure_wechat_mcn_schema,
+)
 
 
 def make_csv_bytes(rows: list[list[str]], encoding: str = "utf-8-sig") -> bytes:
@@ -473,6 +479,378 @@ class WechatMcnIngestAndCoverageTests(unittest.TestCase):
             )
             self.assertEqual(r_partial.status_code, 201)
             self.assertGreaterEqual(r_partial.json()["coverage_summary"]["mcn_total"], expected_cnt)
+
+    def test_v020_legacy_migration_coop_roster_commutativity_and_single_video_rbac(self):
+        import sqlite3
+
+        with tempfile.TemporaryDirectory() as tmp:
+            # 1. Simulate legacy v0.1.0 SQLite DB where latest_batch_id was NOT NULL REFERENCES desk_wechat_mcn_batches ([Blocker-1])
+            legacy_db = Path(tmp) / "legacy_v010.sqlite3"
+            conn = sqlite3.connect(legacy_db)
+            conn.executescript("""
+                CREATE TABLE desk_wechat_mcn_batches (
+                    batch_id TEXT PRIMARY KEY,
+                    payload_hash TEXT NOT NULL,
+                    accepted_count INTEGER NOT NULL,
+                    captured_at TEXT NOT NULL,
+                    received_at REAL NOT NULL,
+                    source TEXT NOT NULL,
+                    source_file_name TEXT,
+                    source_sha256 TEXT,
+                    range_type TEXT NOT NULL,
+                    period_label TEXT NOT NULL,
+                    start_date TEXT NOT NULL,
+                    end_date TEXT NOT NULL,
+                    is_full_roster INTEGER NOT NULL,
+                    search_filter_empty INTEGER NOT NULL,
+                    applied_to_latest INTEGER NOT NULL DEFAULT 1,
+                    uploaded_by INTEGER,
+                    warnings_json TEXT NOT NULL DEFAULT '[]'
+                );
+                INSERT INTO desk_wechat_mcn_batches VALUES (
+                    '11111111-1111-4111-8111-111111111111', 'h', 2, '2026-12-17T10:00:00Z', 1700000000.0,
+                    'mcn_video_finder_csv_export', 'old.csv', NULL, '30d', '近30天数据',
+                    '2026-11-17', '2026-12-16', 1, 1, 1, NULL, '[]'
+                );
+                CREATE TABLE desk_wechat_mcn_authors (
+                    author_id TEXT PRIMARY KEY,
+                    author_name TEXT NOT NULL,
+                    manager_raw TEXT NOT NULL,
+                    mapped_org TEXT,
+                    in_latest_roster INTEGER NOT NULL DEFAULT 1,
+                    matched_account_id INTEGER,
+                    match_method TEXT,
+                    match_conflict TEXT,
+                    latest_batch_id TEXT NOT NULL REFERENCES desk_wechat_mcn_batches(batch_id),
+                    period_range_type TEXT NOT NULL,
+                    period_label TEXT NOT NULL,
+                    period_start_date TEXT NOT NULL,
+                    period_end_date TEXT NOT NULL,
+                    captured_at TEXT NOT NULL,
+                    followers_count INTEGER NOT NULL DEFAULT 0,
+                    followers_gained INTEGER NOT NULL DEFAULT 0,
+                    published_videos INTEGER NOT NULL DEFAULT 0,
+                    views INTEGER NOT NULL DEFAULT 0,
+                    recommends INTEGER NOT NULL DEFAULT 0,
+                    comments INTEGER NOT NULL DEFAULT 0,
+                    shares INTEGER NOT NULL DEFAULT 0,
+                    likes INTEGER NOT NULL DEFAULT 0,
+                    updated_at REAL NOT NULL
+                );
+                INSERT INTO desk_wechat_mcn_authors VALUES (
+                    'sphShenzhenLegacy1', '深圳资深号', '深圳管理员2', '深圳', 1, NULL, NULL, NULL,
+                    '11111111-1111-4111-8111-111111111111', '30d', '近30天数据', '2026-11-17', '2026-12-16',
+                    '2026-12-17T10:00:00Z', 3600, 120, 8, 95000, 500, 80, 1200, 750, 1700000000.0
+                );
+                INSERT INTO desk_wechat_mcn_authors VALUES (
+                    'sphDepartedDup01', '同名老师', '广东管理员1', '广东', 1, NULL, NULL, NULL,
+                    '11111111-1111-4111-8111-111111111111', '30d', '近30天数据', '2026-11-17', '2026-12-16',
+                    '2026-12-17T10:00:00Z', 200, 0, 1, 500, 5, 0, 1, 3, 1700000000.0
+                );
+            """)
+            conn.commit()
+            conn.close()
+
+            read_tok = token_hex(24)
+            write_tok = token_hex(24)
+            settings = CloudSettings(
+                database=legacy_db,
+                read_token=read_tok,
+                write_token=write_tok,
+                team_owner_username="hq_boss",
+            )
+            app = create_app(settings, schedule=False)
+            ensure_wechat_mcn_schema(app.state.archive)
+
+            hq_client = TestClient(app, base_url="https://lezhiliang.site")
+            hb_client = TestClient(app, base_url="https://lezhiliang.site")
+            from easel.trends.desk import EditorialDesk
+            ed = EditorialDesk(app.state.archive, team_owner_username="hq_boss")
+            hq_inv = ed.invite("hq_boss", "总部总管", "admin", org="总部")
+            hq_client.post(
+                "/api/v1/desk/activate",
+                json={"code": hq_inv["code"], "password": "Password123!"},
+                headers={"Origin": "https://lezhiliang.site"},
+            ).raise_for_status()
+
+            hb_inv = ed.invite("hb_adm", "河北管理员", "admin", org="河北")
+            hb_client.post(
+                "/api/v1/desk/activate",
+                json={"code": hb_inv["code"], "password": "Password123!"},
+                headers={"Origin": "https://lezhiliang.site"},
+            ).raise_for_status()
+
+            same_origin = {"Origin": "https://lezhiliang.site"}
+            # Pre-register a Hebei account with manually entered followers_count=888 (not yet in stat batch!) ([Blocker-2])
+            hb_acc = hb_client.post("/api/v1/desk/publishing-accounts", headers=same_origin, json={
+                "platform": "wechat_channels",
+                "name": "河北今日新签号",
+                "platform_account": "sphHebeiBrandNew",
+                "positioning": "河北养老规划",
+                "org": "河北",
+                "followers_count": 888,
+            }).raise_for_status().json()
+            self.assertEqual(hb_acc["followers_count"], 888)
+
+            # 2. Upload single-video detail batch FIRST (before cooperation batch) to verify order-independent reconciliation ([High-5])
+            vid_batch_id = str(uuid4())
+            vid_payload = {
+                "schema_version": "1.0",
+                "batch_id": vid_batch_id,
+                "platform": "wechat_channels",
+                "source": "mcn_single_video_csv_export",
+                "captured_at": "2026-12-22T03:45:00Z",
+                "source_file_name": "视频号机构主播直播单篇视频数据.csv",
+                "source_sha256": "b" * 64,
+                "period": {
+                    "range_type": "30d",
+                    "label": "近30天数据",
+                    "start_date": "2026-11-22",
+                    "end_date": "2026-12-21",
+                    "timezone": "Asia/Shanghai",
+                },
+                "completeness": {
+                    "is_full_export": True,
+                    "all_metrics_checked": True,
+                    "total_rows": 3,
+                    "unique_video_count": 3,
+                },
+                "videos": [
+                    {
+                        "video_id": "export/VidHebeiNew01",
+                        "description": "",
+                        "author_name": "河北今日新签号",
+                        "publish_date": "2026-12-21",
+                        "completion_rate_pct": 55.25,
+                        "avg_play_duration_sec": 12.4,
+                        "metrics": {
+                            "views": 3200,
+                            "recommends": 60,
+                            "likes": 90,
+                            "comments": 15,
+                            "shares": 103,
+                            "shares_raw": None,
+                            "follows": 6,
+                            "chat_timeline_shares": 100,
+                            "set_ringtone": 1,
+                            "set_status": 0,
+                            "set_moments_cover": 2,
+                        },
+                    },
+                    {
+                        "video_id": "export/VidShenzhen02",
+                        "description": "#深圳健康\n多行描述测试",
+                        "author_name": "深圳资深号",
+                        "publish_date": "2026-12-20",
+                        "completion_rate_pct": None,
+                        "avg_play_duration_sec": None,
+                        "metrics": {
+                            "views": 8800,
+                            "recommends": 120,
+                            "likes": 200,
+                            "comments": 30,
+                            "shares": 250,
+                            "shares_raw": None,
+                            "follows": 12,
+                            "chat_timeline_shares": 250,
+                            "set_ringtone": 0,
+                            "set_status": 0,
+                            "set_moments_cover": 0,
+                        },
+                    },
+                    {
+                        "video_id": "export/VidDupName03",
+                        "description": "同名防跨省串号测试",
+                        "author_name": "同名老师",
+                        "publish_date": "2026-12-19",
+                        "completion_rate_pct": 10.0,
+                        "avg_play_duration_sec": 4.0,
+                        "metrics": {
+                            "views": 500,
+                            "recommends": 2,
+                            "likes": 5,
+                            "comments": 0,
+                            "shares": 1,
+                            "shares_raw": None,
+                            "follows": 0,
+                            "chat_timeline_shares": 1,
+                            "set_ringtone": 0,
+                            "set_status": 0,
+                            "set_moments_cover": 0,
+                        },
+                    },
+                ],
+                "warnings": [],
+            }
+            rv = hq_client.post(
+                VIDEO_UPLOAD_PATH,
+                headers={"Authorization": f"Bearer {write_tok}", "Idempotency-Key": vid_batch_id},
+                json=vid_payload,
+            )
+            self.assertEqual(rv.status_code, 201, rv.text)
+            self.assertEqual(rv.json()["accepted_count"], 3)
+
+            # 3. Upload cooperation batch with:
+            # - sphShenzhenLegacy1 having manager_raw="" (from "-") -> MUST keep mapped_org="深圳" & views=95000 ([High-2])
+            # - sphHebeiBrandNew (no stat batch yet!) -> MUST insert cleanly under PRAGMA foreign_keys=ON & keep followers_count=888 ([Blocker-1/2])
+            # - sphHebeiDup02 named "同名老师" (colliding with departed Guangdong sphDepartedDup01) -> video must NOT leak to Hebei! ([High-5])
+            coop_id_1 = str(uuid4())
+            coop_payload_1 = {
+                "schema_version": "1.0",
+                "batch_id": coop_id_1,
+                "platform": "wechat_channels",
+                "source": "mcn_member_video_csv_export",
+                "captured_at": "2026-12-22T03:50:00Z",
+                "source_file_name": "视频合作作者数据.csv",
+                "source_sha256": "c" * 64,
+                "completeness": {
+                    "is_full_roster": True,
+                    "search_filter_empty": True,
+                    "expiring_only_unchecked": True,
+                    "total_rows": 3,
+                    "unique_author_count": 3,
+                    "verified_observed_count": 3,
+                },
+                "authors": [
+                    {
+                        "author_id": "sphShenzhenLegacy1",
+                        "author_name": "深圳资深号",
+                        "coop_start_date": "2025-06-01",
+                        "coop_end_date": "2027-06-01",
+                        "manager_raw": "",
+                        "mapped_org": None,
+                        "content_mgmt_authorized": True,
+                        "comment_mgmt_authorized": True,
+                        "is_verified": True,
+                        "verification_type": "enterprise",
+                    },
+                    {
+                        "author_id": "sphHebeiBrandNew",
+                        "author_name": "河北今日新签号",
+                        "coop_start_date": "2026-12-22",
+                        "coop_end_date": "2027-01-10",
+                        "manager_raw": "河北管理员2",
+                        "mapped_org": "河北",
+                        "content_mgmt_authorized": True,
+                        "comment_mgmt_authorized": False,
+                        "is_verified": True,
+                        "verification_type": "personal",
+                    },
+                    {
+                        "author_id": "sphHebeiDup02",
+                        "author_name": "同名老师",
+                        "coop_start_date": "2026-12-20",
+                        "coop_end_date": "2028-12-20",
+                        "manager_raw": "河北管理员2",
+                        "mapped_org": "河北",
+                        "content_mgmt_authorized": False,
+                        "comment_mgmt_authorized": False,
+                        "is_verified": False,
+                        "verification_type": "none",
+                    },
+                ],
+                "warnings": [],
+            }
+            rc1 = hq_client.post(
+                COOP_UPLOAD_PATH,
+                headers={"Authorization": f"Bearer {write_tok}", "Idempotency-Key": coop_id_1},
+                json=coop_payload_1,
+            )
+            self.assertEqual(rc1.status_code, 201, rc1.text)
+            cov1 = rc1.json()["coverage_summary"]
+            # Departed sphDepartedDup01 excluded from authoritative coop roster -> mcn_total == 3! ([High-1])
+            self.assertEqual(cov1["mcn_total"], 3)
+            self.assertEqual(cov1["authorized_content_count"], 2)
+            self.assertEqual(cov1["verified_count"], 2)
+            self.assertEqual(cov1["expiring_30d_count"], 1)
+
+            # Followers count 888 on Hebei brand-new account MUST NOT be overwritten with 0!
+            hb_acc_after = hb_client.get(f"/api/v1/desk/publishing-accounts/{hb_acc['id']}").raise_for_status().json()["account"]
+            self.assertEqual(hb_acc_after["followers_count"], 888)
+
+            # Shenzhen author kept org="深圳" and views=95000 despite coop manager_raw=""
+            sz_list = hq_client.get("/api/v1/desk/matrix-dashboard/wechat-mcn-authors?org=深圳").raise_for_status().json()
+            self.assertEqual(sz_list["total"], 1)
+            self.assertEqual(sz_list["items"][0]["views"], 95000)
+            self.assertEqual(sz_list["items"][0]["verification_type"], "enterprise")
+
+            # 4. Subsequent bare local CSV import (is_verified=null) MUST preserve existing verification_type! ([High-3])
+            bare_coop_csv = (
+                "\ufeff视频合作作者数据,,,,,\r\n说明,,,,,\r\n"
+                "作者信息,作者ID,合作开始时间,合作结束时间,负责管理员,内容管理,评论管理\r\n"
+                "深圳资深号,sphShenzhenLegacy1,2025.06.01,2027.06.01,-,已授权,已授权\r\n"
+                "河北今日新签号,sphHebeiBrandNew,2026.12.22,2027.01.10,河北管理员2,已授权,未授权\r\n"
+                "同名老师,sphHebeiDup02,2026.12.20,2028.12.20,河北管理员2,未授权,未授权\r\n"
+            ).encode("utf-8")
+            r_bare = hq_client.post(
+                "/api/v1/desk/matrix-dashboard/wechat-mcn-import?filename=coop.csv",
+                headers={"Origin": "https://lezhiliang.site", "Content-Type": "application/octet-stream"},
+                content=bare_coop_csv,
+            )
+            self.assertEqual(r_bare.status_code, 201, r_bare.text)
+            self.assertEqual(r_bare.json()["dataset_kind"], "cooperation")
+            sz_after_bare = hq_client.get("/api/v1/desk/matrix-dashboard/wechat-mcn-authors?org=深圳").raise_for_status().json()["items"][0]
+            self.assertTrue(sz_after_bare["is_verified"])
+            self.assertEqual(sz_after_bare["verification_type"], "enterprise")
+
+            # 5. Re-importing older T+1 stat batch (2026-12-21, missing sphHebeiBrandNew) MUST NOT shrink mcn_total below 3! ([High-1])
+            stat_2 = make_csv_bytes([
+                ["深圳资深号", "sphShenzhenLegacy1", "深圳管理员2", "3700", "130", "9", "99000", "520", "85", "1250", "790"],
+            ])
+            r_stat2 = hq_client.post(
+                "/api/v1/desk/matrix-dashboard/wechat-mcn-import?range_type=30d&end_date=2026-12-21",
+                headers={"Origin": "https://lezhiliang.site", "Content-Type": "application/octet-stream"},
+                content=stat_2,
+            )
+            self.assertEqual(r_stat2.status_code, 201, r_stat2.text)
+            self.assertEqual(r_stat2.json()["coverage_summary"]["mcn_total"], 3)
+
+            # 6. Verify single-video RBAC: Hebei admin sees ONLY VidHebeiNew01 (NOT Shenzhen video, and NOT ambiguous duplicate-name video!)
+            hb_vids = hb_client.get("/api/v1/desk/matrix-dashboard/wechat-mcn-videos").raise_for_status().json()
+            self.assertEqual(hb_vids["total"], 1)
+            self.assertEqual(hb_vids["items"][0]["video_id"], "export/VidHebeiNew01")
+            self.assertEqual(hb_vids["items"][0]["shares"], 103)
+            self.assertEqual(hb_vids["items"][0]["author_verification_type"], "personal")
+            self.assertEqual(hb_client.get("/api/v1/desk/matrix-dashboard/wechat-mcn-videos?org=深圳").status_code, 403)
+
+            hq_vids = hq_client.get("/api/v1/desk/matrix-dashboard/wechat-mcn-videos").raise_for_status().json()
+            self.assertEqual(hq_vids["total"], 3)
+            dup_item = next(x for x in hq_vids["items"] if x["video_id"] == "export/VidDupName03")
+            self.assertIsNone(dup_item["author_id"])
+            self.assertIn("同名作者", dup_item["author_match_conflict"] or "")
+
+    def test_real_local_coop_4615_and_video_9939_csv_end_to_end_when_present(self):
+        coop_path = Path("/Users/bob/Downloads/视频合作作者数据.csv")
+        vid_path = Path("/Users/bob/Downloads/视频号机构主播直播单篇视频数据.csv")
+        if not coop_path.exists() and not vid_path.exists():
+            self.skipTest("No local real coop/video CSV samples present")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            _, _, hq_client, _, _ = self._setup_clients(tmp)
+            headers = {"Origin": "https://lezhiliang.site", "Content-Type": "application/octet-stream"}
+
+            if coop_path.exists():
+                rc = hq_client.post(
+                    "/api/v1/desk/matrix-dashboard/wechat-mcn-import?filename=视频合作作者数据.csv",
+                    headers=headers,
+                    content=coop_path.read_bytes(),
+                )
+                self.assertEqual(rc.status_code, 201, rc.text)
+                self.assertEqual(rc.json()["dataset_kind"], "cooperation")
+                self.assertEqual(rc.json()["accepted_count"], 4615)
+
+            if vid_path.exists():
+                rv = hq_client.post(
+                    "/api/v1/desk/matrix-dashboard/wechat-mcn-import?filename=视频号机构主播直播单篇视频数据.csv&range_type=30d&end_date=2026-12-21",
+                    headers=headers,
+                    content=vid_path.read_bytes(),
+                )
+                self.assertEqual(rv.status_code, 201, rv.text)
+                self.assertEqual(rv.json()["dataset_kind"], "video_detail")
+                self.assertEqual(rv.json()["accepted_count"], 9939)
+                vsum = rv.json()["coverage_summary"]["video_summary"]
+                self.assertEqual(vsum["video_count"], 9939)
+                self.assertEqual(vsum["shares"], 332526)
 
 
 if __name__ == "__main__":

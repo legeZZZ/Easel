@@ -72,6 +72,18 @@ const enterpriseHub = (() => {
     mcnLimit: 50,
     mcnOffset: 0,
     mcnOrgOverride: null,
+    mcnSubView: 'authors', // 'authors' | 'videos'
+    mcnVidReqId: 0,
+    mcnVidPageData: null,
+    mcnVidLoading: false,
+    mcnVidError: '',
+    mcnVidSearch: '',
+    mcnVidAuthorId: '',
+    mcnVidAuthorName: '',
+    mcnVidSortBy: 'views',
+    mcnVidSortDir: 'desc',
+    mcnVidLimit: 50,
+    mcnVidOffset: 0,
   };
 
   // M2 Spark Studio state
@@ -431,7 +443,7 @@ const enterpriseHub = (() => {
       }
       renderMatrixDashboard(feedback);
       if (mState.activeTab === 'wechat_mcn') {
-        void loadWechatMcnAuthors();
+        void loadActiveWechatMcnView();
       }
     } catch (err) {
       if (req !== mState.reqId) return;
@@ -588,6 +600,9 @@ const enterpriseHub = (() => {
           mState.org = evt.target.value;
           mState.accountId = null;
           mState.mcnOffset = 0;
+          mState.mcnVidOffset = 0;
+          mState.mcnVidAuthorId = '';
+          mState.mcnVidAuthorName = '';
           mState.mcnOrgOverride = null;
           void loadMatrixDashboard();
         },
@@ -606,6 +621,9 @@ const enterpriseHub = (() => {
           mState.org = evt.target.value;
           mState.accountId = null;
           mState.mcnOffset = 0;
+          mState.mcnVidOffset = 0;
+          mState.mcnVidAuthorId = '';
+          mState.mcnVidAuthorName = '';
           mState.mcnOrgOverride = null;
           void loadMatrixDashboard();
         },
@@ -809,9 +827,10 @@ const enterpriseHub = (() => {
 
     const rate = mcnCov.coverage_rate_pct ?? 0;
     const period = mcnCov.period;
+    const vidSum = mcnCov.video_summary || {};
     const periodBadgeText = period
       ? `MCN 统计快照：${period.start_date} ~ ${period.end_date}（${period.label}）`
-      : 'MCN 机构名册快照';
+      : (mcnCov.coop_synced ? 'MCN 合作作者签约名册快照' : 'MCN 机构名册快照');
     const scopeLabel = scope.effective_org === 'all' ? '全国 MCN 在册视频号' : `${scope.effective_org}机构 MCN 在册视频号`;
 
     return h('section', { className: 'eh-mcn-banner', 'aria-label': '视频号 MCN 平台服务覆盖度' },
@@ -819,6 +838,14 @@ const enterpriseHub = (() => {
         h('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' } },
           h('strong', { style: { fontSize: '14.5px', color: '#0f172a' } }, `📡 微信视频号 · 平台服务覆盖进度（${scopeLabel}）`),
           h('span', { className: 'eh-sub-pill' }, periodBadgeText),
+          mcnCov.authorized_content_count > 0
+            ? h('span', { className: 'eh-sub-pill', title: '在合作管理后台已向机构授权内容管理（代发表）的作者数' },
+              `代发表已授权 ${fmtNum(mcnCov.authorized_content_count)} 人`)
+            : null,
+          mcnCov.verified_count > 0
+            ? h('span', { className: 'eh-sub-pill', title: '已识别为个人黄V或企业蓝V官方认证的合作作者数' },
+              `官方认证 ${fmtNum(mcnCov.verified_count)} 人`)
+            : null,
           mcnCov.outside_mcn_accounts_count > 0
             ? h('span', { className: 'eh-sub-pill indigo', title: '平台已登记在用但不在本次 MCN 机构名册内的自建视频号，不计入 MCN 覆盖率分子' },
               `平台另登记非MCN在册号 ${mcnCov.outside_mcn_accounts_count} 个`)
@@ -830,17 +857,32 @@ const enterpriseHub = (() => {
             className: 'eh-btn sm',
             onclick: () => {
               mState.activeTab = 'wechat_mcn';
+              mState.mcnSubView = 'authors';
               mState.mcnCoverageFilter = 'uncovered_active';
               mState.mcnOffset = 0;
               renderMatrixDashboard();
               void loadWechatMcnAuthors();
             },
           }, `🔥 未覆盖活跃号 (${fmtNum(mcnCov.uncovered_active_count)})`),
+          vidSum.has_video_data
+            ? h('button', {
+              type: 'button',
+              className: 'eh-btn sm',
+              onclick: () => {
+                mState.activeTab = 'wechat_mcn';
+                mState.mcnSubView = 'videos';
+                mState.mcnVidOffset = 0;
+                renderMatrixDashboard();
+                void loadWechatMcnVideos();
+              },
+            }, `🎬 单篇视频明细 (${fmtNum(vidSum.video_count)})`)
+            : null,
           h('button', {
             type: 'button',
             className: 'eh-btn sm indigo',
             onclick: () => {
               mState.activeTab = 'wechat_mcn';
+              mState.mcnSubView = 'authors';
               mState.mcnCoverageFilter = 'all';
               mState.mcnOffset = 0;
               renderMatrixDashboard();
@@ -885,7 +927,7 @@ const enterpriseHub = (() => {
             mState.activeTab = id;
             renderMatrixDashboard();
             if (id === 'wechat_mcn') {
-              void loadWechatMcnAuthors();
+              void loadActiveWechatMcnView();
             }
           },
         }, label)),
@@ -987,6 +1029,64 @@ const enterpriseHub = (() => {
   }
 
   let mcnSearchTimer = null;
+  let mcnVidSearchTimer = null;
+
+  function loadActiveWechatMcnView() {
+    if (mState.mcnSubView === 'videos') {
+      return loadWechatMcnVideos();
+    }
+    return loadWechatMcnAuthors();
+  }
+
+  function renderVerificationBadge(isVerified, verifType) {
+    if (!isVerified) return null;
+    if (verifType === 'enterprise') {
+      return h('span', {
+        style: {
+          display: 'inline-block',
+          marginLeft: '5px',
+          padding: '0 6px',
+          borderRadius: '999px',
+          fontSize: '10.5px',
+          fontWeight: '600',
+          background: '#dbeafe',
+          color: '#1d4ed8',
+          verticalAlign: 'middle',
+        },
+        title: '企业/机构官方蓝V认证',
+      }, '蓝V企业');
+    }
+    if (verifType === 'personal') {
+      return h('span', {
+        style: {
+          display: 'inline-block',
+          marginLeft: '5px',
+          padding: '0 6px',
+          borderRadius: '999px',
+          fontSize: '10.5px',
+          fontWeight: '600',
+          background: '#fef3c7',
+          color: '#b45309',
+          verticalAlign: 'middle',
+        },
+        title: '个人官方黄V认证',
+      }, '黄V个人');
+    }
+    return h('span', {
+      style: {
+        display: 'inline-block',
+        marginLeft: '5px',
+        padding: '0 6px',
+        borderRadius: '999px',
+        fontSize: '10.5px',
+        fontWeight: '600',
+        background: '#f1f5f9',
+        color: '#334155',
+        verticalAlign: 'middle',
+      },
+      title: '官方认证账号',
+    }, '已认证');
+  }
 
   async function loadWechatMcnAuthors() {
     const req = ++mState.mcnReqId;
@@ -1019,24 +1119,139 @@ const enterpriseHub = (() => {
     }
   }
 
+  async function loadWechatMcnVideos() {
+    const req = ++mState.mcnVidReqId;
+    mState.mcnVidLoading = true;
+    mState.mcnVidError = '';
+    if (mState.activeTab === 'wechat_mcn' && mState.data) {
+      renderMatrixDashboard();
+    }
+    try {
+      const qs = new URLSearchParams({
+        sort_by: mState.mcnVidSortBy,
+        sort_dir: mState.mcnVidSortDir,
+        limit: String(mState.mcnVidLimit),
+        offset: String(mState.mcnVidOffset),
+      });
+      const effOrg = mState.mcnOrgOverride || (mState.org && mState.org !== 'all' ? mState.org : '');
+      if (effOrg) qs.set('org', effOrg);
+      if (mState.mcnVidAuthorId) qs.set('author_id', mState.mcnVidAuthorId);
+      if (mState.mcnVidSearch.trim()) qs.set('q', mState.mcnVidSearch.trim());
+      const res = await api(`/desk/matrix-dashboard/wechat-mcn-videos?${qs}`);
+      if (req !== mState.mcnVidReqId) return;
+      mState.mcnVidPageData = res;
+      mState.mcnVidLoading = false;
+      if (mState.activeTab === 'wechat_mcn') renderMatrixDashboard();
+    } catch (err) {
+      if (req !== mState.mcnVidReqId) return;
+      mState.mcnVidLoading = false;
+      mState.mcnVidError = err.message || '加载视频号 MCN 单篇视频详情失败';
+      if (mState.activeTab === 'wechat_mcn') renderMatrixDashboard();
+    }
+  }
+
   function renderWechatMcnCoverageTab(mcnCov, scope) {
     if (!mcnCov || !mcnCov.has_mcn_data) {
       return h('div', { className: 'eh-empty' },
-        h('p', { style: { marginBottom: '12px' } }, '当前尚未同步视频号 MCN 机构作者数据表。'),
+        h('p', { style: { marginBottom: '12px' } }, '当前尚未同步视频号 MCN 机构数据表（合作作者名册 / 作者周期数据 / 单篇视频详情）。'),
         scope.is_hq && !mState.simulateOrgMode
-          ? h('button', { type: 'button', className: 'eh-btn primary', onclick: () => openWechatMcnImportModal() }, '📥 上传视频号 MCN 作者表 (.csv)')
-          : h('p', { style: { fontSize: '12px', color: '#64748b' } }, '请等待总部管理员通过视频号MCN采集插件或看板导入最新在册数据。'),
+          ? h('button', { type: 'button', className: 'eh-btn primary', onclick: () => openWechatMcnImportModal() }, '📥 上传视频号 MCN 表格 (.csv)')
+          : h('p', { style: { fontSize: '12px', color: '#64748b' } }, '请等待总部管理员通过视频号MCN采集插件或看板导入最新数据。'),
+      );
+    }
+
+    const vidSum = mcnCov.video_summary || {};
+    const subViewBar = h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' } },
+      h('div', { className: 'eh-seg', role: 'group', 'aria-label': 'MCN 子视图切换' },
+        h('button', {
+          type: 'button',
+          'aria-pressed': String(mState.mcnSubView === 'authors'),
+          onclick: () => {
+            if (mState.mcnSubView === 'authors') return;
+            mState.mcnSubView = 'authors';
+            renderMatrixDashboard();
+            void loadWechatMcnAuthors();
+          },
+        }, `👥 签约与覆盖作者名录 (${fmtNum(mcnCov.mcn_total)})`),
+        h('button', {
+          type: 'button',
+          'aria-pressed': String(mState.mcnSubView === 'videos'),
+          onclick: () => {
+            if (mState.mcnSubView === 'videos') return;
+            mState.mcnSubView = 'videos';
+            renderMatrixDashboard();
+            void loadWechatMcnVideos();
+          },
+        }, `🎬 单篇视频详情明细 (${fmtNum(vidSum.video_count || 0)})`),
+      ),
+      scope.is_hq && !mState.simulateOrgMode
+        ? h('button', { type: 'button', className: 'eh-btn sm primary', onclick: () => openWechatMcnImportModal() }, '📥 导入/更新 MCN 表格 (.csv)')
+        : null,
+    );
+
+    // Org distribution chips for HQ
+    let orgStrip = null;
+    if (scope.is_hq && !mState.simulateOrgMode && (mcnCov.by_org || []).length > 1) {
+      const curOrgKey = mState.mcnOrgOverride === '__unmapped__' ? '未标明机构' : (mState.org === 'all' ? 'all' : mState.org);
+      orgStrip = h('div', { className: 'eh-mcn-org-grid' },
+        h('button', {
+          type: 'button',
+          className: `eh-mcn-org-chip${curOrgKey === 'all' ? ' active' : ''}`,
+          onclick: () => {
+            mState.org = 'all';
+            mState.mcnOrgOverride = null;
+            mState.mcnOffset = 0;
+            mState.mcnVidOffset = 0;
+            void loadMatrixDashboard();
+          },
+        }, `全国 (${mcnCov.covered_count}/${mcnCov.mcn_total})`),
+        ...(mcnCov.by_org || []).map(bo => h('button', {
+          type: 'button',
+          className: `eh-mcn-org-chip${curOrgKey === bo.org ? ' active' : ''}`,
+          onclick: () => {
+            if (bo.org === '未标明机构') {
+              mState.org = 'all';
+              mState.mcnOrgOverride = '__unmapped__';
+              mState.mcnOffset = 0;
+              mState.mcnVidOffset = 0;
+              void loadActiveWechatMcnView();
+            } else {
+              mState.mcnOrgOverride = null;
+              mState.org = bo.org;
+              mState.mcnOffset = 0;
+              mState.mcnVidOffset = 0;
+              void loadMatrixDashboard();
+            }
+          },
+        }, `${bo.org} `, h('span', { className: 'eh-num' }, `${bo.covered_count}/${bo.mcn_total}`))),
+      );
+    }
+
+    if (mState.mcnSubView === 'videos') {
+      return h('div', { style: { display: 'flex', flexDirection: 'column', gap: '12px' } },
+        subViewBar,
+        orgStrip,
+        renderWechatMcnVideosSubView(vidSum),
       );
     }
 
     const filterButtons = [
       ['all', `全部在册 (${fmtNum(mcnCov.mcn_total)})`],
-      ['covered', `✅ 平台已覆盖 (${fmtNum(mcnCov.covered_count)})`],
+      ['covered', `✅ 已覆盖 (${fmtNum(mcnCov.covered_count)})`],
       ['uncovered', `⬜ 未覆盖 (${fmtNum(mcnCov.uncovered_count)})`],
-      ['uncovered_active', `🔥 未覆盖活跃号 (${fmtNum(mcnCov.uncovered_active_count)})`],
+      ['uncovered_active', `🔥 未覆盖活跃 (${fmtNum(mcnCov.uncovered_active_count)})`],
     ];
+    if (mcnCov.coop_synced) {
+      filterButtons.push(['content_authorized', `🔑 代发表已授权 (${fmtNum(mcnCov.authorized_content_count || 0)})`]);
+      if ((mcnCov.verified_count || 0) > 0) {
+        filterButtons.push(['verified', `🏅 官方认证 (${fmtNum(mcnCov.verified_count)})`]);
+      }
+      if ((mcnCov.expiring_30d_count || 0) > 0) {
+        filterButtons.push(['expiring_30d', `⏳ 30天内到期 (${fmtNum(mcnCov.expiring_30d_count)})`]);
+      }
+    }
 
-    const covSeg = h('div', { className: 'eh-seg', role: 'group', 'aria-label': '覆盖状态筛选' },
+    const covSeg = h('div', { className: 'eh-seg', role: 'group', 'aria-label': '覆盖与签约筛选' },
       ...filterButtons.map(([val, label]) => h('button', {
         type: 'button',
         'aria-pressed': String(mState.mcnCoverageFilter === val),
@@ -1052,7 +1267,7 @@ const enterpriseHub = (() => {
     const searchIn = h('input', {
       type: 'search',
       className: 'eh-input',
-      style: { minWidth: '230px' },
+      style: { minWidth: '220px' },
       placeholder: '搜作者名称 / sph ID / 管理员 / 负责人…',
       value: mState.mcnSearch,
       oninput: evt => {
@@ -1063,54 +1278,30 @@ const enterpriseHub = (() => {
       },
     });
 
+    const sortOptions = [
+      ['views', '按周期播放量'],
+      ['followers_count', '按关注者(总粉)'],
+      ['published_videos', '按周期发表量'],
+      ['followers_gained', '按新增关注'],
+      ['interactions', '按周期总互动'],
+      ['recommends', '按红心推荐'],
+    ];
+    if (mcnCov.coop_synced) {
+      sortOptions.push(['coop_end_date', '按合作结束日期']);
+    }
+
     const sortSel = h('select', {
       className: 'eh-select',
       'aria-label': '排序指标',
       onchange: evt => {
         mState.mcnSortBy = evt.target.value;
+        mState.mcnSortDir = evt.target.value === 'coop_end_date' ? 'asc' : 'desc';
         mState.mcnOffset = 0;
         void loadWechatMcnAuthors();
       },
     },
-      ...[['views', '按周期播放量'], ['followers_count', '按关注者(总粉)'], ['published_videos', '按周期发表量'],
-          ['followers_gained', '按新增关注'], ['interactions', '按周期总互动'], ['recommends', '按红心推荐']].map(([v, l]) =>
-        h('option', { value: v, selected: mState.mcnSortBy === v }, l)),
+      ...sortOptions.map(([v, l]) => h('option', { value: v, selected: mState.mcnSortBy === v }, l)),
     );
-
-    // Org distribution chips for HQ
-    let orgStrip = null;
-    if (scope.is_hq && !mState.simulateOrgMode && (mcnCov.by_org || []).length > 1) {
-      const curOrgKey = mState.mcnOrgOverride === '__unmapped__' ? '未标明机构' : (mState.org === 'all' ? 'all' : mState.org);
-      orgStrip = h('div', { className: 'eh-mcn-org-grid' },
-        h('button', {
-          type: 'button',
-          className: `eh-mcn-org-chip${curOrgKey === 'all' ? ' active' : ''}`,
-          onclick: () => {
-            mState.org = 'all';
-            mState.mcnOrgOverride = null;
-            mState.mcnOffset = 0;
-            void loadMatrixDashboard();
-          },
-        }, `全国 (${mcnCov.covered_count}/${mcnCov.mcn_total})`),
-        ...(mcnCov.by_org || []).map(bo => h('button', {
-          type: 'button',
-          className: `eh-mcn-org-chip${curOrgKey === bo.org ? ' active' : ''}`,
-          onclick: () => {
-            if (bo.org === '未标明机构') {
-              mState.org = 'all';
-              mState.mcnOrgOverride = '__unmapped__';
-              mState.mcnOffset = 0;
-              void loadWechatMcnAuthors();
-            } else {
-              mState.mcnOrgOverride = null;
-              mState.org = bo.org;
-              mState.mcnOffset = 0;
-              void loadMatrixDashboard();
-            }
-          },
-        }, `${bo.org} `, h('span', { className: 'eh-num' }, `${bo.covered_count}/${bo.mcn_total}`))),
-      );
-    }
 
     const pageData = mState.mcnPageData;
     const items = pageData?.items || [];
@@ -1133,75 +1324,128 @@ const enterpriseHub = (() => {
               h('th', null, '视频号作者 / 唯一ID'),
               h('th', null, '平台覆盖状态'),
               h('th', null, '所属机构 / MCN管理员'),
+              h('th', null, '合作有效期 / 管理授权'),
               h('th', { className: 'num' }, '关注者(总粉)'),
               h('th', { className: 'num' }, '新增关注'),
               h('th', { className: 'num' }, '周期发表量'),
               h('th', { className: 'num' }, '周期播放量'),
-              h('th', { className: 'num' }, '推荐(红心)'),
-              h('th', { className: 'num' }, '喜欢(点赞)'),
+              h('th', { className: 'num' }, '推荐 / 点赞'),
               h('th', { className: 'num' }, '分享 / 评论'),
               h('th', null, '操作'),
             ),
           ),
           h('tbody', null,
-            ...items.map(it => h('tr', null,
-              h('td', null,
-                h('div', { style: { fontWeight: '700', color: '#0f172a' } }, it.author_name),
-                h('div', { className: 'eh-num', style: { fontSize: '11.5px', color: '#64748b' } }, it.author_id),
-              ),
-              h('td', null,
-                it.is_covered
-                  ? h('div', null,
-                    h('span', { className: 'eh-cov-pill covered' }, '✅ 平台已覆盖'),
-                    h('div', { style: { fontSize: '11px', color: '#475569', marginTop: '3px' } },
-                      `${it.publishing_account_name || it.author_name}${it.owner_name ? ` · ${it.owner_name}` : ''}`),
-                  )
-                  : h('div', null,
-                    h('span', { className: 'eh-cov-pill uncovered' }, '⬜ 未覆盖'),
-                    it.match_conflict
-                      ? h('div', { style: { fontSize: '11px', color: '#d97706', marginTop: '3px' } }, it.match_conflict)
+            ...items.map(it => {
+              const hasStat = it.has_stat_snapshot !== false;
+              const coopNode = it.coop_start_date
+                ? h('div', null,
+                  h('div', { className: 'eh-num', style: { fontSize: '11.5px', color: '#334155' } },
+                    `${it.coop_start_date} ~ ${it.coop_end_date || '-'}`),
+                  h('div', { style: { display: 'flex', gap: '4px', flexWrap: 'wrap', marginTop: '3px' } },
+                    h('span', {
+                      style: {
+                        fontSize: '10.5px',
+                        padding: '1px 5px',
+                        borderRadius: '4px',
+                        background: it.content_mgmt_authorized ? '#dcfce7' : '#f1f5f9',
+                        color: it.content_mgmt_authorized ? '#166534' : '#64748b',
+                      },
+                    }, it.content_mgmt_authorized ? '内容✓' : '内容未授'),
+                    h('span', {
+                      style: {
+                        fontSize: '10.5px',
+                        padding: '1px 5px',
+                        borderRadius: '4px',
+                        background: it.comment_mgmt_authorized ? '#dcfce7' : '#f1f5f9',
+                        color: it.comment_mgmt_authorized ? '#166534' : '#64748b',
+                      },
+                    }, it.comment_mgmt_authorized ? '评论✓' : '评论未授'),
+                  ),
+                )
+                : h('span', { style: { fontSize: '11.5px', color: '#94a3b8' } }, '待导合作表');
+
+              return h('tr', null,
+                h('td', null,
+                  h('div', { style: { fontWeight: '700', color: '#0f172a' } },
+                    it.author_name,
+                    renderVerificationBadge(it.is_verified, it.verification_type),
+                  ),
+                  h('div', { className: 'eh-num', style: { fontSize: '11.5px', color: '#64748b' } }, it.author_id),
+                ),
+                h('td', null,
+                  it.is_covered
+                    ? h('div', null,
+                      h('span', { className: 'eh-cov-pill covered' }, '✅ 平台已覆盖'),
+                      h('div', { style: { fontSize: '11px', color: '#475569', marginTop: '3px' } },
+                        `${it.publishing_account_name || it.author_name}${it.owner_name ? ` · ${it.owner_name}` : ''}`),
+                    )
+                    : h('div', null,
+                      h('span', { className: 'eh-cov-pill uncovered' }, '⬜ 未覆盖'),
+                      it.match_conflict
+                        ? h('div', { style: { fontSize: '11px', color: '#d97706', marginTop: '3px' } }, it.match_conflict)
+                        : null,
+                    ),
+                ),
+                h('td', null,
+                  h('div', { style: { fontWeight: '600' } },
+                    it.effective_org,
+                    it.org_mismatch
+                      ? h('span', { style: { fontSize: '11px', color: '#d97706', marginLeft: '5px' }, title: `MCN管理员映射机构为「${it.mcn_mapped_org}」，平台账号登记机构为「${it.publishing_account_org}」` }, `(MCN:${it.mcn_mapped_org})`)
                       : null,
                   ),
-              ),
-              h('td', null,
-                h('div', { style: { fontWeight: '600' } },
-                  it.effective_org,
-                  it.org_mismatch
-                    ? h('span', { style: { fontSize: '11px', color: '#d97706', marginLeft: '5px' }, title: `MCN管理员映射机构为「${it.mcn_mapped_org}」，平台账号登记机构为「${it.publishing_account_org}」` }, `(MCN:${it.mcn_mapped_org})`)
-                    : null,
+                  h('div', { style: { fontSize: '11.5px', color: '#64748b' } }, it.manager_raw || '-'),
                 ),
-                h('div', { style: { fontSize: '11.5px', color: '#64748b' } }, it.manager_raw || '-'),
-              ),
-              h('td', { className: 'num', style: { fontWeight: '600' } }, fmtNum(it.followers_count)),
-              h('td', { className: 'num', style: { color: it.followers_gained > 0 ? '#059669' : '#64748b' } }, fmtSigned(it.followers_gained)),
-              h('td', { className: 'num' }, fmtNum(it.published_videos)),
-              h('td', { className: 'num', style: { fontWeight: '700', color: it.views > 0 ? '#0f172a' : '#94a3b8' } }, fmtNum(it.views)),
-              h('td', { className: 'num' }, fmtNum(it.recommends)),
-              h('td', { className: 'num' }, fmtNum(it.likes)),
-              h('td', { className: 'num' }, `${fmtNum(it.shares)} / ${fmtNum(it.comments)}`),
-              h('td', null,
-                it.is_covered
-                  ? h('button', {
-                    type: 'button',
-                    className: 'eh-btn sm',
-                    onclick: () => {
-                      mState.accountId = it.publishing_account_id;
-                      void loadMatrixDashboard();
-                    },
-                  }, '账号诊断')
-                  : h('button', {
-                    type: 'button',
-                    className: 'eh-btn sm emerald',
-                    onclick: () => openAddAccountModal({
-                      platform: 'wechat_channels',
-                      org: (scope.organizations || []).includes(it.effective_org) ? it.effective_org : scope.actor_org,
-                      name: it.author_name,
-                      platform_account: it.author_id,
-                      followers_count: it.followers_count,
-                    }),
-                  }, '➕ 登记接入'),
-              ),
-            )),
+                h('td', null, coopNode),
+                h('td', { className: 'num', style: { fontWeight: '600' } }, hasStat ? fmtNum(it.followers_count) : '-'),
+                h('td', { className: 'num', style: { color: it.followers_gained > 0 ? '#059669' : '#64748b' } }, hasStat ? fmtSigned(it.followers_gained) : '-'),
+                h('td', { className: 'num' }, hasStat ? fmtNum(it.published_videos) : '-'),
+                h('td', { className: 'num', style: { fontWeight: '700', color: it.views > 0 ? '#0f172a' : '#94a3b8' } }, hasStat ? fmtNum(it.views) : '-'),
+                h('td', { className: 'num' }, hasStat ? `${fmtNum(it.recommends)} / ${fmtNum(it.likes)}` : '-'),
+                h('td', { className: 'num' }, hasStat ? `${fmtNum(it.shares)} / ${fmtNum(it.comments)}` : '-'),
+                h('td', null,
+                  h('div', { style: { display: 'flex', gap: '5px', flexWrap: 'wrap' } },
+                    it.is_covered
+                      ? h('button', {
+                        type: 'button',
+                        className: 'eh-btn sm',
+                        onclick: () => {
+                          mState.accountId = it.publishing_account_id;
+                          void loadMatrixDashboard();
+                        },
+                      }, '账号诊断')
+                      : h('button', {
+                        type: 'button',
+                        className: 'eh-btn sm emerald',
+                        onclick: () => {
+                          const prefill = {
+                            platform: 'wechat_channels',
+                            org: (scope.organizations || []).includes(it.effective_org) ? it.effective_org : scope.actor_org,
+                            name: it.author_name,
+                            platform_account: it.author_id,
+                          };
+                          if (hasStat) prefill.followers_count = it.followers_count;
+                          openAddAccountModal(prefill);
+                        },
+                      }, '➕ 登记接入'),
+                    vidSum.has_video_data
+                      ? h('button', {
+                        type: 'button',
+                        className: 'eh-btn sm',
+                        title: '查看该作者的单篇视频详情明细',
+                        onclick: () => {
+                          mState.mcnSubView = 'videos';
+                          mState.mcnVidAuthorId = it.author_id;
+                          mState.mcnVidAuthorName = it.author_name;
+                          mState.mcnVidOffset = 0;
+                          renderMatrixDashboard();
+                          void loadWechatMcnVideos();
+                        },
+                      }, '看视频')
+                      : null,
+                  ),
+                ),
+              );
+            }),
           ),
         ),
       );
@@ -1235,15 +1479,13 @@ const enterpriseHub = (() => {
       : h('div', { style: { fontSize: '12px', color: '#64748b', marginTop: '6px' } }, `共 ${fmtNum(total)} 位匹配作者`);
 
     return h('div', { style: { display: 'flex', flexDirection: 'column', gap: '12px' } },
+      subViewBar,
       orgStrip,
       h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' } },
         covSeg,
         h('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' } },
           searchIn,
           sortSel,
-          scope.is_hq && !mState.simulateOrgMode
-            ? h('button', { type: 'button', className: 'eh-btn sm primary', onclick: () => openWechatMcnImportModal() }, '📥 更新MCN导表')
-            : null,
         ),
       ),
       tableNode,
@@ -1251,8 +1493,175 @@ const enterpriseHub = (() => {
     );
   }
 
+  function renderWechatMcnVideosSubView(vidSum) {
+    if (!vidSum || !vidSum.has_video_data) {
+      return h('div', { className: 'eh-empty' },
+        '尚未导入「单篇视频详情」导出表（视频号机构主播直播单篇视频数据.csv），可通过视频号MCN采集插件一键捕获双推或点击右上角导入。');
+    }
+
+    const vPeriod = vidSum.period;
+    const summaryStrip = h('div', { className: 'eh-callout blue', style: { display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px' } },
+      h('span', null,
+        `当前范围单篇视频共 `, h('strong', null, fmtNum(vidSum.video_count)), ` 条（涉及 `,
+        h('strong', null, fmtNum(vidSum.distinct_authors)), ` 位发片作者） · 累计播放 `,
+        h('strong', null, fmtNum(vidSum.views)), ` · 总分享 `,
+        h('strong', null, fmtNum(vidSum.shares)), ` · 总点赞 `,
+        h('strong', null, fmtNum(vidSum.likes))),
+      vPeriod ? h('span', { style: { fontSize: '12px' } }, `统计周期：${vPeriod.start_date} ~ ${vPeriod.end_date}（${vPeriod.label}）`) : null,
+    );
+
+    const vidSearchIn = h('input', {
+      type: 'search',
+      className: 'eh-input',
+      style: { minWidth: '240px' },
+      placeholder: '搜视频描述 / #话题 / 作者昵称 / 视频ID…',
+      value: mState.mcnVidSearch,
+      oninput: evt => {
+        mState.mcnVidSearch = evt.target.value;
+        mState.mcnVidOffset = 0;
+        if (mcnVidSearchTimer) clearTimeout(mcnVidSearchTimer);
+        mcnVidSearchTimer = setTimeout(() => { void loadWechatMcnVideos(); }, 260);
+      },
+    });
+
+    const vidSortSel = h('select', {
+      className: 'eh-select',
+      'aria-label': '单篇视频排序指标',
+      onchange: evt => {
+        mState.mcnVidSortBy = evt.target.value;
+        mState.mcnVidOffset = 0;
+        void loadWechatMcnVideos();
+      },
+    },
+      ...[
+        ['views', '按播放量排序'],
+        ['shares', '按有效总分享排序'],
+        ['likes', '按喜欢(点赞)排序'],
+        ['recommends', '按红心推荐排序'],
+        ['comments', '按评论量排序'],
+        ['follows', '按带动关注量排序'],
+        ['completion_rate_pct', '按完播率排序'],
+        ['avg_play_duration_sec', '按平均播放时长排序'],
+        ['publish_date', '按发布日期排序'],
+      ].map(([v, l]) => h('option', { value: v, selected: mState.mcnVidSortBy === v }, l)),
+    );
+
+    const authorChip = mState.mcnVidAuthorId
+      ? h('button', {
+        type: 'button',
+        className: 'eh-btn sm',
+        onclick: () => {
+          mState.mcnVidAuthorId = '';
+          mState.mcnVidAuthorName = '';
+          mState.mcnVidOffset = 0;
+          void loadWechatMcnVideos();
+        },
+      }, `筛选作者：${mState.mcnVidAuthorName || mState.mcnVidAuthorId} ✕`)
+      : null;
+
+    const pageData = mState.mcnVidPageData;
+    const items = pageData?.items || [];
+    const total = pageData?.total ?? 0;
+    const curPage = Math.floor(mState.mcnVidOffset / mState.mcnVidLimit) + 1;
+    const totalPages = Math.max(1, Math.ceil(total / mState.mcnVidLimit));
+
+    let tableNode;
+    if (mState.mcnVidLoading && !pageData) {
+      tableNode = h('div', { className: 'eh-empty' }, '正在加载单篇视频详情…');
+    } else if (mState.mcnVidError) {
+      tableNode = h('div', { className: 'eh-callout', style: { color: '#b91c1c' } }, mState.mcnVidError);
+    } else if (!items.length) {
+      tableNode = h('div', { className: 'eh-empty' }, '当前筛选条件下没有匹配的单篇视频记录');
+    } else {
+      tableNode = h('div', { className: 'eh-table-wrap' },
+        h('table', { className: 'eh-table' },
+          h('thead', null,
+            h('tr', null,
+              h('th', { style: { minWidth: '240px' } }, '视频描述 / 视频ID'),
+              h('th', null, '作者 / 所属机构'),
+              h('th', null, '发布日期'),
+              h('th', { className: 'num' }, '完播率'),
+              h('th', { className: 'num' }, '平均播放时长'),
+              h('th', { className: 'num' }, '播放量'),
+              h('th', { className: 'num' }, '推荐(♡) / 喜欢(👍)'),
+              h('th', { className: 'num' }, '总分享(转发+铃声+封面)'),
+              h('th', { className: 'num' }, '评论 / 关注'),
+            ),
+          ),
+          h('tbody', null,
+            ...items.map(v => {
+              const descText = v.description ? (v.description.length > 96 ? v.description.slice(0, 96) + '…' : v.description) : '[无文字描述视频]';
+              const shareBreakdown = `转发聊天和朋友圈: ${v.chat_timeline_shares} | 设为铃声: ${v.set_ringtone} | 设为状态: ${v.set_status} | 设为朋友圈封面: ${v.set_moments_cover}`;
+              return h('tr', null,
+                h('td', null,
+                  h('div', {
+                    style: { fontWeight: '600', color: v.description ? '#0f172a' : '#94a3b8', whiteSpace: 'pre-wrap', lineHeight: '1.35' },
+                    title: v.description || '',
+                  }, descText),
+                  h('div', { className: 'eh-num', style: { fontSize: '11px', color: '#94a3b8', marginTop: '2px' } }, v.video_id),
+                ),
+                h('td', null,
+                  h('div', { style: { fontWeight: '600' } },
+                    v.author_name,
+                    renderVerificationBadge(v.author_is_verified, v.author_verification_type),
+                  ),
+                  h('div', { style: { fontSize: '11.5px', color: '#64748b' } },
+                    `${v.effective_org}${v.author_id ? ` · ${v.author_id}` : ''}`),
+                ),
+                h('td', { className: 'eh-num', style: { whiteSpace: 'nowrap' } }, v.publish_date),
+                h('td', { className: 'num' }, v.completion_rate_pct !== null && v.completion_rate_pct !== undefined ? fmtPct(v.completion_rate_pct, 2) : '-'),
+                h('td', { className: 'num' }, v.avg_play_duration_sec !== null && v.avg_play_duration_sec !== undefined ? `${Number(v.avg_play_duration_sec).toFixed(2)}秒` : '-'),
+                h('td', { className: 'num', style: { fontWeight: '700' } }, fmtNum(v.views)),
+                h('td', { className: 'num' }, `${fmtNum(v.recommends)} / ${fmtNum(v.likes)}`),
+                h('td', { className: 'num', title: shareBreakdown }, fmtNum(v.shares)),
+                h('td', { className: 'num' }, `${fmtNum(v.comments)} / ${fmtNum(v.follows)}`),
+              );
+            }),
+          ),
+        ),
+      );
+    }
+
+    const pager = total > mState.mcnVidLimit
+      ? h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', marginTop: '10px' } },
+        h('span', { style: { fontSize: '12px', color: '#64748b' } },
+          `共 ${fmtNum(total)} 条单篇视频 · 当前第 ${curPage} / ${totalPages} 页（每页 ${mState.mcnVidLimit} 条）`),
+        h('div', { style: { display: 'flex', gap: '8px' } },
+          h('button', {
+            type: 'button',
+            className: 'eh-btn sm',
+            disabled: mState.mcnVidOffset <= 0 || mState.mcnVidLoading,
+            onclick: () => {
+              mState.mcnVidOffset = Math.max(0, mState.mcnVidOffset - mState.mcnVidLimit);
+              void loadWechatMcnVideos();
+            },
+          }, '← 上一页'),
+          h('button', {
+            type: 'button',
+            className: 'eh-btn sm',
+            disabled: (mState.mcnVidOffset + mState.mcnVidLimit) >= total || mState.mcnVidLoading,
+            onclick: () => {
+              mState.mcnVidOffset += mState.mcnVidLimit;
+              void loadWechatMcnVideos();
+            },
+          }, '下一页 →'),
+        ),
+      )
+      : h('div', { style: { fontSize: '12px', color: '#64748b', marginTop: '6px' } }, `共 ${fmtNum(total)} 条匹配单篇视频`);
+
+    return h('div', { style: { display: 'flex', flexDirection: 'column', gap: '10px' } },
+      summaryStrip,
+      h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' } },
+        h('div', { style: { display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' } }, vidSearchIn, authorChip),
+        vidSortSel,
+      ),
+      tableNode,
+      pager,
+    );
+  }
+
   function openWechatMcnImportModal() {
-    const fileIn = h('input', { type: 'file', accept: '.csv', className: 'eh-input', style: { paddingTop: '5px' } });
+    const fileIn = h('input', { type: 'file', accept: '.csv', multiple: true, className: 'eh-input', style: { paddingTop: '5px' } });
     const rangeSel = h('select', { className: 'eh-select' },
       h('option', { value: '30d', selected: true }, '近30天数据（MCN后台默认常用）'),
       h('option', { value: '7d' }, '近7天数据'),
@@ -1275,14 +1684,20 @@ const enterpriseHub = (() => {
 
     const msgEl = h('p', { className: 'eh-status' });
 
+    const KIND_LABELS = {
+      cooperation: ['视频合作作者名册', '人'],
+      author: ['作者周期汇总数据', '人'],
+      video_detail: ['单篇视频详情', '条视频'],
+    };
+
     const submitBtn = h('button', {
       type: 'button',
       className: 'eh-btn primary',
       onclick: async () => {
-        const file = fileIn.files?.[0];
-        if (!file) {
+        const files = Array.from(fileIn.files || []);
+        if (!files.length) {
           msgEl.className = 'eh-status error';
-          msgEl.textContent = '请先选择从视频号机构管理平台导出的「视频号机构作者视频数据.csv」文件';
+          msgEl.textContent = '请先选择从视频号机构管理平台导出的官方 CSV 文件（支持一次多选 3 张表）';
           return;
         }
         if (rangeSel.value === 'custom' && (!startIn.value || !endIn.value)) {
@@ -1292,43 +1707,54 @@ const enterpriseHub = (() => {
         }
         submitBtn.disabled = true;
         msgEl.className = 'eh-status';
-        msgEl.textContent = `正在解析并同步「${file.name}」…`;
+        const importedDescs = [];
+        let lastKind = 'author';
         try {
-          const qs = new URLSearchParams({
-            filename: file.name,
-            range_type: rangeSel.value,
-            is_full_roster: String(fullCheck.checked),
-            allow_roster_shrink: String(shrinkCheck.checked),
-          });
-          if (rangeSel.value === 'custom') {
-            qs.set('start_date', startIn.value);
-            qs.set('end_date', endIn.value);
-          } else if (endIn.value) {
-            qs.set('end_date', endIn.value);
-          }
-          const resp = await fetch(`/api/v1/desk/matrix-dashboard/wechat-mcn-import?${qs}`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/octet-stream' },
-            body: file,
-          });
-          if (resp.status === 401) {
-            unlock(false);
-            throw new Error('登录已失效，请重新登录');
-          }
-          const resBody = await resp.json().catch(() => null);
-          if (!resp.ok) {
-            if (resp.status === 409 && /骤降超过 50%/.test(resBody?.detail || '')) {
-              shrinkWrap.hidden = false;
+          for (const file of files) {
+            msgEl.textContent = `正在解析并同步「${file.name}」…`;
+            const qs = new URLSearchParams({
+              filename: file.name,
+              range_type: rangeSel.value,
+              is_full_roster: String(fullCheck.checked),
+              allow_roster_shrink: String(shrinkCheck.checked),
+            });
+            if (rangeSel.value === 'custom') {
+              qs.set('start_date', startIn.value);
+              qs.set('end_date', endIn.value);
+            } else if (endIn.value) {
+              qs.set('end_date', endIn.value);
             }
-            throw new Error(resBody?.detail || `导入失败 (${resp.status})`);
+            const resp = await fetch(`/api/v1/desk/matrix-dashboard/wechat-mcn-import?${qs}`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/octet-stream' },
+              body: file,
+            });
+            if (resp.status === 401) {
+              unlock(false);
+              throw new Error('登录已失效，请重新登录');
+            }
+            const resBody = await resp.json().catch(() => null);
+            if (!resp.ok) {
+              if (resp.status === 409 && /骤降超过 50%/.test(resBody?.detail || '')) {
+                shrinkWrap.hidden = false;
+              }
+              throw new Error(`${file.name}：${resBody?.detail || `导入失败 (${resp.status})`}`);
+            }
+            const k = resBody.dataset_kind || 'author';
+            lastKind = k;
+            const [kLabel, kUnit] = KIND_LABELS[k] || ['MCN 数据', '条'];
+            importedDescs.push(`${kLabel} ${resBody.accepted_count} ${kUnit}`);
           }
           closeModal();
-          const cov = resBody.coverage_summary || {};
           mState.activeTab = 'wechat_mcn';
-          mState.mcnOffset = 0;
-          await loadMatrixDashboard(
-            `成功同步视频号 MCN 作者名录 ${resBody.accepted_count} 人：平台已覆盖 ${cov.covered_count ?? 0} 人，未覆盖 ${cov.uncovered_count ?? 0} 人`
-          );
+          if (files.length === 1 && lastKind === 'video_detail') {
+            mState.mcnSubView = 'videos';
+            mState.mcnVidOffset = 0;
+          } else {
+            mState.mcnSubView = 'authors';
+            mState.mcnOffset = 0;
+          }
+          await loadMatrixDashboard(`成功同步视频号 MCN 导表：${importedDescs.join('、')}`);
         } catch (err) {
           msgEl.className = 'eh-status error';
           msgEl.textContent = err.message;
@@ -1336,22 +1762,22 @@ const enterpriseHub = (() => {
           submitBtn.disabled = false;
         }
       },
-    }, '导入并刷新覆盖率');
+    }, '导入并刷新看板');
 
     openModal({
-      title: '📡 同步视频号机构管理平台（MCN）作者数据',
-      subtitle: '支持官方「作者数据 -> 下载表格」导出的 CSV（也可使用视频号MCN采集插件一键捕获双推）',
+      title: '📡 同步视频号机构管理平台（MCN）三类官方表格',
+      subtitle: '自动嗅探识别「视频合作作者数据.csv」「视频号机构作者视频数据.csv」「视频号机构主播直播单篇视频数据.csv」（推荐日常使用视频号MCN采集插件 v0.2.0 一键捕获以自动补齐作者黄V/蓝V认证状态）',
       bodyNodes: [
         h('div', { className: 'eh-callout blue' },
-          '自动识别 11 列表头（作者名称、作者ID sph...、管理员、关注者、新增关注、发表量、播放量、推荐、评论量、分享量、喜欢），自动映射 27 个分支机构并标记「已覆盖 / 未覆盖」状态，不会将未覆盖作者混充进个人创作台。'),
+          '支持一次同时框选三张官方导出 CSV：系统自动融合签约有效期、内容/评论管理授权、27 分支机构归口与单篇视频完播/分享明细，不会将未覆盖作者混充进个人创作台。'),
         h('div', { className: 'eh-form-grid' },
-          h('label', { className: 'eh-field' }, h('span', null, '官方导出 CSV 文件 *'), fileIn),
-          h('label', { className: 'eh-field' }, h('span', null, '导出时页面所选统计周期 *'), rangeSel),
+          h('label', { className: 'eh-field' }, h('span', null, '官方导出 CSV 文件（可多选）*'), fileIn),
+          h('label', { className: 'eh-field' }, h('span', null, '统计表所选周期（作者数据/单篇视频适用）*'), rangeSel),
         ),
         customRow,
         h('label', { className: 'eh-field', style: { flexDirection: 'row', alignItems: 'center', gap: '8px' } },
           fullCheck,
-          h('span', null, '本次为全机构无搜索过滤的完整导出（自动把已退会/不在表内的旧号移出当前在册底数）'),
+          h('span', null, '本次为全机构无搜索过滤、全指标勾选的完整导出'),
         ),
         shrinkWrap,
         msgEl,

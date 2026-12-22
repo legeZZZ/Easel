@@ -33,12 +33,18 @@ from .publishing_accounts import ensure_publishing_accounts_schema
 from .report_importer import MAX_UPLOAD_BYTES, normalize_title_for_key, parse_creator_report_bytes
 from .wechat_mcn_ingest import (
     MAX_BATCH_BYTES as MAX_MCN_CSV_BYTES,
+    WechatMcnAuthorBatch,
+    WechatMcnCooperationBatch,
+    WechatMcnVideoDetailBatch,
     ensure_wechat_mcn_schema,
     json_text as mcn_json_text,
-    parse_wechat_mcn_csv_bytes,
+    parse_any_wechat_mcn_csv_bytes,
     query_wechat_mcn_authors_page,
     query_wechat_mcn_coverage,
+    query_wechat_mcn_videos_page,
     store_wechat_mcn_batch,
+    store_wechat_mcn_coop_batch,
+    store_wechat_mcn_video_batch,
 )
 
 SHANGHAI = timezone(timedelta(hours=8))
@@ -1183,11 +1189,19 @@ def matrix_dashboard_router(desk: EditorialDesk, account_dep, hq_admin_dep=None)
     @router.get("/wechat-mcn-authors")
     def list_wechat_mcn_authors(
         org: str | None = None,
-        coverage: Literal["all", "covered", "uncovered", "uncovered_active"] = "all",
+        coverage: Literal[
+            "all",
+            "covered",
+            "uncovered",
+            "uncovered_active",
+            "content_authorized",
+            "verified",
+            "expiring_30d",
+        ] = "all",
         q: str = Query(default="", max_length=120),
         sort_by: Literal[
             "views", "followers_count", "published_videos", "followers_gained",
-            "interactions", "recommends", "likes", "shares", "comments",
+            "interactions", "recommends", "likes", "shares", "comments", "coop_end_date",
         ] = "views",
         sort_dir: Literal["desc", "asc"] = "desc",
         limit: Annotated[int, Query(ge=1, le=200)] = 50,
@@ -1207,6 +1221,33 @@ def matrix_dashboard_router(desk: EditorialDesk, account_dep, hq_admin_dep=None)
                 offset=offset,
             )
 
+    @router.get("/wechat-mcn-videos")
+    def list_wechat_mcn_videos(
+        org: str | None = None,
+        author_id: str | None = Query(default=None, max_length=80),
+        q: str = Query(default="", max_length=160),
+        sort_by: Literal[
+            "views", "shares", "likes", "recommends", "comments", "follows",
+            "interactions", "completion_rate_pct", "avg_play_duration_sec", "publish_date",
+        ] = "views",
+        sort_dir: Literal["desc", "asc"] = "desc",
+        limit: Annotated[int, Query(ge=1, le=200)] = 50,
+        offset: Annotated[int, Query(ge=0, le=200_000)] = 0,
+        actor: dict = Depends(account_dep),
+    ):
+        with desk.archive.connect() as db:
+            return query_wechat_mcn_videos_page(
+                db,
+                actor=actor,
+                requested_org=org,
+                author_id=author_id,
+                q=q,
+                sort_by=sort_by,
+                sort_dir=sort_dir,
+                limit=limit,
+                offset=offset,
+            )
+
     @router.post("/wechat-mcn-import", status_code=201)
     async def import_wechat_mcn_csv(
         request: Request,
@@ -1219,40 +1260,63 @@ def matrix_dashboard_router(desk: EditorialDesk, account_dep, hq_admin_dep=None)
         actor: dict = Depends(hq_dep),
     ):
         if not is_hq_actor(actor) and not bool(actor.get("is_super_admin")):
-            raise DeskError("仅总部管理员或超级管理员可上传全机构 MCN 作者名录", 403)
+            raise DeskError("仅总部管理员或超级管理员可上传全机构 MCN 数据表格", 403)
 
         chunks: list[bytes] = []
         total = 0
         async for chunk in request.stream():
             total += len(chunk)
             if total > MAX_MCN_CSV_BYTES:
-                raise DeskError("上传的视频号 MCN 作者表体积不能超过 8MB", 413)
+                raise DeskError("上传的视频号 MCN 表格体积不能超过 20MB", 413)
             chunks.append(chunk)
         raw_bytes = b"".join(chunks)
 
         def _process() -> dict:
             import hashlib as _hashlib
-            batch = parse_wechat_mcn_csv_bytes(
+            kind, batch = parse_any_wechat_mcn_csv_bytes(
                 raw_bytes,
                 filename=filename,
                 range_type=range_type,
                 start_date=start_date,
                 end_date=end_date,
                 is_full_roster=is_full_roster,
-                search_filter_empty=is_full_roster,
             )
             payload_dict = batch.model_dump(mode="json")
             payload_hash = _hashlib.sha256(mcn_json_text(payload_dict).encode("utf-8")).hexdigest()
-            receipt, _ = store_wechat_mcn_batch(
-                desk,
-                int(actor["id"]),
-                batch,
-                payload_hash,
-                allow_roster_shrink=allow_roster_shrink,
-            )
+            actor_id = int(actor["id"])
+            if isinstance(batch, WechatMcnCooperationBatch):
+                receipt, _ = store_wechat_mcn_coop_batch(
+                    desk,
+                    actor_id,
+                    batch,
+                    payload_hash,
+                    allow_roster_shrink=allow_roster_shrink,
+                )
+                period_dump = None
+            elif isinstance(batch, WechatMcnVideoDetailBatch):
+                receipt, _ = store_wechat_mcn_video_batch(
+                    desk,
+                    actor_id,
+                    batch,
+                    payload_hash,
+                )
+                period_dump = batch.period.model_dump(mode="json")
+            elif isinstance(batch, WechatMcnAuthorBatch):
+                receipt, _ = store_wechat_mcn_batch(
+                    desk,
+                    actor_id,
+                    batch,
+                    payload_hash,
+                    allow_roster_shrink=allow_roster_shrink,
+                )
+                period_dump = batch.period.model_dump(mode="json")
+            else:
+                raise DeskError("未知的 MCN 数据批次类型", 422)
+
             return {
                 **receipt,
-                "period": batch.period.model_dump(mode="json"),
+                "dataset_kind": kind,
+                "period": period_dump,
                 "warnings": batch.warnings,
             }
 

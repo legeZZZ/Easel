@@ -7,10 +7,10 @@
 }
 
 (hotspot_workbench) {
-    @report_import path /api/v1/desk/matrix-dashboard/import /api/v1/desk/matrix-dashboard/wechat-mcn-import /api/v1/collectors/wechat-channels/author-batches
-    @default_api not path /api/v1/desk/matrix-dashboard/import /api/v1/desk/matrix-dashboard/wechat-mcn-import /api/v1/collectors/wechat-channels/author-batches /api/v1/collectors/xiaohongshu/note-batches /api/v1/collectors/douyin/note-batches /api/v1/collectors/wechat_channels/note-batches
+    @report_import path /api/v1/desk/matrix-dashboard/import /api/v1/desk/matrix-dashboard/wechat-mcn-import /api/v1/collectors/wechat-channels/author-batches /api/v1/collectors/wechat-channels/cooperation-batches /api/v1/collectors/wechat-channels/video-detail-batches
+    @default_api not path /api/v1/desk/matrix-dashboard/import /api/v1/desk/matrix-dashboard/wechat-mcn-import /api/v1/collectors/wechat-channels/author-batches /api/v1/collectors/wechat-channels/cooperation-batches /api/v1/collectors/wechat-channels/video-detail-batches /api/v1/collectors/xiaohongshu/note-batches /api/v1/collectors/douyin/note-batches /api/v1/collectors/wechat_channels/note-batches
     request_body @report_import {
-        max_size 8MB
+        max_size 20MB
     }
     request_body /api/v1/collectors/xiaohongshu/note-batches {
         max_size 2MB
