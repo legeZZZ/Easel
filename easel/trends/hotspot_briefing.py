@@ -2436,6 +2436,8 @@ def load_window_briefing_sql_only(
     track_filter: BriefingTrack = "main",
     platform_filter: str | None = None,
     viewer_org: str = "总部",
+    include_mini_trends: bool = True,
+    include_curated_lookup: bool = True,
 ) -> dict[str, Any]:
     """100% pure SQLite read endpoint: preserves original Grok/spotlight tracks & angles + overlays AI clustering, event/evergreen kind, news context, event sorting & mini trends."""
     ensure_hotspot_briefing_schema(desk)
@@ -2448,6 +2450,8 @@ def load_window_briefing_sql_only(
             "SELECT id, completed_at FROM hourly_runs WHERE completed_at IS NOT NULL ORDER BY id DESC LIMIT 1"
         ).fetchone()
         if not latest_row:
+            if snapshot_id is not None:
+                raise HTTPException(404, "未找到对应小时快照")
             return {
                 "snapshot_id": None,
                 "effective_snapshot_id": None,
@@ -2574,7 +2578,7 @@ def load_window_briefing_sql_only(
                 ORDER BY snapshot_id DESC
             """, (mode, period_start, effective_snap)).fetchall()
         active_officials = load_active_official_topics(db, platform_filter=platform_filter)
-        curated_lookup = load_active_curated_lookup(db, viewer_org=viewer_org)
+        curated_lookup = load_active_curated_lookup(db, viewer_org=viewer_org) if include_curated_lookup else []
 
     ordered_ids = [
         tid
@@ -2995,8 +2999,12 @@ def load_window_briefing_sql_only(
 
     related_folded_count = sum(len(c["related_items"]) for c in items_out)
 
-    trend_meta = _attach_mini_trends_sql(
-        archive, items_out, effective_snap=effective_snap, hours=hours, platform_filter=platform_filter
+    trend_meta = (
+        _attach_mini_trends_sql(
+            archive, items_out, effective_snap=effective_snap, hours=hours, platform_filter=platform_filter
+        )
+        if include_mini_trends
+        else None
     )
 
     kind_counts = {"event": 0, "evergreen": 0}

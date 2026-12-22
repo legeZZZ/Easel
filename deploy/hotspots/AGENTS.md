@@ -57,11 +57,12 @@
 | `llm_client.py` | 零第三方依赖标准库大模型客户端（优先支持智谱 `glm-4.7` / `glm-4-plus` 自动回退与 `1301` 安全过滤异常识别，兼容 `xAI Grok`） | — |
 | `accounts_overview.py` | **账户数据一览表**：全团队在用小红书账号 7/30 日汇总（总账号数、发帖、曝光、观看、均 CTR、赞、评、藏、转、涨粉）、按 `Asia/Shanghai` 自然日分桶的时间轴序列、超 24h 未同步标记及账号抽屉单篇笔记 7/30 日多日观测走势 | 复用 `desk_publishing_accounts`、`desk_xhs_notes`、`desk_xhs_observations`、`desk_xhs_batches` |
 | `hotspot_briefing.py` | **热点走势 AI 提炼归类、Stage-2.5 午会总编反硬切定级与首屏精选分层（纯后端每小时自动化 + 页面零等待 SQL 直读）**：100% 保留原有 `archive.spotlight`（Grok / 系统推演赛道热点与 `grok_angles` 切入点，正面直展不折叠隐藏），每小时后台自动核实新闻背景、通过 `taxonomy` 先行与预聚拢二分拆批完成动态分类收敛，并经 Stage-2.5 全局总编审稿（含 `fact + mood + angles` 舆论主矛盾对齐测试与 `1301` 二分隔离）完成跨批同事件无环并查集合拢、时效/常青事实复核及 `A/B/C/X` 选题价值定级（将失联悲剧与“泼热咖啡硬切烫伤冲水”等人际施暴情绪错位硬切判 `X` 直接淘汰并回写 `desk_ai_topic_profiles.editorial_tier`，罕见机构失职侵权硬编恐慌判 `C` 下沉）；读取层叠加精选话题库命中标记与有效平台官方扶持话题碰撞加权，首屏稳定直出 `8~14` 条重点精选 | `desk_ai_topic_profiles`、`desk_ai_window_digests` |
+| `hotspot_trends_api.py` | **热点走势只读开放接口（`GET /api/v1/hotspots/trends`）**：通过独立环境变量 `HOTSPOT_TRENDS_API_TOKEN`（Bearer 恒定时间鉴权，支持逗号分隔多令牌平滑轮换，未配置时返回 `503` 不阻塞主服务启动）向下游业务后端提供纯 SQL 直读的热点走势结构化列表（字段命名与工作台一致：`title`、`what_happened`、`public_focus`、`grok_angles` 等；默认健康+保险全量入围主事件簇并自动过滤未核实详讯/缺讨论焦点或切入点的半成品词条） | 复用 `desk_ai_topic_profiles`、`desk_ai_window_digests`、`hourly_*`、`inference_*` |
 | `curated_topics.py` | **精选话题库与超级管理员平台官方扶持话题配置**：支持午会在「热点走势」一键 `⭐ 选入精选库`（`member_topic_ids_json` 成员集合交集防跨小时主 ID 漂移重复入库，按 `selected_at DESC` 自然排序，总部全局精选与分支机构范围隔离，实时统计团队成稿采用数），支持超级管理员（`is_super_admin`）配置小红书/抖音/视频号/快手/全平台官方活动扶持话题（按 `Asia/Shanghai` 截止日自动过期，严格仅对非 `C/X` 正向簇碰撞加权），并实时注入「图文创作」首屏推荐与 `#官方话题` 标签锁定 | `desk_curated_topics`、`desk_official_platform_topics` |
 | `hotspot_dispatch.py` | **热点分配一览表（模式 A：每小时动态滚动 + 采纳锁定）**：每小时热榜抓取后自动增量执行智谱 GLM 两阶段评估（Stage 1 准入筛选并回写可验证 `inference_runs`，含 `1301` 二分隔离；Stage 2 结合各账号定位与受众生成防撞车小红书大白话标题及选题三问说明）、24h 实时在榜红线（超 24h 自动降级常青、超 7d 零热度淘汰）、7 日跨天已采纳冷却、默认聚焦健康与保险赛道（可选展开课外 AI 赛道） | `desk_topic_overrides`、`desk_account_dispatches`、`desk_ai_evaluated_topics`、`desk_ai_account_angles` |
 | `agent_studio.py` / `agent_studio_research.py` / `agent_studio_skills.py` / `agent_studio_verifier.py` / `agent_studio_visual.py` / `agent_studio_pregen.py` | **代理人图文创作台 V8（生活身份接万物热点 × 前 80% 二阶数字干货 + 后 20% 买方立场内行软桥接 + 独立总编 `PostVerifier` 单次 JSON-Patch 审校 + 分支机构每日预制成品直下与自由创作双模式）**：内置 6 套同机构防撞杂志配色种子与跨场景买方认知差弹药库（同号连发自动轮转 `HookCategory`，支持 `9:1 / 8:2 / 5:5` 三档桥接浓度）；3~4 页自适应收尾与全宽通栏大字排版；多义标的（如“珍珠奶茶”）深搜锚定与 `<2021` 旧闻/低质源剔除；独立 `daily_pregen_loop` 协程每日早会前（`06:05~11:59`）自动为近 5 天活跃的分支机构主账号预制 1 套完整图文+`1080×1440` 配图（`is_auto_pregen=1` 与个人手动额度隔离，超 5 天未活跃自动暂停省流并支持 `<100ms` 登录异步唤醒）；前端支持桌面一键下 `.zip` 与手机三层无死角存图/一键复制标题正文首评 | `desk_agent_personas`、`desk_agent_posts`、`desk_dreamina_tasks`、`desk_agent_daily_packages` |
 
-### 2. 新增一览表核心接口契约（均需个人登录会话 Cookie）
+### 2. 新增一览表核心接口契约（工作台接口需个人登录会话 Cookie，开放接口采用独立 Bearer Token）
 
 | 方法与路径 | 权限 | 说明 |
 | --- | --- | --- |
@@ -70,6 +71,7 @@
 | `GET /api/v1/desk/accounts-overview?days=7\|30` | `admin`（按 `org` 隔离） | 返回顶部 10 项总览 `macro`、日期轴 `dates`、超 24h 未同步数 `stale_account_count` 及各账号漏斗指标与日序列 `items` |
 | `GET /api/v1/desk/accounts-overview/{account_id}/notes?days=7\|30` | `admin`（按 `org` 隔离） | 返回指定小红书账号可见笔记明细与单篇 7/30 日累计观看走势（单日快照标记 `single_snapshot: true`） |
 | `GET /api/v1/desk/hotspot-briefing` | `admin` | 100% 纯 SQL 读取后台每小时算好的热点事件簇成品快照（零实时 LLM / 零网络等待；支持 `mode=curated\|raw_top`、`track=main\|health\|insurance\|ai`、`hours=6\|24\|72\|168`、单平台投影、新快照空窗期平滑回退、AI 开放式动态标签统计与 `related_items` 同事件衍生折叠） |
+| `GET /api/v1/hotspots/trends` | 独立 Bearer Token（`HOTSPOT_TRENDS_API_TOKEN`） | 面向下游业务后端的热点走势只读开放接口（纯 SQL 直读；默认 `track=main` 健康+保险全量候选、自动折叠同事件衍生热搜、默认 `require_complete=true` 仅返回背景已核实且含 `public_focus` 与 `grok_angles` 的完整主事件，支持 `hours`、`track`、`kind`、`focus_only`、`require_complete`、`platform`、`limit`） |
 | `GET /api/v1/desk/dispatch?day=today\|yesterday&include_extra=false\|true` | `admin`（按 `org` 隔离） | 返回当日/昨日 `hot_pool`（24h 实时红线）、`evergreen_pool`、`ai_status` 及在用发布账号的每日推荐排期 `accounts`（默认 `include_extra=false` 聚焦健康与保险赛道，隐藏课外 AI 赛道） |
 | `PUT /api/v1/desk/dispatch/topics/{topic_id}/pool` | 总部 `admin` / 超级管理员 | 请求体 `{"pool": "hot"\|"evergreen"\|"dismissed", "day": "today"\|"yesterday"}`，按日调整全局话题池分类并自动重排未锁定 `ai` 槽位 |
 | `POST /api/v1/desk/dispatch/refresh` | 总部 `admin` / 超级管理员 | 请求体 `{"day": "today"\|"yesterday", "use_grok": true}`，保留 `confirmed/drafted` 与已移出槽位，刷新未锁定 `ai` 推荐（未配置 `XAI_API_KEY` 自动降级本地规则） |
@@ -118,7 +120,7 @@
 在仓库根目录执行（需安装 `fastapi`、`pydantic`、`uvicorn`、`pytest`、`httpx` 与 `node`）：
 
 ```bash
-PYTHONPATH=. pytest tests/test_hotspot_cloud.py tests/test_hotspot_desk.py tests/test_hotspot_note_ingest.py tests/test_hotspot_douyin_ingest.py tests/test_hotspot_channels_ingest.py tests/test_hotspot_wechat_mcn.py tests/test_trend_monitor.py tests/test_hotspot_overview_boards.py tests/test_hotspot_enterprise_hub.py tests/test_hotspot_matrix_funnel.py tests/test_hotspot_funnel_diagnosis.py tests/test_hotspot_agent_studio.py tests/test_hotspot_agent_pregen.py tests/test_hotspot_rbac_and_members.py tests/test_hotspot_briefing.py -q
+PYTHONPATH=. pytest tests/test_hotspot_cloud.py tests/test_hotspot_desk.py tests/test_hotspot_note_ingest.py tests/test_hotspot_douyin_ingest.py tests/test_hotspot_channels_ingest.py tests/test_hotspot_wechat_mcn.py tests/test_trend_monitor.py tests/test_hotspot_overview_boards.py tests/test_hotspot_enterprise_hub.py tests/test_hotspot_matrix_funnel.py tests/test_hotspot_funnel_diagnosis.py tests/test_hotspot_agent_studio.py tests/test_hotspot_agent_pregen.py tests/test_hotspot_rbac_and_members.py tests/test_hotspot_briefing.py tests/test_hotspot_trends_api.py -q
 node --check easel/trends/cloud_static/dashboard.js
 node --check easel/trends/cloud_static/hotspot-briefing.js
 node --check easel/trends/cloud_static/publishing-accounts.js

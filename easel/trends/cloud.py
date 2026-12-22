@@ -25,6 +25,7 @@ from .desk_api import SESSION_COOKIE, desk_router
 from .editorial import INSURANCE_CATEGORIES, Track, inference_track
 from .hotspot_briefing import run_hourly_briefing_pipeline
 from .hotspot_dispatch import get_dispatch_engine
+from .hotspot_trends_api import hotspot_trends_api_router, parse_trends_api_tokens
 from .llm_client import llm_config
 from .monitor import TrendMonitor, monitor_sources
 from .note_ingest import collector_router
@@ -69,18 +70,27 @@ class CloudSettings:
     read_token: str
     write_token: str
     team_owner_username: str = ""
+    trends_api_token: str = ""
 
     @classmethod
     def from_env(cls) -> CloudSettings:
         return cls(Path(os.getenv("HOTSPOT_DB", "outputs/_hotspot-cloud.sqlite3")),
                    os.getenv("HOTSPOT_READ_TOKEN", ""), os.getenv("HOTSPOT_WRITE_TOKEN", ""),
-                   os.getenv("HOTSPOT_TEAM_OWNER_USERNAME", "").strip())
+                   os.getenv("HOTSPOT_TEAM_OWNER_USERNAME", "").strip(),
+                   os.getenv("HOTSPOT_TRENDS_API_TOKEN", "").strip())
 
     def validate(self) -> None:
         tokens = (self.read_token, self.write_token)
         if tokens[0] == tokens[1] or any(len(token) < 24 or not token.isascii() or any(c.isspace() for c in token)
                                         for token in tokens):
             raise ValueError("HOTSPOT_READ_TOKEN 和 HOTSPOT_WRITE_TOKEN 需分别设置不同的长随机值")
+        trends_tokens = parse_trends_api_tokens(self.trends_api_token)
+        if self.trends_api_token.strip() and not trends_tokens:
+            LOGGER.warning(
+                "HOTSPOT_TRENDS_API_TOKEN 长度不足 24 位或包含非 ASCII/空白字符，热点走势开放接口将保持 503 未启用状态"
+            )
+        if set(trends_tokens) & {self.read_token, self.write_token}:
+            raise ValueError("HOTSPOT_TRENDS_API_TOKEN 须与 HOTSPOT_READ_TOKEN 和 HOTSPOT_WRITE_TOKEN 严格隔离，不得复用相同令牌")
 
 
 class InferenceEvidence(BaseModel):
@@ -307,6 +317,7 @@ def create_app(settings: CloudSettings | None = None, *, schedule: bool = True) 
             dispatch_engine.on_external_inference()
         return result
 
+    app.include_router(hotspot_trends_api_router(desk, settings.trends_api_token))
     app.include_router(desk_router(desk, read_machine, settings.team_owner_username))
     app.include_router(collector_router(desk, SESSION_COOKIE))
     app.include_router(channels_collector_router(desk, SESSION_COOKIE))
