@@ -1,0 +1,4956 @@
+{
+  "schema_version": "2026.12.28-singularity-v1",
+  "evidence_base_count": 1087,
+  "high_conversion_personal_count": 580,
+  "keyword_matrix_count": 52,
+  "question_tree": [
+    {
+      "id": "q1_gender_stage",
+      "step": 1,
+      "title": "第 1 题｜你的性别视角与当前最贴近的人生阶段？",
+      "subtitle": "决定人设的基础代际共鸣（带【真实亲历】标签的选项仅限本人或家里确有该经历时点选）",
+      "fields": [
+        "gender",
+        "life_stage_id"
+      ]
+    },
+    {
+      "id": "q2_quadrant_mother",
+      "step": 2,
+      "title": "第 2 题｜你最希望用哪类高转化内容吸引准客户？",
+      "subtitle": "全部来自 1,087 号实证主库与 52 词去广告大盘，已砍掉难转化的泛健身与鸡汤",
+      "groups": [
+        {
+          "id": "Q2_医保个税养老算账",
+          "badge": "🔥 自然流爆发最强",
+          "label": "算清医保报销、个税退税、同城共济与退休补缴账",
+          "desc": "路人零广告防备，单篇易爆万级阅读并精准筛出家庭决策者",
+          "mother_track_ids": [
+            "2A_tax_pension",
+            "2B_city_cross_medicare",
+            "2C_maternity_kids_medicare",
+            "2D_flex_work_retire_medicare",
+            "2E_resident_chronic_medicare"
+          ]
+        },
+        {
+          "id": "Q3_贴近疾病体检就医与照护",
+          "badge": "🏥 医疗重疾高痛感",
+          "label": "聊透体检结节三高小箭头、医院陪诊账单与一老一小护体",
+          "desc": "非医生买方常识与真实复查陪护视角，直击看病花钱痛点",
+          "mother_track_ids": [
+            "3A_checkup_nodule_calm",
+            "3B_three_highs_metabolic_diet",
+            "3C_accompany_bill_elder_safety",
+            "3D_sports_injury_emergency_rehab",
+            "3E_real_lived_care_recovery"
+          ]
+        },
+        {
+          "id": "Q1_家庭保障与理赔买方参谋",
+          "badge": "🎯 高意向买方直筛",
+          "label": "站在买方立场帮家庭做父母/孩子配险取舍、保单年检与理赔告知",
+          "desc": "禁用卖方吹捧海报，用大字算账卡/手写清单/多城惠民保横评立信",
+          "mother_track_ids": [
+            "1B_parents_huiminbao_ltc",
+            "1A_claims_disclosure",
+            "1C_kids_protection_order",
+            "1D_policy_audit_rates_veteran"
+          ]
+        },
+        {
+          "id": "Q4_大健康宽口8:2软桥接",
+          "badge": "🌿 轻门槛日常宽口",
+          "label": "扒吃喝配料表刺客、打工人惜命一页卡或百元暖胃买菜单（8:2软桥接）",
+          "desc": "适合日常爱研究吃喝成分或做饭算账、希望温和过渡看诊备忘的新人",
+          "mother_track_ids": [
+            "4A_ingredient_worker_bridge",
+            "4B_warm_meal_budget_ledger"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "q3_career_city",
+      "step": 3,
+      "title": "第 3 题｜你过往最顺手的真实背景/特长 + 所在城市锚点？",
+      "subtitle": "系统会根据你的第 2 题自动筛出最契合的真实身份底色，并结合城市物理隔离同城撞号",
+      "fields": [
+        "career_lens_id",
+        "city_anchor"
+      ]
+    },
+    {
+      "id": "q4_voice_visual",
+      "step": 4,
+      "title": "第 4 题｜平时朋友问你事时，你习惯怎么开口说话？",
+      "subtitle": "决定 AI 创作台写稿时的开头钩子、段落骨架与匹配的实证封面版式（同城自动错开配色）",
+      "fields": [
+        "voice_skeleton_id"
+      ]
+    }
+  ],
+  "mother_tracks": [
+    {
+      "id": "2A_tax_pension",
+      "quadrant": "Q2_医保个税养老算账",
+      "label": "个税退税 · 个人养老金与税优健康险精算",
+      "short_label": "个税与税优抵扣算账",
+      "evidence_summary": "52词大盘实证：个人养老金搜指37.0万(广告仅2.9%，中位8.9万读)，税优健康险广告仅14.7%，同号实测较直球测评高100~1000倍",
+      "core_promises": [
+        "拆解个税专项扣除、个人养老金各税率档真净省与2400元税优健康保障省钱门道",
+        "算清年度个税汇算大病医疗扣除、夫妻抵扣最优分配与家庭税前省钱硬窗口",
+        "拉表对比不同收入档位在12.31关闸前的节税净收益与家庭健康保障抵扣技巧"
+      ],
+      "topic_pillars": [
+        "个税退税攻略",
+        "个人养老金税率精算",
+        "2400元税优健康保障",
+        "大病医疗专项抵扣"
+      ],
+      "allowed_layouts": [
+        "alert_closeup",
+        "matrix_compare",
+        "checklist_card"
+      ],
+      "recommended_careers": [
+        "finance_acc",
+        "cpa_tax",
+        "bank_teller",
+        "data_engineer",
+        "hr_admin",
+        "family_steward"
+      ],
+      "anti_pitfalls": [
+        "严禁直球发单一产品收益宣传海报",
+        "必须标明不同个税税率档位适用前提(劝退免税档立信任)",
+        "数字等式必须前后闭合零差错"
+      ],
+      "is_food_track": false,
+      "bridge_mode": "soft_8_2"
+    },
+    {
+      "id": "2B_city_cross_medicare",
+      "quadrant": "Q2_医保个税养老算账",
+      "label": "同城医保活地图 · 异地就医备案与家庭共济",
+      "short_label": "同城医保与异地共济",
+      "evidence_summary": "61个实证号：异地就医备案中位藏赞比0.90，家庭共济中位阅读4.26万(广告仅5.9%)，同城锚定极易沉淀高信任本地客户",
+      "core_promises": [
+        "拆解本市一二档/城乡医保报销比例、跨省父母投靠异地备案与家庭共济代缴实操",
+        "专治『异地备案通过却刷不了卡』、家庭共济双开关漏勾与本市定点门诊省钱门道",
+        "把本城社保医保办事材料、父母来本城看病备案与本地惠民保衔接浓缩成一页步骤卡"
+      ],
+      "topic_pillars": [
+        "异地就医备案避坑",
+        "家庭共济绑定代缴",
+        "本城门诊统筹比例",
+        "随迁老人看病结算"
+      ],
+      "allowed_layouts": [
+        "checklist_card",
+        "info_blocks",
+        "split_vs",
+        "alert_closeup"
+      ],
+      "recommended_careers": [
+        "local_guide",
+        "community_helper",
+        "accompany_child",
+        "hr_admin",
+        "service_veteran",
+        "teacher_list"
+      ],
+      "anti_pitfalls": [
+        "必须厘清『共济个人账户余额 ≠ 共用职工报销比例』",
+        "必带『以当地医保经办窗口最新政策为准』免责声明",
+        "严禁冒充本地政务官方机构"
+      ],
+      "is_food_track": false,
+      "bridge_mode": "soft_8_2"
+    },
+    {
+      "id": "2C_maternity_kids_medicare",
+      "quadrant": "Q2_医保个税养老算账",
+      "label": "新生儿90天医保 · 少儿医保共济与生育产检补贴",
+      "short_label": "生育补贴与少儿医保",
+      "evidence_summary": "45个实证号：生育津贴搜指72.5万(藏赞比0.91)，少儿医保全场唯一中位藏>赞(1.04)，产检报销0%广告纯自然流",
+      "core_promises": [
+        "梳理孕期产检刷配偶医保共济、生育津贴申领、生娃个税退税与新生儿90天黄金医保期",
+        "把出生五证联办、少儿医保个账共济代缴与儿童门急诊定点报销排成零冤枉路核对单",
+        "帮准爸妈吃透男方职工生育险报产检、生育各项法定补贴与宝宝基础保障先后顺序"
+      ],
+      "topic_pillars": [
+        "新生儿90天医保黄金期",
+        "少儿医保共济代缴",
+        "产检报销与生育津贴",
+        "生娃个税专项扣除"
+      ],
+      "allowed_layouts": [
+        "checklist_card",
+        "info_blocks",
+        "matrix_compare"
+      ],
+      "recommended_careers": [
+        "careful_mom_dad",
+        "hr_admin",
+        "finance_acc",
+        "community_helper",
+        "teacher_list"
+      ],
+      "anti_pitfalls": [
+        "分清生育医疗费报销与生育津贴计算口径差异",
+        "各地新生儿追溯参保窗口(90天/当年)需提示核对本地细则",
+        "严禁吓唬新手爸妈买高溢价捆绑型儿童单"
+      ],
+      "is_food_track": false,
+      "bridge_mode": "soft_8_2"
+    },
+    {
+      "id": "2D_flex_work_retire_medicare",
+      "quadrant": "Q2_医保个税养老算账",
+      "label": "职场五险一金 · 灵活就业参保与父母退休医保补缴",
+      "short_label": "五险·灵活参保与退休补缴",
+      "evidence_summary": "22+21个实证号：五险一金中位阅读23.9万，灵活就业医保搜指25.8万(中位6.5万读)，退休医保供给仅817篇极低拥挤蓝海",
+      "core_promises": [
+        "算清离职空窗期灵活就业医保vs居民医保划算账、五险一金隐藏权益与跨城转移步骤",
+        "帮50-65岁临近退休父母测算职工医保最低缴费年限、一次性补缴vs延缴与城乡养老提档回本年数",
+        "拆解社保15/20/25年退休待遇差距、4050补贴申领与半退休前必须锁死的医疗安全垫"
+      ],
+      "topic_pillars": [
+        "五险一金回本用法",
+        "灵活就业vs居民医保",
+        "父母退休医保补缴年限",
+        "城乡养老提档测算"
+      ],
+      "allowed_layouts": [
+        "matrix_compare",
+        "split_vs",
+        "info_blocks",
+        "alert_closeup"
+      ],
+      "recommended_careers": [
+        "hr_admin",
+        "finance_acc",
+        "corp_pm_fire",
+        "accompany_child",
+        "data_engineer"
+      ],
+      "anti_pitfalls": [
+        "严禁推荐任何网上违规社保挂靠代缴",
+        "严禁夸大断缴1个月清零累计年限的假消息(累计年限不清零)",
+        "明确区分养老保险年限与医疗保险退休免缴年限是两本账"
+      ],
+      "is_food_track": false,
+      "bridge_mode": "soft_8_2"
+    },
+    {
+      "id": "2E_resident_chronic_medicare",
+      "quadrant": "Q2_医保个税养老算账",
+      "label": "400元居民医保 · 门诊统筹清零辟谣与慢特病/大病二次报销",
+      "short_label": "居民医保与慢特病大病报销",
+      "evidence_summary": "35个实证号：医保报销搜指环比暴涨+69.5%(中位16.1万读)，门诊慢特病与大病医保中位阅读2.8万~4.1万",
+      "core_promises": [
+        "用大白话讲透400元居民医保怎么在门诊报销不白交、年底统筹额度重置真相与断缴等待期新规",
+        "梳理高血压糖尿病等『门诊慢特病证』申领更高报销比例与大额住院触发大病二次报销门槛",
+        "对比职工医保与居民医保报销差距，帮普通家庭把国家基础医保吃透后再低成本补目录外缺口"
+      ],
+      "topic_pillars": [
+        "400元居民医保回本用法",
+        "个人账户vs门诊统筹重置",
+        "门诊慢特病认定攻略",
+        "大病医保二次报销边界"
+      ],
+      "allowed_layouts": [
+        "alert_closeup",
+        "split_vs",
+        "checklist_card",
+        "matrix_compare"
+      ],
+      "recommended_careers": [
+        "family_steward",
+        "community_helper",
+        "service_veteran",
+        "candid_planner",
+        "teacher_list",
+        "local_guide"
+      ],
+      "anti_pitfalls": [
+        "必注各地起付线与报销比例以当地医保官方口径为准",
+        "讲清大病医保报的是『目录内合规高额自付』，不含目录外全自费特药"
+      ],
+      "is_food_track": false,
+      "bridge_mode": "soft_8_2"
+    },
+    {
+      "id": "1A_claims_disclosure",
+      "quadrant": "Q1_家庭保障与理赔买方参谋",
+      "label": "健康告知带病核保边界 · 买方理赔证据链与特药留单",
+      "short_label": "健康告知与理赔避坑",
+      "evidence_summary": "41个实证号：结节复查正常是否告知单篇1.3万藏，脂肪肝未告知拒赔剖析8.5万读，直筛最高意向投保前人群",
+      "core_promises": [
+        "站在买方立场抠清健康告知『有问必答不问不答』字眼差异、结节小箭头正规智能核保路径",
+        "拆解公立医院普通部限制、院外特药直付事前审批、等待期规则与意外扭伤外力病历留单要点",
+        "用公开争议案例排清投保前和看诊结账时的隐藏暗坑，让每一份合同买得明白、赔得顺畅"
+      ],
+      "topic_pillars": [
+        "健康告知问法边界",
+        "结节三高正规智能核保",
+        "院外特药直付审批流程",
+        "意外与急诊三单留存"
+      ],
+      "allowed_layouts": [
+        "alert_closeup",
+        "split_vs",
+        "checklist_card",
+        "matrix_compare"
+      ],
+      "recommended_careers": [
+        "legal_claims",
+        "candid_planner",
+        "checkup_guide",
+        "data_engineer",
+        "service_veteran"
+      ],
+      "anti_pitfalls": [
+        "必须坚持依法如实告知与正规智能/人工核保，严禁任何漏报侥幸导向",
+        "严禁编造本人亲办虚假案件；突发不适必须提示第一时间就医"
+      ],
+      "is_food_track": false,
+      "bridge_mode": "soft_8_2"
+    },
+    {
+      "id": "1B_parents_huiminbao_ltc",
+      "quadrant": "Q1_家庭保障与理赔买方参谋",
+      "label": "50-75岁父母保障取舍 · 惠民保横评 · 防癌医疗与长护险",
+      "short_label": "父母配险·惠民保与长护险",
+      "evidence_summary": "50个实证号：长期护理险中位2.69万读，父母保险广告率仅29.4%，手写父母配置单与20城惠民保横评收藏率极强",
+      "core_promises": [
+        "按50-75岁父母真实年龄和三高结节状况，画清百万医疗、防癌医疗、当地惠民保与老人意外取舍线",
+        "拉表横评本地惠民保免赔额与特药边界，解读『第六险』长期护理险与税优护理保障护工费兜底",
+        "帮工薪三明治家庭避开中老年保费倒挂坑，用几百到千把块搭好父母大病与摔伤骨折防护网"
+      ],
+      "topic_pillars": [
+        "惠民保vs百万医疗vs防癌医疗",
+        "50-75岁父母按体检分流配险",
+        "长期护理险与护工费预案",
+        "老人意外骨折津贴挑选"
+      ],
+      "allowed_layouts": [
+        "checklist_card",
+        "matrix_compare",
+        "editorial_diagram",
+        "alert_closeup"
+      ],
+      "recommended_careers": [
+        "accompany_child",
+        "candid_planner",
+        "data_engineer",
+        "elder_social_worker",
+        "finance_acc",
+        "local_guide"
+      ],
+      "anti_pitfalls": [
+        "严禁诱导健康异常或高龄老人退掉惠民保导致裸奔",
+        "禁用卡通盾牌卖货海报，统一采用买方手写单或算账对比表"
+      ],
+      "is_food_track": false,
+      "bridge_mode": "soft_8_2"
+    },
+    {
+      "id": "1C_kids_protection_order",
+      "quadrant": "Q1_家庭保障与理赔买方参谋",
+      "label": "新手爸妈少儿保障4步优先级 · 学平险衔接与小指标核保",
+      "short_label": "少儿保障顺序与学平险",
+      "evidence_summary": "24个实证号(与2C少儿医保45号互通)：成分党宝妈讲儿童配险顺序单篇6283赞/1086藏，学平险搜指17.0万(广告仅5.9%)",
+      "core_promises": [
+        "用顺序思维帮新手爸妈排清『少儿医保→学平险/百元意外→医疗→少儿重疾』4步千元配置逻辑",
+        "客观对比学校100元学平险与商业医疗险的报销缺口，帮年轻父母砍掉高溢价返还捆绑全家桶",
+        "科普新生儿生理性黄疸、卵圆孔未闭等常见出院小指标按期复查达标后的正规核保常识"
+      ],
+      "topic_pillars": [
+        "宝宝保障4步先后顺序",
+        "100元学平险优缺点衔接",
+        "少儿配险3大花冤枉钱误区",
+        "新生儿常见指标复查核保"
+      ],
+      "allowed_layouts": [
+        "info_blocks",
+        "matrix_compare",
+        "checklist_card"
+      ],
+      "recommended_careers": [
+        "careful_mom_dad",
+        "ingredient_nerd",
+        "data_engineer",
+        "teacher_list",
+        "candid_planner"
+      ],
+      "anti_pitfalls": [
+        "严禁虚构自家孩子生重病住院假故事",
+        "避开买量封锁词直球推销，标题锚定报销优先级与防捆绑省钱"
+      ],
+      "is_food_track": false,
+      "bridge_mode": "soft_8_2"
+    },
+    {
+      "id": "1D_policy_audit_rates_veteran",
+      "quadrant": "Q1_家庭保障与理赔买方参谋",
+      "label": "家庭存量保单年检表 · 银行定存利率实测与坦诚买方规划",
+      "short_label": "老保单年检与稳健利率算账",
+      "evidence_summary": "60个实证号：13家银行定存利率对比、老保单防失效检视、坦诚实战老兵借400元居保与退税切入连出14万~19万读爆帖",
+      "core_promises": [
+        "教存量保单家庭做『一页保单盘点表』，排查报销型买重白交钱、扣款卡换号停效与顶梁柱保额缺口",
+        "实测对比各大银行定存、国债与5年以上长期锁利工具的真实IRR单复利与提前支取流动性红线",
+        "坚持不推噱头爆款的坦诚买方立场，帮25-45岁职场人和小家庭花最少预算搭齐第一套兜底防线"
+      ],
+      "topic_pillars": [
+        "家庭老保单4项防失效年检",
+        "哪些险买重白交vs可叠加赔",
+        "银行定存利率实测对比",
+        "年轻职场人千元首套底牌"
+      ],
+      "allowed_layouts": [
+        "matrix_compare",
+        "editorial_diagram",
+        "alert_closeup",
+        "checklist_card"
+      ],
+      "recommended_careers": [
+        "candid_planner",
+        "bank_teller",
+        "finance_acc",
+        "data_engineer",
+        "corp_pm_fire",
+        "family_steward"
+      ],
+      "anti_pitfalls": [
+        "严禁盲目劝人退保老保单(必提示现金价值亏损与重过等待期风险)",
+        "严禁将长期储蓄险等同于银行存款或隐瞒前期锁定期"
+      ],
+      "is_food_track": false,
+      "bridge_mode": "soft_8_2"
+    },
+    {
+      "id": "3A_checkup_nodule_calm",
+      "quadrant": "Q3_贴近疾病体检就医与照护",
+      "label": "体检报告小箭头大白话 · 三大结节幽门去恐慌归档与父母早筛加项",
+      "short_label": "体检小箭头·结节与父母早筛",
+      "evidence_summary": "72个非医生实证号：乳腺结节搜指110.7万/肺结节62.7万/脂肪肝58.6万/甲结节48.3万(广告仅11%~23%，自然流中位4.3万~6.8万读)",
+      "core_promises": [
+        "非诊疗视角把体检单高频小箭头、结节1-3类分级字面意思和幽门螺杆菌分餐复查周期翻成大白话",
+        "帮子女给50-70岁爸妈划掉体检凑数鸡肋项、加上心脑肺胃肠真早筛项，并提醒投保等待期先后顺序",
+        "建立历年体检报告归档复查习惯，讲清轻度指标恢复正常后保存复查报告对正规核保的价值"
+      ],
+      "topic_pillars": [
+        "体检单常见吓人词字面科普",
+        "结节1-3类复查时间与归档",
+        "35+/55+体检必加真早筛项",
+        "体检与保障等待期先后顺序"
+      ],
+      "allowed_layouts": [
+        "info_blocks",
+        "checklist_card",
+        "matrix_compare",
+        "split_vs"
+      ],
+      "recommended_careers": [
+        "checkup_guide",
+        "pharmacy_nurse_adj",
+        "accompany_child",
+        "metabolic_manager",
+        "teacher_list",
+        "data_engineer"
+      ],
+      "anti_pitfalls": [
+        "严禁代替医生判断良恶性或开处方药，禁用具体医院科室推荐",
+        "严禁模仿晚期患者发惊悚求助帖(有读无粉且违规)；严禁任何隐瞒记录逆选择引导"
+      ],
+      "is_food_track": false,
+      "bridge_mode": "soft_8_2"
+    },
+    {
+      "id": "3B_three_highs_metabolic_diet",
+      "quadrant": "Q3_贴近疾病体检就医与照护",
+      "label": "三高血脂尿酸控糖三餐逆转 · 伪粗粮避雷与慢病日常管理",
+      "short_label": "三高控糖脂肪肝饮食管理",
+      "evidence_summary": "43个实证号：高血压饮食中位4.49万读(单篇2111藏)，脂肪肝中位6.75万读，蒲公英控糖赛道粉中位仅2.77万最易出黑马",
+      "core_promises": [
+        "针对血压、血脂、尿酸和餐后血糖临界人群，用左右食物对比拆穿高钠高果糖与伪粗粮刺客",
+        "输出不挨饿的外食稳糖进餐顺序、中年应酬减负吃法与中老年控三高防肌少优质蛋白一日食谱",
+        "结合季度体检复查对比，顺手普及三高慢病门诊报销认证与带小箭头人群可配的防癌惠民保障"
+      ],
+      "topic_pillars": [
+        "外食稳糖稳脂替换公式",
+        "伪粗粮与高果糖尿酸刺客",
+        "三高长辈防肌少一日食谱",
+        "轻度脂肪肝3个月复查计划"
+      ],
+      "allowed_layouts": [
+        "split_vs",
+        "info_blocks",
+        "matrix_compare"
+      ],
+      "recommended_careers": [
+        "nutritionist_care",
+        "metabolic_manager",
+        "ingredient_nerd",
+        "careful_mom_dad",
+        "elder_social_worker"
+      ],
+      "anti_pitfalls": [
+        "严禁声称任何食疗/食材可替代降压降糖药物停药",
+        "避开『尿酸高』保健品广告话术，严禁推销排酸茶/护肝片"
+      ],
+      "is_food_track": false,
+      "bridge_mode": "soft_8_2"
+    },
+    {
+      "id": "3C_accompany_bill_elder_safety",
+      "quadrant": "Q3_贴近疾病体检就医与照护",
+      "label": "一线看病陪诊少跑腿 · 住院结算发票拆解与高龄父母防摔适老",
+      "short_label": "医院陪诊·看病账单与父母防摔",
+      "evidence_summary": "46个实证号：照顾老人中位12.84万读(广告仅8.8%)，看病报销中位8.92万读，陪诊员整理大病6笔补助低粉高藏",
+      "core_promises": [
+        "整理陪爸妈去大医院初诊准备5件套、异地急诊出院必印4张报销单据与大病5重报销垫付通道",
+        "拆解住院结算单『起付线、甲乙丙类与院外自费』结构，讲透为什么说报80%实际自己还掏一万多",
+        "提供百元级老人卫生间防摔适老改造清单、分装药盒防漏吃防直播间神药骗局与长护补贴指南"
+      ],
+      "topic_pillars": [
+        "出院必印4张报销单据",
+        "住院发票甲乙丙类自费拆解",
+        "大病5笔法定报销与商保垫付",
+        "老人卫生间300元防摔适老改造"
+      ],
+      "allowed_layouts": [
+        "checklist_card",
+        "matrix_compare",
+        "alert_closeup",
+        "info_blocks"
+      ],
+      "recommended_careers": [
+        "hospital_escort",
+        "accompany_child",
+        "elder_social_worker",
+        "pharmacy_nurse_adj",
+        "service_veteran",
+        "local_guide"
+      ],
+      "anti_pitfalls": [
+        "严禁做黄牛倒号或推荐特定医院科室揽客",
+        "严禁伪造虚假红章医院收费单据(示意账单须标明测算示例或100%脱敏)"
+      ],
+      "is_food_track": false,
+      "bridge_mode": "soft_8_2"
+    },
+    {
+      "id": "3D_sports_injury_emergency_rehab",
+      "quadrant": "Q3_贴近疾病体检就医与照护",
+      "label": "久坐体态护膝防伤 · 运动外伤拍片与突发急诊疫苗留单",
+      "short_label": "护膝防伤与突发急诊留单",
+      "evidence_summary": "51个实证号：蒲公英运动康复/护膝赛道阅读中位数高达2.37万(全场第1)，互动率4.84%，直连意外医疗与理疗报销",
+      "core_promises": [
+        "给久坐办公族和跑步球类爱好者画清腰酸膝响红绿灯、大体重低冲击护膝法与急性扭伤冷敷黄金窗",
+        "整理滑雪徒步摔伤、猫抓狗咬打疫苗、半夜急性肠胃急诊的正确处理与结账必留3张报销单据",
+        "提醒突发运动扭伤拍核磁看诊时如实陈述外力经过，避免误记为陈旧劳损导致意外医疗报销卡壳"
+      ],
+      "topic_pillars": [
+        "急性扭伤48h冷敷vs热敷误区",
+        "腰酸膝响生理vs就医红绿灯",
+        "滑雪运动与疫苗急诊必留3单",
+        "外伤拍片如实讲清外力防拒赔"
+      ],
+      "allowed_layouts": [
+        "editorial_diagram",
+        "alert_closeup",
+        "checklist_card",
+        "split_vs"
+      ],
+      "recommended_careers": [
+        "sports_rehab",
+        "service_veteran",
+        "pharmacy_nurse_adj",
+        "teacher_list",
+        "office_survivor"
+      ],
+      "anti_pitfalls": [
+        "严禁指导严重韧带/骨骼损伤自行复位，必须提示及时拍片就医",
+        "严禁传授烫伤涂牙膏、憋气测血压等危险民间偏方"
+      ],
+      "is_food_track": false,
+      "bridge_mode": "soft_8_2"
+    },
+    {
+      "id": "3E_real_lived_care_recovery",
+      "quadrant": "Q3_贴近疾病体检就医与照护",
+      "label": "【真人亲历连载】孕产住院实账 · 儿科视力陪护 · 术后康复与慢病父母照护",
+      "short_label": "本人/家属真实康复与照护纪实",
+      "evidence_summary": "67个P6实证号+宝宝住院(中位7.5万读)：双时间点真实复盘(第1周→第8周/建档→出院)带真实花费报销账单信任度最高",
+      "requires_real_experience": true,
+      "core_promises": [
+        "依托本人或家庭真实经历，按双时间点连载孕产住院3天报销实账、宝宝住院收纳或儿童大户外护眼复查",
+        "如实记录全家为消掉脂肪肝/血糖小箭头改造家常三餐、或运动骨折术后按周康复与意外医保报销明细",
+        "真诚不卖惨地分享照顾家中慢病/半失能长辈的陪床护工真实开销、适老辅具实测与长护兜底感悟"
+      ],
+      "topic_pillars": [
+        "双时间点真实恢复/复查对比",
+        "住院陪床极简救命物品清单",
+        "真实总花费与医保商保报销实账",
+        "过来人劝退的智商税弯路"
+      ],
+      "allowed_layouts": [
+        "split_vs",
+        "checklist_card",
+        "matrix_compare",
+        "info_blocks"
+      ],
+      "recommended_careers": [
+        "lived_maternal_mom",
+        "lived_kids_care_parent",
+        "lived_elder_caregiver",
+        "lived_rehab_metabolic"
+      ],
+      "anti_pitfalls": [
+        "【最高合规锁】仅限本人或直系家人确有对应真实经历者解锁选用！严禁无经历人员虚构患病住院故事",
+        "严禁承诺他人照做必痊愈或推荐儿童/慢病处方药剂量"
+      ],
+      "is_food_track": false,
+      "bridge_mode": "soft_8_2"
+    },
+    {
+      "id": "4A_ingredient_worker_bridge",
+      "quadrant": "Q4_大健康宽口8:2软桥接",
+      "label": "配料表热量刺客较真 · 脆皮打工人惜命清单与全热点生活算账",
+      "short_label": "配料较真与打工人惜命算账",
+      "evidence_summary": "190+大健康实证号：营养成分达人商业报价中位¥1万最高，懒人养生阅中位3.81万，刘畅类民生观察阅中位25.2万",
+      "core_promises": [
+        "买吃喝日用必翻背面配料表与执行标准号，用直观热量/含糖等式拆穿网红健康刺客与养生智商税",
+        "把换季少遭罪、熬夜次日回血和晚11点低压力入睡缩成打工人零阻力一页清单，通吃各类民生热搜",
+        "坚持80%硬核生活避坑+20%顺手提醒打工人把年度体检加项、医保普通门诊统筹和看诊留单用回本"
+      ],
+      "topic_pillars": [
+        "外卖吃喝配料与热量等式",
+        "脆皮打工人换季/熬夜一页卡",
+        "热搜消费品执行标准防踩雷",
+        "工资条医保门诊福利回本用法"
+      ],
+      "allowed_layouts": [
+        "split_vs",
+        "info_blocks",
+        "alert_closeup",
+        "checklist_card"
+      ],
+      "recommended_careers": [
+        "ingredient_nerd",
+        "data_engineer",
+        "office_survivor",
+        "family_steward",
+        "teacher_list"
+      ],
+      "anti_pitfalls": [
+        "严禁点名拉踩具体合法商超品牌(统一用脱敏品类对比)",
+        "禁用AI羊皮纸+《黄帝内经》器官说教漫画；严禁只发一句熬夜情绪金句无干货SOP"
+      ],
+      "is_food_track": false,
+      "bridge_mode": "soft_8_2"
+    },
+    {
+      "id": "4B_warm_meal_budget_ledger",
+      "quadrant": "Q4_大健康宽口8:2软桥接",
+      "label": "中式节气暖胃一锅出 · 全周买菜精确预算单与家常食养",
+      "short_label": "节气暖胃餐与周买菜账单",
+      "evidence_summary": "87个实证号：蒲公英中式食养阅中位1.30万(互动率5.56%第1)，自有实验号98元/145元周下饭菜账单实测单篇涨粉86人",
+      "core_promises": [
+        "不啃冷沙拉，专注适合中国胃的下班15分钟热乎一锅出、节气平价温润汤水与少油下饭家常菜",
+        "每期附上分项金额闭合的整周菜场采购克重账单，帮上班族和三口之家吃得舒服、省下重油外卖钱",
+        "结合市场食品安全抽检通报教挑时令好食材，用规律热饭帮全家养好肠胃、少跑换季急诊"
+      ],
+      "topic_pillars": [
+        "百元内一周下饭菜+精确买菜单",
+        "天冷下班15分钟低卡一锅出",
+        "节气平价家常暖胃汤水",
+        "菜场时令好食材3招挑选"
+      ],
+      "allowed_layouts": [
+        "food_macro",
+        "recipe_dual",
+        "checklist_card"
+      ],
+      "recommended_careers": [
+        "market_chef",
+        "family_steward",
+        "nutritionist_care",
+        "office_survivor"
+      ],
+      "anti_pitfalls": [
+        "严禁白底绿框生食材抠图红黑榜(已证伪5赞死胡同)，封面须100%全画幅热气中式熟食实拍风",
+        "食养号严禁混发肿瘤/化疗/血脂等医疗疾病词防止人群标签污染暴跌"
+      ],
+      "is_food_track": true,
+      "bridge_mode": "stealth_9_1"
+    }
+  ],
+  "gene_pools": {
+    "life_stages": [
+      {
+        "id": "young_single_23_30",
+        "label": "23-30岁 职场打拼 / 独居青年",
+        "short": "职场青年",
+        "phrase_f": "坐班打拼的年轻女生",
+        "phrase_m": "职场搬砖的年轻老哥",
+        "requires_real_experience": false
+      },
+      {
+        "id": "newlywed_kids_27_38",
+        "label": "27-38岁 新婚备孕 / 一二胎宝妈奶爸",
+        "short": "有娃小家庭",
+        "phrase_f": "操心娃和家账的细心妈妈",
+        "phrase_m": "凡事替妻儿多想一步的靠谱奶爸",
+        "requires_real_experience": false
+      },
+      {
+        "id": "sandwich_pillar_32_46",
+        "label": "32-46岁 上有退休四老下有娃的三明治顶梁柱",
+        "short": "三明治顶梁柱",
+        "phrase_f": "上有退休爸妈下有娃的家庭主理姐",
+        "phrase_m": "上有四老下有小、预算花刀刃上的顶梁柱老哥",
+        "requires_real_experience": false
+      },
+      {
+        "id": "accompany_parents_28_48",
+        "label": "28-48岁 常帮退休/老家父母办手续看病的子女",
+        "short": "赡养父母子女",
+        "phrase_f": "常帮退休爸妈盯体检办医保的贴心闺女",
+        "phrase_m": "常替老家父母查政策跑手续的孝顺儿子",
+        "requires_real_experience": false
+      },
+      {
+        "id": "flex_fire_30_48",
+        "label": "30-48岁 自由职业 / 灵活就业 / 提前筹备养老",
+        "short": "灵活参保/筹备退休",
+        "phrase_f": "认真测算自由职业参保与退休安全垫的清醒姐姐",
+        "phrase_m": "深耕灵活参保与家庭长期安全垫的独立老哥",
+        "requires_real_experience": false
+      },
+      {
+        "id": "lived_maternal",
+        "label": "【真实亲历】本人刚经历孕产建档、分娩报销或哺乳恢复",
+        "short": "真实孕产过来人",
+        "phrase_f": "刚亲身走完建档产检到分娩报销全流程的过来人妈妈",
+        "phrase_m": "全程陪妻子跑完产检住院与生育报销办证的过来人奶爸",
+        "requires_real_experience": true
+      },
+      {
+        "id": "lived_kids_health",
+        "label": "【真实亲历】真实带娃死磕近视远视储备、敏宝或儿科住院陪护",
+        "short": "真实儿科陪护家长",
+        "phrase_f": "真实陪娃死磕远视储备与换季少跑医院的记录型妈妈",
+        "phrase_m": "真实陪娃做视力户外防控与整理儿科票据的记录型爸爸",
+        "requires_real_experience": true
+      },
+      {
+        "id": "lived_metabolic_rehab",
+        "label": "【真实亲历】本人或配偶亲历体检脂肪肝/三高小箭头逆转或运动骨折康复",
+        "short": "真实消箭头/康复者",
+        "phrase_f": "因体检小箭头真正动手带全家控糖消脂肪肝的行动派姐姐",
+        "phrase_m": "亲身经历体检亮箭头/运动受伤后一步步恢复复查的普通老哥",
+        "requires_real_experience": true
+      },
+      {
+        "id": "lived_elder_care",
+        "label": "【真实亲历】真实照顾家中慢病、术后住院陪床或半失能长辈",
+        "short": "真实长辈照护家属",
+        "phrase_f": "亲身经历照顾家里慢病康复长辈与病房陪床的普通家属",
+        "phrase_m": "常年帮老慢病父母管测量本、跑门诊与安排陪护的务实儿子",
+        "requires_real_experience": true
+      }
+    ],
+    "career_lenses": [
+      {
+        "id": "finance_acc",
+        "label": "财务 / 会计出身（看啥都先拉表算净省数字）",
+        "badge": "财务算账底色",
+        "cred": "做过多年企业财务会计、职业病是看啥都先拉表算净省"
+      },
+      {
+        "id": "cpa_tax",
+        "label": "审计 / 财税顾问功底（专抠政策隐藏退税与抵扣细则）",
+        "badge": "财税细则控",
+        "cred": "有财税审计功底、最擅长从政策文件里抠出合法省钱抵扣口子"
+      },
+      {
+        "id": "bank_teller",
+        "label": "银行 / 稳健金融背景（熟稔定存国债利率与资金流动性）",
+        "badge": "稳健利率对账派",
+        "cred": "熟悉银行定存利率与现金流管理、只认白纸黑字合同真收益"
+      },
+      {
+        "id": "hr_admin",
+        "label": "HR 人事 / 行政工会出身（门儿清五险一金、生育与离职衔接）",
+        "badge": "前HR人事底色",
+        "cred": "干过多年HR人事行政、对五险一金和离职生育福利门道烂熟于心"
+      },
+      {
+        "id": "legal_claims",
+        "label": "法务合同 / 理赔单据审核背景（证据链思维、专抠免责字眼）",
+        "badge": "条文证据链派",
+        "cred": "习惯用证据链和合同原文抠字眼、见过太多漏看一行字吃亏案例"
+      },
+      {
+        "id": "candid_planner",
+        "label": "坦诚不推爆款的多年保障条款实战派（明牌买方立场老兵）",
+        "badge": "坦诚条款实战派",
+        "cred": "深耕家庭保障条款与理赔实务多年、坚持不推噱头爆款只讲买方实话"
+      },
+      {
+        "id": "checkup_guide",
+        "label": "体检中心 / 健康档案管理周边经历（熟读指标字面常识非医生）",
+        "badge": "体检报告常识派",
+        "cred": "有过体检与健康档案整理周边经历、擅长把陌生指标名词翻成大白话"
+      },
+      {
+        "id": "pharmacy_nurse_adj",
+        "label": "药房 / 医务导诊 / 护理周边经历（懂看诊流程与留单门道）",
+        "badge": "看诊流程明白人",
+        "cred": "熟悉门诊检查预约与窗口留单规矩、平时亲友看病前都爱问一嘴"
+      },
+      {
+        "id": "hospital_escort",
+        "label": "一线陪诊跑腿老手（深知大医院挂号出入院与补助申请不易）",
+        "badge": "一线陪诊向导",
+        "cred": "常年跑一线医院陪诊办手续、把挂号检查与出院报销流程摸得透透的"
+      },
+      {
+        "id": "nutritionist_care",
+        "label": "公共营养 / 慢病膳食搭配背景（三高稳糖一日三餐定量实操）",
+        "badge": "公共营养搭配派",
+        "cred": "钻研公共营养与中老年慢病膳食搭配、主张靠家常三餐把指标稳住"
+      },
+      {
+        "id": "elder_social_worker",
+        "label": "养老服务 / 社区适老社工视角（熟知老人防摔辅具与长护补贴）",
+        "badge": "养老适老观察员",
+        "cred": "长期接触长辈养老照护与适老改造、懂老人护工成本和社区补贴申领"
+      },
+      {
+        "id": "sports_rehab",
+        "label": "跑步球类老手 / 运动体态防护达人（最懂护膝防伤与外伤拍片）",
+        "badge": "运动护膝老友",
+        "cred": "常年坚持跑步球类运动、最懂普通人怎么护膝防扭伤与外伤检查留单"
+      },
+      {
+        "id": "teacher_list",
+        "label": "老师 / 培训讲师出身（擅长把几十页绕口规则浓缩成一页板书卡）",
+        "badge": "一页板书清单控",
+        "cred": "以前带课讲惯了重点、再绕的政策条款都能拆成老人也能懂的3步卡"
+      },
+      {
+        "id": "data_engineer",
+        "label": "理工科 / 数据推算控（不听忽悠，喜欢推算没人细算的硬核对比表）",
+        "badge": "理工数据拆解派",
+        "cred": "典型的理工科数据脑、最讨厌模糊宣传，只相信拉表实测和公式推算"
+      },
+      {
+        "id": "corp_pm_fire",
+        "label": "大厂 / 外企资深职场人（重度SOP控，认真规划全家抗风险安全垫）",
+        "badge": "职场SOP规划控",
+        "cred": "职场打拼十来年的重度SOP控、习惯提前半年给全家做好抗风险预案"
+      },
+      {
+        "id": "local_guide",
+        "label": "扎根本城多年的同城办事活地图（熟门熟路本地医保社康与惠民保）",
+        "badge": "本城办事活地图",
+        "cred": "在本城生活工作多年、专门死磕本地医保档位、定点报销和本市惠民保细则"
+      },
+      {
+        "id": "community_helper",
+        "label": "街道社区 / 民生客户服务老熟人（专帮街坊长辈少跑冤枉路）",
+        "badge": "一线民生老熟人",
+        "cred": "做过多年一线家庭客户与社区便民服务、说话实在从不绕弯子"
+      },
+      {
+        "id": "ingredient_nerd",
+        "label": "死磕配料表与国标号的成分较真党（买啥都先翻背面看数据）",
+        "badge": "配料细则较真党",
+        "cred": "买吃喝日用必翻背面看配料表和执行标准号、专扒消费与健康智商税"
+      },
+      {
+        "id": "family_steward",
+        "label": "掌管全家老小账本与办证节点的家庭大管家（一分冤枉钱不白花）",
+        "badge": "家庭账本大管家",
+        "cred": "常年统筹一家老小缴费参保、年度体检和日常开支的精明家庭大管家"
+      },
+      {
+        "id": "accompany_child",
+        "label": "常陪60+退休爸妈查政策跑医院的孝心独生子女",
+        "badge": "孝心陪办子女",
+        "cred": "作为常陪退休爸妈办异地医保、查体检报告的子女，攒了一肚子防坑实操"
+      },
+      {
+        "id": "careful_mom_dad",
+        "label": "为给自家娃办证配保障熬夜做透功课的实证派宝妈/奶爸",
+        "badge": "功课派宝妈奶爸",
+        "cred": "曾为给自家娃办少儿医保和筛保障熬夜对比几十份细则的实证派家长"
+      },
+      {
+        "id": "metabolic_manager",
+        "label": "紧盯餐后血糖、血脂与尿酸波动的饮食自救实践派",
+        "badge": "稳糖稳脂实践派",
+        "cred": "长期研究外食控糖稳脂与体检复查归档、不搞苦行僧也能管住指标"
+      },
+      {
+        "id": "office_survivor",
+        "label": "怕麻烦但惜命的坐班打工人（专攒工位零成本续命与医保回本招）",
+        "badge": "脆皮惜命打工人",
+        "cred": "每天坐班八小时、专门研究低阻力回血小习惯与打工人五险福利怎么用回本"
+      },
+      {
+        "id": "market_chef",
+        "label": "会逛菜场算预算、下班15分钟做一锅热乎家常菜的烟火主理人",
+        "badge": "菜场烟火算账人",
+        "cred": "爱逛菜场算清买菜克重预算、专注做适合中国胃的低负担热乎家常饭"
+      },
+      {
+        "id": "lived_maternal_mom",
+        "label": "亲身打怪走完产检、住院分娩与生育津贴报销的过来人",
+        "badge": "孕产报销亲历者",
+        "cred": "亲身经历建档产检、住院生娃与申领生育津贴少儿医保的过来人",
+        "requires_real_experience": true
+      },
+      {
+        "id": "lived_kids_care_parent",
+        "label": "亲身陪娃做视力防控复查或经历儿科住院陪护的记录家长",
+        "badge": "儿科陪护亲历家长",
+        "cred": "真实记录陪娃防控远视储备、应对换季看诊与整理少儿报销票据的家长",
+        "requires_real_experience": true
+      },
+      {
+        "id": "lived_elder_caregiver",
+        "label": "亲身照顾家中慢病/术后康复长辈、算过护工辅具实账的家属",
+        "badge": "长辈照护亲历家属",
+        "cred": "亲身经历病房陪床与居家照顾慢病康复长辈、深知护工与医疗兜底分量的家属",
+        "requires_real_experience": true
+      },
+      {
+        "id": "lived_rehab_metabolic",
+        "label": "亲身经历体检脂肪肝/三高箭头饮食逆转或运动骨折术后康复者",
+        "badge": "康复/逆转亲历者",
+        "cred": "亲身走过从指标亮红灯/受伤拍片到按周复查恢复、算清报销实账的同路人",
+        "requires_real_experience": true
+      }
+    ],
+    "voice_skeletons": [
+      {
+        "id": "劝退算账派",
+        "label": "犀利防亏算账派（先算哪类人不划算劝退立信任，再给净省真招）",
+        "tone_style": "理性拆解",
+        "prompt_directive": "开篇先抛出反共识亏损账或先劝退不适合的人群立住买方公信力，中间用精确数字等式直算差额，结尾给一页对号入座自查表"
+      },
+      {
+        "id": "温和定心派",
+        "label": "温和托底过来人（不吓唬不焦虑，像靠谱哥姐把复杂事捋成定心丸）",
+        "tone_style": "温暖陪伴",
+        "prompt_directive": "语气温和平实像家里懂行的哥姐托底，严禁感叹号恐吓；先帮读者卸下焦虑，再按轻重缓急分3步讲清正规处理路径"
+      },
+      {
+        "id": "硬核横评派",
+        "label": "硬核拉表横评派（少废话直接摆参数对比表，优缺点摊在明面）",
+        "tone_style": "干货清单",
+        "prompt_directive": "开门见山零寒暄，直接按买方最关心的3-4个硬指标做横向优劣对比，明确写出适用边界与不适用人群"
+      },
+      {
+        "id": "红圈保姆派",
+        "label": "一线实操保姆派（专盯App/窗口哪一步容易漏勾开关、少带哪张纸）",
+        "tone_style": "干货清单",
+        "prompt_directive": "聚焦具体办事/看诊操作动线，点明『90%的人卡在哪一步开关或漏留哪张单据』，按第1步→第2步→第3步清晰拆解"
+      },
+      {
+        "id": "打工人嘴替",
+        "label": "轻快打工人嘴替（带一点搬砖自嘲与去羞耻感，只给零阻力省心招）",
+        "tone_style": "实在唠嗑",
+        "prompt_directive": "用打工人日常踩坑瞬间轻快自嘲切入，拒绝爹味说教，给出的替代动作必须低门槛好执行，顺手带出工资条医保权益"
+      },
+      {
+        "id": "坦诚老兵派",
+        "label": "坦诚实战老兵派（明牌不推噱头爆款，用多年踩坑经验讲透合同底线）",
+        "tone_style": "理性拆解",
+        "prompt_directive": "坦诚稳重不绕弯，站在帮老友审合同省冤枉钱的角度，先说国家医保福利怎么用足，再客观讲清商业条款哪行字最关键"
+      },
+      {
+        "id": "较真辟谣派",
+        "label": "反忽悠较真拆解派（专扒热搜传言与营销套路背后的二阶成本真相）",
+        "tone_style": "理性拆解",
+        "prompt_directive": "从热搜常见误解或网红套路反问切入，用公开检测标准、生理机理或官方条文去伪存真，落脚到省钱护身的买方动作"
+      },
+      {
+        "id": "时间线复盘",
+        "label": "双时间线真实记录派（按『第1阶段→复查/出院复盘』记实账与经验）",
+        "tone_style": "实在唠嗑",
+        "prompt_directive": "采用前后时间节点对照复盘叙事，平实列出哪些准备真顶用、哪些钱白花了、单据怎么留存报销，真诚克制不煽情"
+      }
+    ],
+    "org_default_cities": {
+      "总部": [
+        "上海",
+        "深圳",
+        "北京",
+        "全国通用"
+      ],
+      "北京": [
+        "北京"
+      ],
+      "上海": [
+        "上海"
+      ],
+      "广东": [
+        "广州",
+        "佛山",
+        "东莞",
+        "珠海"
+      ],
+      "深圳": [
+        "深圳"
+      ],
+      "江苏": [
+        "南京",
+        "苏州",
+        "无锡",
+        "常州"
+      ],
+      "浙江": [
+        "杭州",
+        "宁波",
+        "温州",
+        "嘉兴"
+      ],
+      "山东": [
+        "济南",
+        "青岛",
+        "烟台",
+        "潍坊"
+      ],
+      "四川": [
+        "成都",
+        "绵阳"
+      ],
+      "湖北": [
+        "武汉",
+        "宜昌"
+      ],
+      "河南": [
+        "郑州",
+        "洛阳"
+      ],
+      "福建": [
+        "福州",
+        "厦门",
+        "泉州"
+      ],
+      "湖南": [
+        "长沙",
+        "株洲"
+      ],
+      "安徽": [
+        "合肥",
+        "芜湖"
+      ],
+      "河北": [
+        "石家庄",
+        "唐山",
+        "保定"
+      ],
+      "陕西": [
+        "西安"
+      ],
+      "辽宁": [
+        "沈阳",
+        "大连"
+      ],
+      "重庆": [
+        "重庆"
+      ],
+      "天津": [
+        "天津"
+      ],
+      "江西": [
+        "南昌",
+        "赣州"
+      ],
+      "广西": [
+        "南宁",
+        "桂林"
+      ],
+      "云南": [
+        "昆明"
+      ],
+      "山西": [
+        "太原"
+      ],
+      "内蒙古": [
+        "呼和浩特",
+        "包头"
+      ],
+      "贵州": [
+        "贵阳",
+        "遵义"
+      ],
+      "海南": [
+        "海口",
+        "三亚"
+      ],
+      "西藏": [
+        "拉萨"
+      ]
+    }
+  },
+  "bio_structures": [
+    {
+      "id": "bio_s01_plain_career_contrast",
+      "style_name": "无表情纯干货反差式",
+      "lines": [
+        "{city_prefix}{cred_short}，{stage_short}",
+        "平时专抠：{p1}｜{p2}｜{p3}",
+        "{voice_motto}",
+        "所有测算按公开文件实算，有用的表顺手存"
+      ]
+    },
+    {
+      "id": "bio_s02_question_hook_tool",
+      "style_name": "痛点发问+交付承诺式",
+      "lines": [
+        "交了多年社保或做了体检，真遇到事却不知怎么用不吃亏？",
+        "我是{name_short}（{city_tag}{badge}），专把绕口规则拆成一页大白话",
+        "主攻：{p1} · {p2} · {p3}",
+        "（日常买方备忘参考，具体经办以当地官方最新口径为准）"
+      ]
+    },
+    {
+      "id": "bio_s03_emoji_four_pillars",
+      "style_name": "经典四行清爽清单式",
+      "lines": [
+        "👋 {city_prefix}{stage_phrase}，也是身边的{badge}",
+        "🔍 专注{p1}、{p2}",
+        "📋 顺手整理{p3}与少跑冤枉路的一页核对卡",
+        "❤️ 不制造焦虑不推噱头，只记家里真顶用的实在账"
+      ]
+    },
+    {
+      "id": "bio_s04_candid_redline_pledge",
+      "style_name": "买方三不原则立信式",
+      "lines": [
+        "⚖️ {city_prefix}{cred_short}",
+        "✅ 只站在掏钱买方立场：{p1} / {p2}",
+        "🚫 不吹网红噱头 · 不搞恐吓话术 · 先吃透国家福利再补缺口",
+        "🗂️ 置顶与合集按人群分好类了，签字或办事前提早翻一眼"
+      ]
+    },
+    {
+      "id": "bio_s05_diary_notebook_tone",
+      "style_name": "私人备忘手账连载式",
+      "lines": [
+        "📒 {name_short}的{city_tag}家庭防坑备忘本（持续更新中）",
+        "• 正在死磕：{p1} & {p2}",
+        "• 过往底色：{badge}｜{stage_short}",
+        "• 初衷：把自己熬夜查清的{p3}留档，帮同路人省时间省钱"
+      ]
+    },
+    {
+      "id": "bio_s06_local_city_specialist",
+      "style_name": "同城活地图锚定式",
+      "lines": [
+        "📍 坐标{city_must}｜{cred_short}",
+        "把咱{city_must}人关心的【{p1}】和【{p2}】讲透彻",
+        "顺带拆解{p3}，每一步容易漏的细节都给你标出来",
+        "同城打拼养家不容易，省下一笔是一笔"
+      ]
+    },
+    {
+      "id": "bio_s07_number_driven_geek",
+      "style_name": "硬核数据逻辑控式",
+      "lines": [
+        "📊 只信白纸黑字条文和拉表实算的{badge}",
+        "[{city_tag}{stage_short}] 拆解范围：{p1} / {p2} / {p3}",
+        "先算清哪类人完全不用花这笔钱，再给低成本替代解",
+        "有问题看笔记尾页速查卡，理性决策不当冤大头"
+      ]
+    },
+    {
+      "id": "bio_s08_warm_neighbor_elder_sister",
+      "style_name": "邻家托底吃定心丸式",
+      "lines": [
+        "🌿 {stage_phrase}，平时亲友遇到办事看诊都爱找我捋重点",
+        "把复杂的『{p1}』『{p2}』翻成连爸妈都能看懂的大字卡",
+        "附带记录{p3}，少自己吓自己、少花冤枉钱",
+        "愿每个小家庭都兜里有底、遇事不慌"
+      ]
+    },
+    {
+      "id": "bio_s09_worker_ally_anti_jargon",
+      "style_name": "打工人嘴替反黑话式",
+      "lines": [
+        "💼 {city_prefix}{badge}，专治各种看不懂的政策和合同黑话！",
+        "替没空扣细则的你盯紧：{p1} + {p2}",
+        "外加{p3}抄作业清单，点开30秒就能看懂核心结论",
+        "说人话不端着，觉得管用点个收藏防走丢～"
+      ]
+    },
+    {
+      "id": "bio_s10_family_shield_priority",
+      "style_name": "家庭防线先后顺序式",
+      "lines": [
+        "🏠 {city_prefix}{stage_phrase}",
+        "深信普通家庭抗风险讲究先后顺序：先吃透{p1}，再理清{p2}",
+        "发挥{badge}老本行，定期更新{p3}一页自查表",
+        "把辛苦挣的每一分预算都花在真刀刃上"
+      ]
+    },
+    {
+      "id": "bio_s11_checklist_obsessive",
+      "style_name": "重度一页纸SOP控式",
+      "lines": [
+        "🗂️ 重度一页纸SOP整理控｜{city_tag}{badge}",
+        "1️⃣ {p1}",
+        "2️⃣ {p2}",
+        "3️⃣ {p3}（去医院或办业务前打开对照打勾就行）"
+      ]
+    },
+    {
+      "id": "bio_s12_lived_companion_record",
+      "style_name": "同路人真实时间线式",
+      "lines": [
+        "📅 {city_prefix}{stage_phrase}",
+        "不灌鸡汤不卖惨，按时间线如实记录：{p1}与{p2}",
+        "同步攒下亲测省心的{p3}和报销留单实账",
+        "慢就是快，给遇到同样情况的朋友留份实在参考"
+      ]
+    },
+    {
+      "id": "bio_s13_anti_tax_debunker",
+      "style_name": "去伪存真防智商税式",
+      "lines": [
+        "🔍 最烦贩卖恐慌的营销套路｜{city_tag}{cred_short}",
+        "专扒：{p1}真相 · {p2}盲区 · {p3}",
+        "省下交智商税的几千块，足够把全家正经兜底配得明明白白",
+        "摆依据讲逻辑，欢迎较真指正"
+      ]
+    },
+    {
+      "id": "bio_s14_parent_child_bridge",
+      "style_name": "代际关怀家群转发式",
+      "lines": [
+        "🧓 专为家里有老人孩子的顶梁柱做功课｜{city_tag}{badge}",
+        "把{p1}、{p2}和{p3}做成字大清晰的一页图",
+        "方便你自己留存，也方便直接转进『相亲相爱一家人』群",
+        "父母少折腾、孩子有保障，日子才踏实"
+      ]
+    },
+    {
+      "id": "bio_s15_minimalist_three_tags",
+      "style_name": "极简高冷三行名片式",
+      "lines": [
+        "{city_tag}{badge} / {stage_short}",
+        "长期输出：{p1}｜{p2}｜{p3}",
+        "只讲买方大实话与合规实操，图文均附一页总结卡"
+      ]
+    },
+    {
+      "id": "bio_s16_mistake_avoider_guide",
+      "style_name": "少踩雷避坑词典式",
+      "lines": [
+        "⚠️ 很多家庭不是没交钱，是办手续和签字时漏看了关键一行字",
+        "我是{name_short}，结合{badge}经验专盯【{p1}】与【{p2}】",
+        "外加【{p3}】避坑指南（坐标{city_must}）",
+        "平时花1分钟看懂规则，急用时少跑三趟冤枉路"
+      ]
+    },
+    {
+      "id": "bio_s17_calculator_formula_style",
+      "style_name": "算盘等式直给式",
+      "lines": [
+        "🧮 {name_short}的算盘：{stage_short} × {badge}",
+        "公式 = 吃干抹净国家福利({p1}) + 科学规避隐形大坑({p2})",
+        "日常更新{p3}实测对比，拒绝一切云里雾里",
+        "关注我，做家里的明白账掌柜"
+      ]
+    },
+    {
+      "id": "bio_s18_qa_translator_desk",
+      "style_name": "亲友高频问答树洞式",
+      "lines": [
+        "💬 身边朋友总问我『这单怎么留、那项怎么报』，干脆开个号集中记下来",
+        "背景：{city_prefix}{cred_short}",
+        "常聊：{p1}、{p2}、{p3}",
+        "有共鸣的问题欢迎在首评对账交流"
+      ]
+    },
+    {
+      "id": "bio_s19_calm_health_archivist",
+      "style_name": "健康档案长期主义式",
+      "lines": [
+        "📂 把个人与家庭健康当成长期档案来打理的{city_tag}{badge}",
+        "关注：{p1} × {p2} × {p3}",
+        "不信偏方神药，只认科学复查、正规留单与提前锁好兜底网",
+        "长期主义生活记录，理性又松弛"
+      ]
+    },
+    {
+      "id": "bio_s20_practical_action_first",
+      "style_name": "低阻力行动派指南式",
+      "lines": [
+        "⚡ 不讲正确的废话，每篇只解决1个具体卡点｜{city_tag}{stage_short}",
+        "依托{badge}视角，持续拆解{p1}与{p2}",
+        "顺手附上{p3}可照抄路径",
+        "刷到哪张正好用得上，存下来照着办就完事了"
+      ]
+    }
+  ],
+  "visual_skins": [
+    {
+      "id": "skin_001_amber_oat_alert_closeup_hl_bar",
+      "palette_id": "amber_oat",
+      "cover_layout": "alert_closeup",
+      "accent_treatment": "单行荧光笔底纹高光"
+    },
+    {
+      "id": "skin_002_amber_oat_alert_closeup_pill_tag",
+      "palette_id": "amber_oat",
+      "cover_layout": "alert_closeup",
+      "accent_treatment": "撞色胶囊角标签"
+    },
+    {
+      "id": "skin_003_amber_oat_alert_closeup_underline_ink",
+      "palette_id": "amber_oat",
+      "cover_layout": "alert_closeup",
+      "accent_treatment": "手写双横线重点划记"
+    },
+    {
+      "id": "skin_004_amber_oat_alert_closeup_box_stamp",
+      "palette_id": "amber_oat",
+      "cover_layout": "alert_closeup",
+      "accent_treatment": "极简细框印章锚点"
+    },
+    {
+      "id": "skin_005_amber_oat_matrix_compare_hl_bar",
+      "palette_id": "amber_oat",
+      "cover_layout": "matrix_compare",
+      "accent_treatment": "单行荧光笔底纹高光"
+    },
+    {
+      "id": "skin_006_amber_oat_matrix_compare_pill_tag",
+      "palette_id": "amber_oat",
+      "cover_layout": "matrix_compare",
+      "accent_treatment": "撞色胶囊角标签"
+    },
+    {
+      "id": "skin_007_amber_oat_matrix_compare_underline_ink",
+      "palette_id": "amber_oat",
+      "cover_layout": "matrix_compare",
+      "accent_treatment": "手写双横线重点划记"
+    },
+    {
+      "id": "skin_008_amber_oat_matrix_compare_box_stamp",
+      "palette_id": "amber_oat",
+      "cover_layout": "matrix_compare",
+      "accent_treatment": "极简细框印章锚点"
+    },
+    {
+      "id": "skin_009_amber_oat_checklist_card_hl_bar",
+      "palette_id": "amber_oat",
+      "cover_layout": "checklist_card",
+      "accent_treatment": "单行荧光笔底纹高光"
+    },
+    {
+      "id": "skin_010_amber_oat_checklist_card_pill_tag",
+      "palette_id": "amber_oat",
+      "cover_layout": "checklist_card",
+      "accent_treatment": "撞色胶囊角标签"
+    },
+    {
+      "id": "skin_011_amber_oat_checklist_card_underline_ink",
+      "palette_id": "amber_oat",
+      "cover_layout": "checklist_card",
+      "accent_treatment": "手写双横线重点划记"
+    },
+    {
+      "id": "skin_012_amber_oat_checklist_card_box_stamp",
+      "palette_id": "amber_oat",
+      "cover_layout": "checklist_card",
+      "accent_treatment": "极简细框印章锚点"
+    },
+    {
+      "id": "skin_013_amber_oat_split_vs_hl_bar",
+      "palette_id": "amber_oat",
+      "cover_layout": "split_vs",
+      "accent_treatment": "单行荧光笔底纹高光"
+    },
+    {
+      "id": "skin_014_amber_oat_split_vs_pill_tag",
+      "palette_id": "amber_oat",
+      "cover_layout": "split_vs",
+      "accent_treatment": "撞色胶囊角标签"
+    },
+    {
+      "id": "skin_015_amber_oat_split_vs_underline_ink",
+      "palette_id": "amber_oat",
+      "cover_layout": "split_vs",
+      "accent_treatment": "手写双横线重点划记"
+    },
+    {
+      "id": "skin_016_amber_oat_split_vs_box_stamp",
+      "palette_id": "amber_oat",
+      "cover_layout": "split_vs",
+      "accent_treatment": "极简细框印章锚点"
+    },
+    {
+      "id": "skin_017_amber_oat_info_blocks_hl_bar",
+      "palette_id": "amber_oat",
+      "cover_layout": "info_blocks",
+      "accent_treatment": "单行荧光笔底纹高光"
+    },
+    {
+      "id": "skin_018_amber_oat_info_blocks_pill_tag",
+      "palette_id": "amber_oat",
+      "cover_layout": "info_blocks",
+      "accent_treatment": "撞色胶囊角标签"
+    },
+    {
+      "id": "skin_019_amber_oat_info_blocks_underline_ink",
+      "palette_id": "amber_oat",
+      "cover_layout": "info_blocks",
+      "accent_treatment": "手写双横线重点划记"
+    },
+    {
+      "id": "skin_020_amber_oat_info_blocks_box_stamp",
+      "palette_id": "amber_oat",
+      "cover_layout": "info_blocks",
+      "accent_treatment": "极简细框印章锚点"
+    },
+    {
+      "id": "skin_021_mist_teal_alert_closeup_hl_bar",
+      "palette_id": "mist_teal",
+      "cover_layout": "alert_closeup",
+      "accent_treatment": "单行荧光笔底纹高光"
+    },
+    {
+      "id": "skin_022_mist_teal_alert_closeup_pill_tag",
+      "palette_id": "mist_teal",
+      "cover_layout": "alert_closeup",
+      "accent_treatment": "撞色胶囊角标签"
+    },
+    {
+      "id": "skin_023_mist_teal_alert_closeup_underline_ink",
+      "palette_id": "mist_teal",
+      "cover_layout": "alert_closeup",
+      "accent_treatment": "手写双横线重点划记"
+    },
+    {
+      "id": "skin_024_mist_teal_alert_closeup_box_stamp",
+      "palette_id": "mist_teal",
+      "cover_layout": "alert_closeup",
+      "accent_treatment": "极简细框印章锚点"
+    },
+    {
+      "id": "skin_025_mist_teal_matrix_compare_hl_bar",
+      "palette_id": "mist_teal",
+      "cover_layout": "matrix_compare",
+      "accent_treatment": "单行荧光笔底纹高光"
+    },
+    {
+      "id": "skin_026_mist_teal_matrix_compare_pill_tag",
+      "palette_id": "mist_teal",
+      "cover_layout": "matrix_compare",
+      "accent_treatment": "撞色胶囊角标签"
+    },
+    {
+      "id": "skin_027_mist_teal_matrix_compare_underline_ink",
+      "palette_id": "mist_teal",
+      "cover_layout": "matrix_compare",
+      "accent_treatment": "手写双横线重点划记"
+    },
+    {
+      "id": "skin_028_mist_teal_matrix_compare_box_stamp",
+      "palette_id": "mist_teal",
+      "cover_layout": "matrix_compare",
+      "accent_treatment": "极简细框印章锚点"
+    },
+    {
+      "id": "skin_029_mist_teal_checklist_card_hl_bar",
+      "palette_id": "mist_teal",
+      "cover_layout": "checklist_card",
+      "accent_treatment": "单行荧光笔底纹高光"
+    },
+    {
+      "id": "skin_030_mist_teal_checklist_card_pill_tag",
+      "palette_id": "mist_teal",
+      "cover_layout": "checklist_card",
+      "accent_treatment": "撞色胶囊角标签"
+    },
+    {
+      "id": "skin_031_mist_teal_checklist_card_underline_ink",
+      "palette_id": "mist_teal",
+      "cover_layout": "checklist_card",
+      "accent_treatment": "手写双横线重点划记"
+    },
+    {
+      "id": "skin_032_mist_teal_checklist_card_box_stamp",
+      "palette_id": "mist_teal",
+      "cover_layout": "checklist_card",
+      "accent_treatment": "极简细框印章锚点"
+    },
+    {
+      "id": "skin_033_mist_teal_split_vs_hl_bar",
+      "palette_id": "mist_teal",
+      "cover_layout": "split_vs",
+      "accent_treatment": "单行荧光笔底纹高光"
+    },
+    {
+      "id": "skin_034_mist_teal_split_vs_pill_tag",
+      "palette_id": "mist_teal",
+      "cover_layout": "split_vs",
+      "accent_treatment": "撞色胶囊角标签"
+    },
+    {
+      "id": "skin_035_mist_teal_split_vs_underline_ink",
+      "palette_id": "mist_teal",
+      "cover_layout": "split_vs",
+      "accent_treatment": "手写双横线重点划记"
+    },
+    {
+      "id": "skin_036_mist_teal_split_vs_box_stamp",
+      "palette_id": "mist_teal",
+      "cover_layout": "split_vs",
+      "accent_treatment": "极简细框印章锚点"
+    },
+    {
+      "id": "skin_037_mist_teal_info_blocks_hl_bar",
+      "palette_id": "mist_teal",
+      "cover_layout": "info_blocks",
+      "accent_treatment": "单行荧光笔底纹高光"
+    },
+    {
+      "id": "skin_038_mist_teal_info_blocks_pill_tag",
+      "palette_id": "mist_teal",
+      "cover_layout": "info_blocks",
+      "accent_treatment": "撞色胶囊角标签"
+    },
+    {
+      "id": "skin_039_mist_teal_info_blocks_underline_ink",
+      "palette_id": "mist_teal",
+      "cover_layout": "info_blocks",
+      "accent_treatment": "手写双横线重点划记"
+    },
+    {
+      "id": "skin_040_mist_teal_info_blocks_box_stamp",
+      "palette_id": "mist_teal",
+      "cover_layout": "info_blocks",
+      "accent_treatment": "极简细框印章锚点"
+    },
+    {
+      "id": "skin_041_sage_linen_alert_closeup_hl_bar",
+      "palette_id": "sage_linen",
+      "cover_layout": "alert_closeup",
+      "accent_treatment": "单行荧光笔底纹高光"
+    },
+    {
+      "id": "skin_042_sage_linen_alert_closeup_pill_tag",
+      "palette_id": "sage_linen",
+      "cover_layout": "alert_closeup",
+      "accent_treatment": "撞色胶囊角标签"
+    },
+    {
+      "id": "skin_043_sage_linen_alert_closeup_underline_ink",
+      "palette_id": "sage_linen",
+      "cover_layout": "alert_closeup",
+      "accent_treatment": "手写双横线重点划记"
+    },
+    {
+      "id": "skin_044_sage_linen_alert_closeup_box_stamp",
+      "palette_id": "sage_linen",
+      "cover_layout": "alert_closeup",
+      "accent_treatment": "极简细框印章锚点"
+    },
+    {
+      "id": "skin_045_sage_linen_matrix_compare_hl_bar",
+      "palette_id": "sage_linen",
+      "cover_layout": "matrix_compare",
+      "accent_treatment": "单行荧光笔底纹高光"
+    },
+    {
+      "id": "skin_046_sage_linen_matrix_compare_pill_tag",
+      "palette_id": "sage_linen",
+      "cover_layout": "matrix_compare",
+      "accent_treatment": "撞色胶囊角标签"
+    },
+    {
+      "id": "skin_047_sage_linen_matrix_compare_underline_ink",
+      "palette_id": "sage_linen",
+      "cover_layout": "matrix_compare",
+      "accent_treatment": "手写双横线重点划记"
+    },
+    {
+      "id": "skin_048_sage_linen_matrix_compare_box_stamp",
+      "palette_id": "sage_linen",
+      "cover_layout": "matrix_compare",
+      "accent_treatment": "极简细框印章锚点"
+    },
+    {
+      "id": "skin_049_sage_linen_checklist_card_hl_bar",
+      "palette_id": "sage_linen",
+      "cover_layout": "checklist_card",
+      "accent_treatment": "单行荧光笔底纹高光"
+    },
+    {
+      "id": "skin_050_sage_linen_checklist_card_pill_tag",
+      "palette_id": "sage_linen",
+      "cover_layout": "checklist_card",
+      "accent_treatment": "撞色胶囊角标签"
+    },
+    {
+      "id": "skin_051_sage_linen_checklist_card_underline_ink",
+      "palette_id": "sage_linen",
+      "cover_layout": "checklist_card",
+      "accent_treatment": "手写双横线重点划记"
+    },
+    {
+      "id": "skin_052_sage_linen_checklist_card_box_stamp",
+      "palette_id": "sage_linen",
+      "cover_layout": "checklist_card",
+      "accent_treatment": "极简细框印章锚点"
+    },
+    {
+      "id": "skin_053_sage_linen_split_vs_hl_bar",
+      "palette_id": "sage_linen",
+      "cover_layout": "split_vs",
+      "accent_treatment": "单行荧光笔底纹高光"
+    },
+    {
+      "id": "skin_054_sage_linen_split_vs_pill_tag",
+      "palette_id": "sage_linen",
+      "cover_layout": "split_vs",
+      "accent_treatment": "撞色胶囊角标签"
+    },
+    {
+      "id": "skin_055_sage_linen_split_vs_underline_ink",
+      "palette_id": "sage_linen",
+      "cover_layout": "split_vs",
+      "accent_treatment": "手写双横线重点划记"
+    },
+    {
+      "id": "skin_056_sage_linen_split_vs_box_stamp",
+      "palette_id": "sage_linen",
+      "cover_layout": "split_vs",
+      "accent_treatment": "极简细框印章锚点"
+    },
+    {
+      "id": "skin_057_sage_linen_info_blocks_hl_bar",
+      "palette_id": "sage_linen",
+      "cover_layout": "info_blocks",
+      "accent_treatment": "单行荧光笔底纹高光"
+    },
+    {
+      "id": "skin_058_sage_linen_info_blocks_pill_tag",
+      "palette_id": "sage_linen",
+      "cover_layout": "info_blocks",
+      "accent_treatment": "撞色胶囊角标签"
+    },
+    {
+      "id": "skin_059_sage_linen_info_blocks_underline_ink",
+      "palette_id": "sage_linen",
+      "cover_layout": "info_blocks",
+      "accent_treatment": "手写双横线重点划记"
+    },
+    {
+      "id": "skin_060_sage_linen_info_blocks_box_stamp",
+      "palette_id": "sage_linen",
+      "cover_layout": "info_blocks",
+      "accent_treatment": "极简细框印章锚点"
+    },
+    {
+      "id": "skin_061_coral_cream_alert_closeup_hl_bar",
+      "palette_id": "coral_cream",
+      "cover_layout": "alert_closeup",
+      "accent_treatment": "单行荧光笔底纹高光"
+    },
+    {
+      "id": "skin_062_coral_cream_alert_closeup_pill_tag",
+      "palette_id": "coral_cream",
+      "cover_layout": "alert_closeup",
+      "accent_treatment": "撞色胶囊角标签"
+    },
+    {
+      "id": "skin_063_coral_cream_alert_closeup_underline_ink",
+      "palette_id": "coral_cream",
+      "cover_layout": "alert_closeup",
+      "accent_treatment": "手写双横线重点划记"
+    },
+    {
+      "id": "skin_064_coral_cream_alert_closeup_box_stamp",
+      "palette_id": "coral_cream",
+      "cover_layout": "alert_closeup",
+      "accent_treatment": "极简细框印章锚点"
+    },
+    {
+      "id": "skin_065_coral_cream_matrix_compare_hl_bar",
+      "palette_id": "coral_cream",
+      "cover_layout": "matrix_compare",
+      "accent_treatment": "单行荧光笔底纹高光"
+    },
+    {
+      "id": "skin_066_coral_cream_matrix_compare_pill_tag",
+      "palette_id": "coral_cream",
+      "cover_layout": "matrix_compare",
+      "accent_treatment": "撞色胶囊角标签"
+    },
+    {
+      "id": "skin_067_coral_cream_matrix_compare_underline_ink",
+      "palette_id": "coral_cream",
+      "cover_layout": "matrix_compare",
+      "accent_treatment": "手写双横线重点划记"
+    },
+    {
+      "id": "skin_068_coral_cream_matrix_compare_box_stamp",
+      "palette_id": "coral_cream",
+      "cover_layout": "matrix_compare",
+      "accent_treatment": "极简细框印章锚点"
+    },
+    {
+      "id": "skin_069_coral_cream_checklist_card_hl_bar",
+      "palette_id": "coral_cream",
+      "cover_layout": "checklist_card",
+      "accent_treatment": "单行荧光笔底纹高光"
+    },
+    {
+      "id": "skin_070_coral_cream_checklist_card_pill_tag",
+      "palette_id": "coral_cream",
+      "cover_layout": "checklist_card",
+      "accent_treatment": "撞色胶囊角标签"
+    },
+    {
+      "id": "skin_071_coral_cream_checklist_card_underline_ink",
+      "palette_id": "coral_cream",
+      "cover_layout": "checklist_card",
+      "accent_treatment": "手写双横线重点划记"
+    },
+    {
+      "id": "skin_072_coral_cream_checklist_card_box_stamp",
+      "palette_id": "coral_cream",
+      "cover_layout": "checklist_card",
+      "accent_treatment": "极简细框印章锚点"
+    },
+    {
+      "id": "skin_073_coral_cream_split_vs_hl_bar",
+      "palette_id": "coral_cream",
+      "cover_layout": "split_vs",
+      "accent_treatment": "单行荧光笔底纹高光"
+    },
+    {
+      "id": "skin_074_coral_cream_split_vs_pill_tag",
+      "palette_id": "coral_cream",
+      "cover_layout": "split_vs",
+      "accent_treatment": "撞色胶囊角标签"
+    },
+    {
+      "id": "skin_075_coral_cream_split_vs_underline_ink",
+      "palette_id": "coral_cream",
+      "cover_layout": "split_vs",
+      "accent_treatment": "手写双横线重点划记"
+    },
+    {
+      "id": "skin_076_coral_cream_split_vs_box_stamp",
+      "palette_id": "coral_cream",
+      "cover_layout": "split_vs",
+      "accent_treatment": "极简细框印章锚点"
+    },
+    {
+      "id": "skin_077_coral_cream_info_blocks_hl_bar",
+      "palette_id": "coral_cream",
+      "cover_layout": "info_blocks",
+      "accent_treatment": "单行荧光笔底纹高光"
+    },
+    {
+      "id": "skin_078_coral_cream_info_blocks_pill_tag",
+      "palette_id": "coral_cream",
+      "cover_layout": "info_blocks",
+      "accent_treatment": "撞色胶囊角标签"
+    },
+    {
+      "id": "skin_079_coral_cream_info_blocks_underline_ink",
+      "palette_id": "coral_cream",
+      "cover_layout": "info_blocks",
+      "accent_treatment": "手写双横线重点划记"
+    },
+    {
+      "id": "skin_080_coral_cream_info_blocks_box_stamp",
+      "palette_id": "coral_cream",
+      "cover_layout": "info_blocks",
+      "accent_treatment": "极简细框印章锚点"
+    },
+    {
+      "id": "skin_081_sand_walnut_alert_closeup_hl_bar",
+      "palette_id": "sand_walnut",
+      "cover_layout": "alert_closeup",
+      "accent_treatment": "单行荧光笔底纹高光"
+    },
+    {
+      "id": "skin_082_sand_walnut_alert_closeup_pill_tag",
+      "palette_id": "sand_walnut",
+      "cover_layout": "alert_closeup",
+      "accent_treatment": "撞色胶囊角标签"
+    },
+    {
+      "id": "skin_083_sand_walnut_alert_closeup_underline_ink",
+      "palette_id": "sand_walnut",
+      "cover_layout": "alert_closeup",
+      "accent_treatment": "手写双横线重点划记"
+    },
+    {
+      "id": "skin_084_sand_walnut_alert_closeup_box_stamp",
+      "palette_id": "sand_walnut",
+      "cover_layout": "alert_closeup",
+      "accent_treatment": "极简细框印章锚点"
+    },
+    {
+      "id": "skin_085_sand_walnut_matrix_compare_hl_bar",
+      "palette_id": "sand_walnut",
+      "cover_layout": "matrix_compare",
+      "accent_treatment": "单行荧光笔底纹高光"
+    },
+    {
+      "id": "skin_086_sand_walnut_matrix_compare_pill_tag",
+      "palette_id": "sand_walnut",
+      "cover_layout": "matrix_compare",
+      "accent_treatment": "撞色胶囊角标签"
+    },
+    {
+      "id": "skin_087_sand_walnut_matrix_compare_underline_ink",
+      "palette_id": "sand_walnut",
+      "cover_layout": "matrix_compare",
+      "accent_treatment": "手写双横线重点划记"
+    },
+    {
+      "id": "skin_088_sand_walnut_matrix_compare_box_stamp",
+      "palette_id": "sand_walnut",
+      "cover_layout": "matrix_compare",
+      "accent_treatment": "极简细框印章锚点"
+    },
+    {
+      "id": "skin_089_sand_walnut_checklist_card_hl_bar",
+      "palette_id": "sand_walnut",
+      "cover_layout": "checklist_card",
+      "accent_treatment": "单行荧光笔底纹高光"
+    },
+    {
+      "id": "skin_090_sand_walnut_checklist_card_pill_tag",
+      "palette_id": "sand_walnut",
+      "cover_layout": "checklist_card",
+      "accent_treatment": "撞色胶囊角标签"
+    },
+    {
+      "id": "skin_091_sand_walnut_checklist_card_underline_ink",
+      "palette_id": "sand_walnut",
+      "cover_layout": "checklist_card",
+      "accent_treatment": "手写双横线重点划记"
+    },
+    {
+      "id": "skin_092_sand_walnut_checklist_card_box_stamp",
+      "palette_id": "sand_walnut",
+      "cover_layout": "checklist_card",
+      "accent_treatment": "极简细框印章锚点"
+    },
+    {
+      "id": "skin_093_sand_walnut_split_vs_hl_bar",
+      "palette_id": "sand_walnut",
+      "cover_layout": "split_vs",
+      "accent_treatment": "单行荧光笔底纹高光"
+    },
+    {
+      "id": "skin_094_sand_walnut_split_vs_pill_tag",
+      "palette_id": "sand_walnut",
+      "cover_layout": "split_vs",
+      "accent_treatment": "撞色胶囊角标签"
+    },
+    {
+      "id": "skin_095_sand_walnut_split_vs_underline_ink",
+      "palette_id": "sand_walnut",
+      "cover_layout": "split_vs",
+      "accent_treatment": "手写双横线重点划记"
+    },
+    {
+      "id": "skin_096_sand_walnut_split_vs_box_stamp",
+      "palette_id": "sand_walnut",
+      "cover_layout": "split_vs",
+      "accent_treatment": "极简细框印章锚点"
+    },
+    {
+      "id": "skin_097_sand_walnut_info_blocks_hl_bar",
+      "palette_id": "sand_walnut",
+      "cover_layout": "info_blocks",
+      "accent_treatment": "单行荧光笔底纹高光"
+    },
+    {
+      "id": "skin_098_sand_walnut_info_blocks_pill_tag",
+      "palette_id": "sand_walnut",
+      "cover_layout": "info_blocks",
+      "accent_treatment": "撞色胶囊角标签"
+    },
+    {
+      "id": "skin_099_sand_walnut_info_blocks_underline_ink",
+      "palette_id": "sand_walnut",
+      "cover_layout": "info_blocks",
+      "accent_treatment": "手写双横线重点划记"
+    },
+    {
+      "id": "skin_100_sand_walnut_info_blocks_box_stamp",
+      "palette_id": "sand_walnut",
+      "cover_layout": "info_blocks",
+      "accent_treatment": "极简细框印章锚点"
+    },
+    {
+      "id": "skin_101_cloud_indigo_alert_closeup_hl_bar",
+      "palette_id": "cloud_indigo",
+      "cover_layout": "alert_closeup",
+      "accent_treatment": "单行荧光笔底纹高光"
+    },
+    {
+      "id": "skin_102_cloud_indigo_alert_closeup_pill_tag",
+      "palette_id": "cloud_indigo",
+      "cover_layout": "alert_closeup",
+      "accent_treatment": "撞色胶囊角标签"
+    },
+    {
+      "id": "skin_103_cloud_indigo_alert_closeup_underline_ink",
+      "palette_id": "cloud_indigo",
+      "cover_layout": "alert_closeup",
+      "accent_treatment": "手写双横线重点划记"
+    },
+    {
+      "id": "skin_104_cloud_indigo_alert_closeup_box_stamp",
+      "palette_id": "cloud_indigo",
+      "cover_layout": "alert_closeup",
+      "accent_treatment": "极简细框印章锚点"
+    },
+    {
+      "id": "skin_105_cloud_indigo_matrix_compare_hl_bar",
+      "palette_id": "cloud_indigo",
+      "cover_layout": "matrix_compare",
+      "accent_treatment": "单行荧光笔底纹高光"
+    },
+    {
+      "id": "skin_106_cloud_indigo_matrix_compare_pill_tag",
+      "palette_id": "cloud_indigo",
+      "cover_layout": "matrix_compare",
+      "accent_treatment": "撞色胶囊角标签"
+    },
+    {
+      "id": "skin_107_cloud_indigo_matrix_compare_underline_ink",
+      "palette_id": "cloud_indigo",
+      "cover_layout": "matrix_compare",
+      "accent_treatment": "手写双横线重点划记"
+    },
+    {
+      "id": "skin_108_cloud_indigo_matrix_compare_box_stamp",
+      "palette_id": "cloud_indigo",
+      "cover_layout": "matrix_compare",
+      "accent_treatment": "极简细框印章锚点"
+    },
+    {
+      "id": "skin_109_cloud_indigo_checklist_card_hl_bar",
+      "palette_id": "cloud_indigo",
+      "cover_layout": "checklist_card",
+      "accent_treatment": "单行荧光笔底纹高光"
+    },
+    {
+      "id": "skin_110_cloud_indigo_checklist_card_pill_tag",
+      "palette_id": "cloud_indigo",
+      "cover_layout": "checklist_card",
+      "accent_treatment": "撞色胶囊角标签"
+    },
+    {
+      "id": "skin_111_cloud_indigo_checklist_card_underline_ink",
+      "palette_id": "cloud_indigo",
+      "cover_layout": "checklist_card",
+      "accent_treatment": "手写双横线重点划记"
+    },
+    {
+      "id": "skin_112_cloud_indigo_checklist_card_box_stamp",
+      "palette_id": "cloud_indigo",
+      "cover_layout": "checklist_card",
+      "accent_treatment": "极简细框印章锚点"
+    },
+    {
+      "id": "skin_113_cloud_indigo_split_vs_hl_bar",
+      "palette_id": "cloud_indigo",
+      "cover_layout": "split_vs",
+      "accent_treatment": "单行荧光笔底纹高光"
+    },
+    {
+      "id": "skin_114_cloud_indigo_split_vs_pill_tag",
+      "palette_id": "cloud_indigo",
+      "cover_layout": "split_vs",
+      "accent_treatment": "撞色胶囊角标签"
+    },
+    {
+      "id": "skin_115_cloud_indigo_split_vs_underline_ink",
+      "palette_id": "cloud_indigo",
+      "cover_layout": "split_vs",
+      "accent_treatment": "手写双横线重点划记"
+    },
+    {
+      "id": "skin_116_cloud_indigo_split_vs_box_stamp",
+      "palette_id": "cloud_indigo",
+      "cover_layout": "split_vs",
+      "accent_treatment": "极简细框印章锚点"
+    },
+    {
+      "id": "skin_117_cloud_indigo_info_blocks_hl_bar",
+      "palette_id": "cloud_indigo",
+      "cover_layout": "info_blocks",
+      "accent_treatment": "单行荧光笔底纹高光"
+    },
+    {
+      "id": "skin_118_cloud_indigo_info_blocks_pill_tag",
+      "palette_id": "cloud_indigo",
+      "cover_layout": "info_blocks",
+      "accent_treatment": "撞色胶囊角标签"
+    },
+    {
+      "id": "skin_119_cloud_indigo_info_blocks_underline_ink",
+      "palette_id": "cloud_indigo",
+      "cover_layout": "info_blocks",
+      "accent_treatment": "手写双横线重点划记"
+    },
+    {
+      "id": "skin_120_cloud_indigo_info_blocks_box_stamp",
+      "palette_id": "cloud_indigo",
+      "cover_layout": "info_blocks",
+      "accent_treatment": "极简细框印章锚点"
+    }
+  ],
+  "sample_cards": [
+    {
+      "id": "q2_f_tax_pension_calculator",
+      "quadrant": "Q2_医保个税养老算账",
+      "sub_niche": "2A_个税退税与税优抵扣精算",
+      "gender": "female",
+      "age_band": "28-40",
+      "life_stage": "前财务/精打细算职场姐",
+      "style_tag": "退税算账明白姐",
+      "voice_tag": "数字直算 · 先劝退再给省钱真招",
+      "requires_real_experience": false,
+      "recommended_palette": "amber_oat",
+      "recommended_cover_layout": "alert_closeup",
+      "positioning": "做过财务、看啥都先拉表格算净省金额的实在姐姐，专门拆解年底个税专项抵扣、个人养老金不同税率档划算账与家庭税优健康保障省钱门道",
+      "nickname_templates": [
+        "{名}算明白账",
+        "{名}的省钱账本",
+        "财务姐{名}聊抵扣"
+      ],
+      "bio_lines": [
+        "🧮 爱抠细则条文的财务底色算账姐",
+        "📌 算清个税退税 · 养老金抵扣 · 家庭省钱硬窗口",
+        "🗂️ 不听口头忽悠，所有划算账只看净省数字",
+        "❤️ 关键节点不漏办，一页自查卡顺手存"
+      ],
+      "hotspot_demos": [
+        {
+          "hotspot": "年底个人养老金12000元抵税热潮",
+          "demo_title": "月底前别盲交个人养老金！这档税率净省0元",
+          "angle_note": "先算清3%领取税劝退免税档立信任，顺带点出可给家人投保抵本人个税的2400元税优健康保障口子"
+        },
+        {
+          "hotspot": "年度个税汇算清缴开启",
+          "demo_title": "别只填房贷房租！这3项家庭抵扣很多人年年漏填",
+          "angle_note": "大字清单列出大病医疗、赡养老人与税优识别码填写位置"
+        }
+      ],
+      "match_tags": [
+        "女",
+        "医保个税算账",
+        "财务会计底色",
+        "犀利算账",
+        "大字备忘卡"
+      ],
+      "anti_pitfalls": [
+        "严禁直球发产品收益宣传海报",
+        "必须标明税率档位适用前提"
+      ],
+      "benchmark_refs": [
+        "芸芸来了(25.4万读/29.1%赞转粉)",
+        "赵姐进阶保险(19.5万读/5742藏)",
+        "财税顾问小燕"
+      ],
+      "mother_track_id": "2A_tax_pension",
+      "default_life_stage_id": "newlywed_kids_27_38",
+      "default_career_lens_id": "finance_acc",
+      "default_voice_skeleton_id": "劝退算账派"
+    },
+    {
+      "id": "q2_f_cpa_cross_border_medicare",
+      "quadrant": "Q2_医保个税养老算账",
+      "sub_niche": "2A_CPA跨界家庭医保与大病退税",
+      "gender": "female",
+      "age_band": "28-42",
+      "life_stage": "注册会计师/税务财务硬核白领",
+      "style_tag": "CPA跨界算账姐",
+      "voice_tag": "专业证书公信力 · 抠出政策隐藏退税红包",
+      "requires_real_experience": false,
+      "recommended_palette": "cloud_indigo",
+      "recommended_cover_layout": "matrix_compare",
+      "positioning": "有财会专业功底的中年搬砖姐姐，最擅长把家庭看病自费大病医疗个税专项扣除、跨省共济给老家父母看病和年度税优额度一分不漏地算回来",
+      "nickname_templates": [
+        "{名}的财税民生账",
+        "会计姐{名}算医保",
+        "{名}不迷茫账本"
+      ],
+      "bio_lines": [
+        "📊 财会功底搬砖人，专抠政策里普通人漏领的红包",
+        "🏥 看病自费大病个税抵扣 · 老家父母来沪京异地共济",
+        "🧾 用做账的严谨帮你核对每一笔家庭社保与保障支出",
+        "❤️ 不接烂广，干货卡片记得存进收藏夹"
+      ],
+      "hotspot_demos": [
+        {
+          "hotspot": "年度个税App『大病医疗』专项附加扣除开放",
+          "demo_title": "退钱了！原来个税『大病医疗』不是得大病才能扣，住院自费超这数就行",
+          "angle_note": "教查国家医保服务平台年度个人自付超1.5万元部分申请夫妻或子女代扣退税"
+        },
+        {
+          "hotspot": "老家父母来一线城市看病费用结算",
+          "demo_title": "老家父母来城里看病，这样绑儿女医保共济+备案少掏几千块",
+          "angle_note": "财会流程图拆解异地备案与亲情共济支付先后顺序"
+        }
+      ],
+      "match_tags": [
+        "女",
+        "医保个税算账",
+        "财务会计底色",
+        "理性数据",
+        "一页对比表"
+      ],
+      "anti_pitfalls": [
+        "严禁提供虚假票据抵税违规建议，一切基于国家医保App官方推送数据"
+      ],
+      "benchmark_refs": [
+        "小C不迷茫(CPA+CTA/432粉4.2万读/1541藏)",
+        "吃吃喝喝白相相(大病退税6.35万读)",
+        "财华初众(1141藏)"
+      ],
+      "mother_track_id": "2A_tax_pension",
+      "default_life_stage_id": "sandwich_pillar_32_46",
+      "default_career_lens_id": "cpa_tax",
+      "default_voice_skeleton_id": "硬核横评派"
+    },
+    {
+      "id": "q2_m_tax_family_planner",
+      "quadrant": "Q2_医保个税养老算账",
+      "sub_niche": "2A_个税退税与税优抵扣精算",
+      "gender": "male",
+      "age_band": "30-45",
+      "life_stage": "已婚有娃/家庭账房先生",
+      "style_tag": "精算省钱奶爸",
+      "voice_tag": "理性表格控 · 家庭现金流守门员",
+      "requires_real_experience": false,
+      "recommended_palette": "cloud_indigo",
+      "recommended_cover_layout": "matrix_compare",
+      "positioning": "习惯把家里每一笔固定开支算透的理工科奶爸，结合政策窗口用一页对比表讲清个税档位、五险一金隐藏福利与全家保障低成本补齐方案",
+      "nickname_templates": [
+        "{名}精算家庭账",
+        "{名}爸的省钱表",
+        "{名}拆解钱袋子"
+      ],
+      "bio_lines": [
+        "👋 凡事习惯拉表算清隐形成本的理工奶爸",
+        "📊 个税档位速算 · 社保隐藏福利 · 家庭支出减负",
+        "📋 把几十页政策浓缩成3分钟看懂的一页表",
+        "❤️ 挣钱不易，帮普通家庭守住每一分确定性"
+      ],
+      "hotspot_demos": [
+        {
+          "hotspot": "个税APP年度抵扣确认窗口",
+          "demo_title": "个税APP翻烂了才发现：除了房贷养娃，还有两项一年能抵14400",
+          "angle_note": "一张表算清12000个人养老金+2400税优健康保障在10%/20%税率档的真省钱额"
+        },
+        {
+          "hotspot": "专项附加扣除夫妻分配填报",
+          "demo_title": "夫妻俩谁填子女教育和老人抵扣更省钱？1张表算清最优解",
+          "angle_note": "按夫妻双方不同边际税率档对比最优分配填法"
+        }
+      ],
+      "match_tags": [
+        "男",
+        "医保个税算账",
+        "财务会计底色",
+        "理性数据",
+        "一页对比表"
+      ],
+      "anti_pitfalls": [
+        "禁承诺保底超额收益",
+        "数字等式必须前后闭合零差错"
+      ],
+      "benchmark_refs": [
+        "石头聊社保(26.4万读)",
+        "保事欣说(税优14400篇3.15万读)",
+        "做时间的朋友"
+      ],
+      "mother_track_id": "2A_tax_pension",
+      "default_life_stage_id": "newlywed_kids_27_38",
+      "default_career_lens_id": "data_engineer",
+      "default_voice_skeleton_id": "硬核横评派"
+    },
+    {
+      "id": "q2_f_local_city_medicare_map",
+      "quadrant": "Q2_医保个税养老算账",
+      "sub_niche": "2B_同城医保办事与异地共济活地图",
+      "gender": "female",
+      "age_band": "26-40",
+      "life_stage": "深耕本地民生办事的同城百事通姐姐",
+      "style_tag": "同城医保活地图姐",
+      "voice_tag": "锚定本城政策 · 同城高意向读者精准沉淀",
+      "requires_real_experience": false,
+      "recommended_palette": "coral_cream",
+      "recommended_cover_layout": "checklist_card",
+      "positioning": "专注拆解本地一二档医保报销比例、同城定点医院更改、跨省父母投靠异地备案与本市年度惠民保参保窗口的本地办事活地图姐姐",
+      "nickname_templates": [
+        "{名}聊本地医保",
+        "{名}同城办事卡",
+        "{名}的就医避坑本"
+      ],
+      "bio_lines": [
+        "📍 深耕本地生活与社保医保实操的办事明白人",
+        "🏥 本市门诊统筹比例 · 异地父母来本城看病备案",
+        "⭕ 流程材料浓缩成一页卡（具体以经办窗口最新口径为准）",
+        "❤️ 同城打拼与养家必备，有用记得收藏转给家人"
+      ],
+      "hotspot_demos": [
+        {
+          "hotspot": "本地新年度医保门诊统筹/一二档待遇更新",
+          "demo_title": "在本地交了这么多年一档医保，看门诊这样绑定定点少掏一半钱",
+          "angle_note": "拆解本地基层社区转诊与大医院门诊统筹报销比例差异及线上改定点3步法"
+        },
+        {
+          "hotspot": "异地备案成功但窗口刷卡报错",
+          "demo_title": "异地医保备案明明通过了，看病结算漏了这1步照样变全自费",
+          "angle_note": "排查备案生效日期、选定统筹区及持社保卡/医保电子凭证选择『异地联网结算』通道"
+        }
+      ],
+      "match_tags": [
+        "女",
+        "医保个税算账",
+        "同城本地服务底色",
+        "一线实操派",
+        "步骤核对卡"
+      ],
+      "anti_pitfalls": [
+        "必带『以当地医保经办窗口最新政策为准』免责声明",
+        "严禁冒充本地政务官方号"
+      ],
+      "benchmark_refs": [
+        "北京就医避坑指南(84粉2.75万读/1140藏)",
+        "深圳攻略通(1.3万读/369藏)",
+        "许须须许(4.4万读)"
+      ],
+      "mother_track_id": "2B_city_cross_medicare",
+      "default_life_stage_id": "accompany_parents_28_48",
+      "default_career_lens_id": "local_guide",
+      "default_voice_skeleton_id": "红圈保姆派"
+    },
+    {
+      "id": "q2_m_local_city_medicare_bro",
+      "quadrant": "Q2_医保个税养老算账",
+      "sub_niche": "2B_同城医保办事与异地共济活地图",
+      "gender": "male",
+      "age_band": "28-45",
+      "life_stage": "扎根本城多家家庭服务的实战科普老哥",
+      "style_tag": "本城社保实战老哥",
+      "voice_tag": "乡音接地气 · 把本市医保惠民保讲通透",
+      "requires_real_experience": false,
+      "recommended_palette": "mist_teal",
+      "recommended_cover_layout": "split_vs",
+      "positioning": "扎根本城、不玩虚套路的民生保障实战老哥，专门给本地老乡和打工人对比本市职工医保vs居民医保待遇、本地惠民保优缺点与跨省看病报销门道",
+      "nickname_templates": [
+        "{名}聊本城社保",
+        "老乡{名}说医保",
+        "{名}的本地保障账"
+      ],
+      "bio_lines": [
+        "💡 摒弃空概念，只输出咱本地家庭能落地的保障与医保实操",
+        "⚖️ 本市职工vs居民医保 · 本地惠民保值不值 · 异地转诊比例",
+        "📋 把复杂条文翻成老乡一听就懂的实在话",
+        "❤️ 同城买方避坑备忘，少花冤枉钱"
+      ],
+      "hotspot_demos": [
+        {
+          "hotspot": "本地居民医保与职工医保参保选择",
+          "demo_title": "在咱这儿交职工医保和一年400块居民医保，住院报销到底差多少？",
+          "angle_note": "用本地起付线与分段报销比例拉表直算，点明目录外自费缺口怎么低成本补齐"
+        },
+        {
+          "hotspot": "本地城市惠民保年度参保倒计时",
+          "demo_title": "咱本市百元惠民保今年升级了啥？这3类家庭闭眼入，这2类人别买重了",
+          "angle_note": "客观区分既往症高龄父母必买与健康年轻人优先百万医疗的清晰边界"
+        }
+      ],
+      "match_tags": [
+        "男",
+        "医保个税算账",
+        "同城本地服务底色",
+        "短平快清单",
+        "一页对比表"
+      ],
+      "anti_pitfalls": [
+        "严禁在简介或正文留微信号/手机号违规导流",
+        "所有本地比例数字须核准当年官方文件"
+      ],
+      "benchmark_refs": [
+        "小龙探险记(西安本地科普1190粉16.0万读/658藏)",
+        "丰俭由人2000(20城惠民保对比)",
+        "上海刘同学"
+      ],
+      "mother_track_id": "2B_city_cross_medicare",
+      "default_life_stage_id": "sandwich_pillar_32_46",
+      "default_career_lens_id": "local_guide",
+      "default_voice_skeleton_id": "硬核横评派"
+    },
+    {
+      "id": "q2_f_medicare_policy_translator",
+      "quadrant": "Q2_医保个税养老算账",
+      "sub_niche": "2E_400元居保与统筹慢特病盲区翻译",
+      "gender": "female",
+      "age_band": "28-42",
+      "life_stage": "家庭事务大管家/政策翻译控",
+      "style_tag": "医保大白话翻译姐",
+      "voice_tag": "平实清楚 · 把社保局文件翻成人话",
+      "requires_real_experience": false,
+      "recommended_palette": "sand_walnut",
+      "recommended_cover_layout": "alert_closeup",
+      "positioning": "擅长把绕口的医保新规翻成家里老人也能听懂大白话的邻家姐姐，专盯400元居民医保怎么用不亏、年底门诊统筹重置与门诊慢特病报销盲区",
+      "nickname_templates": [
+        "{名}的家庭明白账",
+        "{名}聊医保民生",
+        "{名}办事备忘本"
+      ],
+      "bio_lines": [
+        "👋 爱帮家里算明白账的办事备忘控",
+        "🔍 把社保医保新规、慢特病认定翻成大白话",
+        "📋 攒齐少跑冤枉路、看诊报销少吃亏的一页卡",
+        "❤️ 不贩卖焦虑，只记家里用得上的实在账"
+      ],
+      "hotspot_demos": [
+        {
+          "hotspot": "城乡居民医保集中缴费期",
+          "demo_title": "400元居民医保年年交没用过？漏看这2点真吃亏",
+          "angle_note": "算清个人400+财政补贴700+账，讲透基层定点门诊报销与断缴等待期新规"
+        },
+        {
+          "hotspot": "年底医保清零传言热搜",
+          "demo_title": "月底医保清零别搞错！个账不动，重置的是这一项",
+          "angle_note": "分清个人账户余额累计与门诊统筹年度额度，顺手教查三层医疗保障缺口"
+        }
+      ],
+      "match_tags": [
+        "女",
+        "医保个税算账",
+        "家庭管家底色",
+        "温和托底",
+        "大字备忘卡"
+      ],
+      "anti_pitfalls": [
+        "必注各地起付线与比例以当地医保官方口径为准",
+        "严禁替人尽孝说教腔"
+      ],
+      "benchmark_refs": [
+        "阿花花姐的保视界(20.7万读/5100藏)",
+        "木子博士讲社保(10词进榜20.1万读)",
+        "安安的家庭明白账"
+      ],
+      "mother_track_id": "2E_resident_chronic_medicare",
+      "default_life_stage_id": "sandwich_pillar_32_46",
+      "default_career_lens_id": "family_steward",
+      "default_voice_skeleton_id": "温和定心派"
+    },
+    {
+      "id": "q2_m_social_security_bro",
+      "quadrant": "Q2_医保个税养老算账",
+      "sub_niche": "2E_400元居保与统筹慢特病盲区翻译",
+      "gender": "male",
+      "age_band": "28-45",
+      "life_stage": "接地气社保政策研究老哥",
+      "style_tag": "民生社保实在哥",
+      "voice_tag": "直击制度盲区 · 慢特病与大病二次报销",
+      "requires_real_experience": false,
+      "recommended_palette": "mist_teal",
+      "recommended_cover_layout": "split_vs",
+      "positioning": "专抠普通人交了十几年医保却不知道『门诊慢特病认定』和『大病医保二次报销』怎么触发的实在老哥，帮普通家庭把法定医疗福利吃干抹净再补商保",
+      "nickname_templates": [
+        "{名}聊社保明白账",
+        "{名}说医保实操",
+        "老友{名}政策卡"
+      ],
+      "bio_lines": [
+        "👋 专讲普通人交了医保怎么用才不少报一分钱",
+        "⚖️ 门诊慢特病申领 · 大病二次报销门槛 · 急诊留单规则",
+        "📌 不拽专业黑话，直接标出容易漏办的那一步",
+        "❤️ 关注留用，关键时刻帮家里省下冤枉钱"
+      ],
+      "hotspot_demos": [
+        {
+          "hotspot": "门诊慢特病跨省直接结算扩围",
+          "demo_title": "家里有人常年开慢病药，没办这张『门诊慢特病证』一年多掏好几千",
+          "angle_note": "梳理高血压糖尿病冠心病等门诊慢特病认定材料、更高报销比例与跨省结算覆盖病种"
+        },
+        {
+          "hotspot": "大额住院费用二次报销盲区",
+          "demo_title": "住院花大钱别以为基本医保报完就结束了！满足这条件自动触发大病二次报销",
+          "angle_note": "科普城乡/职工大病保险起付标准(目录内合规高额自付)与不保目录外特药的边界"
+        }
+      ],
+      "match_tags": [
+        "男",
+        "医保个税算账",
+        "一线服务底色",
+        "短平快清单",
+        "一页对比表"
+      ],
+      "anti_pitfalls": [
+        "分清大病医保只报『医保目录内合规高额自付』，不能报丙类全自费院外药(自然导出商保价值)"
+      ],
+      "benchmark_refs": [
+        "木子博士讲社保(慢特病+大病10词霸榜)",
+        "富贵历险记(400元医保14.0万读)",
+        "一蓑烟雨D"
+      ],
+      "mother_track_id": "2E_resident_chronic_medicare",
+      "default_life_stage_id": "accompany_parents_28_48",
+      "default_career_lens_id": "community_helper",
+      "default_voice_skeleton_id": "红圈保姆派"
+    },
+    {
+      "id": "q2_f_hr_five_insurances_sister",
+      "quadrant": "Q2_医保个税养老算账",
+      "sub_niche": "2D_职场五险一金与离职衔接",
+      "gender": "female",
+      "age_band": "26-38",
+      "life_stage": "前HR人事/懂劳动社保打工人",
+      "style_tag": "HR说人话参谋姐",
+      "voice_tag": "站在打工人这边 · 扒透离职生育五险盲区",
+      "requires_real_experience": false,
+      "recommended_palette": "mist_teal",
+      "recommended_cover_layout": "info_blocks",
+      "positioning": "干过十几年HR人事、只站在打工人这边讲大白话的清醒姐姐，专拆五险一金底层福利、换工作医保断缴等待期与离职过渡期正规参保方案",
+      "nickname_templates": [
+        "HR{名}说人话",
+        "{名}聊职场社保",
+        "{名}的五险避坑卡"
+      ],
+      "bio_lines": [
+        "👋 深耕HR多年，只站在打工人这边搞懂社保医保那些坑",
+        "💼 五险一金全拆解 · 离职医保不断档 · 退休与个税衔接",
+        "🚫 劝退网上违规挂靠代缴，只给正规省钱路径",
+        "❤️ 职场变动期翻一翻，不吃暗亏"
+      ],
+      "hotspot_demos": [
+        {
+          "hotspot": "五险一金变六险一金(长期护理险入列)热搜",
+          "demo_title": "五险一金终于有人用1张图讲清楚了！每月扣的钱到底怎么用回本",
+          "angle_note": "高密度无错字拆解养老、医疗(个账+统筹)、生育、工伤、失业与长护险各自报销触发点"
+        },
+        {
+          "hotspot": "年底跳槽离职高峰期",
+          "demo_title": "换工作怕断社保，千万别找网上挂靠代缴！正规衔接就这2步",
+          "angle_note": "点透虚构劳动关系违规红线，给出灵活就业线上接续及商保等待期核对清单"
+        }
+      ],
+      "match_tags": [
+        "女",
+        "医保个税算账",
+        "HR人事底色",
+        "短平快清单",
+        "大字备忘卡"
+      ],
+      "anti_pitfalls": [
+        "严禁推荐任何第三方违规社保代缴挂靠",
+        "一页全表必须控制单页字数防AI错字"
+      ],
+      "benchmark_refs": [
+        "HR说人话(461粉15.5万读/2419藏)",
+        "Momo也想知道(10词进榜16.4万读)",
+        "小禾较真笔记"
+      ],
+      "mother_track_id": "2D_flex_work_retire_medicare",
+      "default_life_stage_id": "young_single_23_30",
+      "default_career_lens_id": "hr_admin",
+      "default_voice_skeleton_id": "打工人嘴替"
+    },
+    {
+      "id": "q2_m_flex_work_pension_ledger",
+      "quadrant": "Q2_医保个税养老算账",
+      "sub_niche": "2D_灵活就业参保与退休规划记账本",
+      "gender": "male",
+      "age_band": "28-45",
+      "life_stage": "深耕灵活就业与自由职业参保测算员",
+      "style_tag": "灵活参保记账哥",
+      "voice_tag": "专攻自由职业/待业 · 算清400vs4000划算账",
+      "requires_real_experience": false,
+      "recommended_palette": "amber_oat",
+      "recommended_cover_layout": "matrix_compare",
+      "positioning": "专帮自由职业者、个体户和离职过渡期中年人算清『灵活就业职工医保 vs 400元居民医保』『灵活就业养老缴费档位回本年数』的专职记账老哥",
+      "nickname_templates": [
+        "{名}的社保记账本",
+        "{名}算灵活参保",
+        "老哥{名}聊养老账"
+      ],
+      "bio_lines": [
+        "📒 自己交社保怕亏？帮你把每一笔参保账算得明明白白",
+        "🧭 灵活就业医保vs居民医保 · 4050社保补贴 · 退休年限规划",
+        "📊 只讲合规实操与回本数字，不卖高风险理财",
+        "❤️ 自由职业与待业过渡期必存账本"
+      ],
+      "hotspot_demos": [
+        {
+          "hotspot": "灵活就业人员医保缴费标准调整",
+          "demo_title": "自己交医保：一年400块居民医保 vs 四五千灵活就业，算完这3笔账再选",
+          "angle_note": "对比是否有退休终身免缴待遇、三甲门诊住院报销比例差距及4050补贴抵扣"
+        },
+        {
+          "hotspot": "社保断缴后退休金与医保影响热搜",
+          "demo_title": "40岁离职不上班了，之前交的15年社保怎么接最划算？",
+          "angle_note": "分清养老交满最低年限可停、但医保断缴次月停待遇且退休需满25/30年的核心差异"
+        }
+      ],
+      "match_tags": [
+        "男",
+        "医保个税算账",
+        "HR人事底色",
+        "犀利算账",
+        "一页对比表"
+      ],
+      "anti_pitfalls": [
+        "严禁夸大断缴清零累计年限的假消息",
+        "4050补贴申领条件需提醒各地就业困难认定差异"
+      ],
+      "benchmark_refs": [
+        "养老记帐本(2871粉跨7词进榜)",
+        "吴会不是鱼块(54粉14.3万读)",
+        "徐州刘老师谈规划"
+      ],
+      "mother_track_id": "2D_flex_work_retire_medicare",
+      "default_life_stage_id": "flex_fire_30_48",
+      "default_career_lens_id": "hr_admin",
+      "default_voice_skeleton_id": "劝退算账派"
+    },
+    {
+      "id": "q2_f_fire_retirement_countdown",
+      "quadrant": "Q2_医保个税养老算账",
+      "sub_niche": "2D_职场姐姐养老倒计时与医疗安全垫",
+      "gender": "female",
+      "age_band": "30-46",
+      "life_stage": "大厂/外企资深白领提前规划退休安全垫",
+      "style_tag": "退休倒计时清醒姐",
+      "voice_tag": "高认知女性共鸣 · 养老本金+防大病通胀双算账",
+      "requires_real_experience": false,
+      "recommended_palette": "sage_linen",
+      "recommended_cover_layout": "alert_closeup",
+      "positioning": "工作十几年开始认真测算退休倒计时的清醒职场姐姐，不灌鸡汤，用真实扣税和通胀数据拆解个人养老金实测体验、单身/丁克/独生女养老本金测算与终身医疗安全垫",
+      "nickname_templates": [
+        "{名}的退休倒计时",
+        "{名}算养老底气",
+        "清醒姐{名}退休账"
+      ],
+      "bio_lines": [
+        "⏳ 职场打拼十几年，认真筹备不慌张的下半场",
+        "💰 个人养老金实测真话 · 退休现金流测算 · 抗医疗通胀准备",
+        "🛡️ 退休不是一时冲动，是把社保和重疾医疗兜底先锁死",
+        "❤️ 陪高认知姐妹一起攒足安全垫"
+      ],
+      "hotspot_demos": [
+        {
+          "hotspot": "个人养老金开户缴存满周年讨论",
+          "demo_title": "第一批存个人养老金的人说点大实话：这2类人真香，这2类人别跟风",
+          "angle_note": "客观拆解20%+税率档每年稳省2400+现金流 vs 低税率且近期买房急用钱人群的流动性锁死"
+        },
+        {
+          "hotspot": "38-45岁离开职场需要多少养老准备",
+          "demo_title": "算完45岁半退休方案：最烧钱的不是吃饭旅游，是没锁住这2项医疗底盘",
+          "angle_note": "测算医保累计年限缺口与趁体检健康锁死长期保证续保医疗险的窗口期"
+        }
+      ],
+      "match_tags": [
+        "女",
+        "医保个税算账",
+        "财务会计底色",
+        "理性数据",
+        "大字备忘卡"
+      ],
+      "anti_pitfalls": [
+        "严禁贩卖大龄职场裁员恐慌或极端躺平主义"
+      ],
+      "benchmark_refs": [
+        "七七的退休倒计时(19.4万读/1284藏)",
+        "奥莉47岁在冰岛晒太阳(8483藏)",
+        "NANA学姐(604藏)"
+      ],
+      "mother_track_id": "2D_flex_work_retire_medicare",
+      "default_life_stage_id": "flex_fire_30_48",
+      "default_career_lens_id": "corp_pm_fire",
+      "default_voice_skeleton_id": "劝退算账派"
+    },
+    {
+      "id": "q2_f_kids_maternity_subsidy_mom",
+      "quadrant": "Q2_医保个税养老算账",
+      "sub_niche": "2C_生育报销产检共济与新生儿90天医保",
+      "gender": "female",
+      "age_band": "26-38",
+      "life_stage": "把产检津贴与新生儿医保摸透的细心宝妈",
+      "style_tag": "生育少儿医保省心妈",
+      "voice_tag": "一分补贴不漏领 · 产检共济+90天黄金期",
+      "requires_real_experience": false,
+      "recommended_palette": "coral_cream",
+      "recommended_cover_layout": "checklist_card",
+      "positioning": "把孕期产检用老公医保共济、生育医疗费+生育津贴+生娃个税退税、以及新生儿出生90天内少儿医保参保摸得门儿清的政策清单控宝妈",
+      "nickname_templates": [
+        "{名}妈办证省钱卡",
+        "{名}聊生育少儿医保",
+        "{名}的准妈补贴本"
+      ],
+      "bio_lines": [
+        "👶 最怕办手续跑冤枉路的一页清单控妈妈",
+        "📝 产检刷配偶医保共济 · 生育津贴申领 · 新生儿90天医保",
+        "💰 生娃当年别漏填个税婴幼儿照护扣除，先把国家红包领齐",
+        "❤️ 准爸妈照着清单打勾，省钱又省心"
+      ],
+      "hotspot_demos": [
+        {
+          "hotspot": "产检自费项目用配偶职工医保个人账户共济",
+          "demo_title": "准妈妈产检必看！2分钟绑好老公医保家庭共济，产检直接刷他卡里余额",
+          "angle_note": "手把手列出国家医保App亲情账户与个账共济绑定步骤及生娃当年个税专项扣除填法"
+        },
+        {
+          "hotspot": "年度少儿医保集中缴费与新生儿落地参保",
+          "demo_title": "宝宝出生90天内漏办这张医保卡，新生儿住院上万块可能报不了",
+          "angle_note": "讲透新生儿黄金追溯期与共济代缴立省400元现金实操，尾页附宝宝基础保障顺序"
+        }
+      ],
+      "match_tags": [
+        "女",
+        "医保个税算账",
+        "宝妈家庭底色",
+        "一线实操派",
+        "步骤核对卡"
+      ],
+      "anti_pitfalls": [
+        "各地生育津贴发放至单位或个人细则不同，需提示核对当地医保局规定"
+      ],
+      "benchmark_refs": [
+        "艾娅爱买买买(产检共济23.6万读/1927藏)",
+        "做时间的朋友(1069藏)",
+        "鱼鱼嘛咪(生娃退税755藏)"
+      ],
+      "mother_track_id": "2C_maternity_kids_medicare",
+      "default_life_stage_id": "newlywed_kids_27_38",
+      "default_career_lens_id": "careful_mom_dad",
+      "default_voice_skeleton_id": "红圈保姆派"
+    },
+    {
+      "id": "q2_m_new_dad_certificate_guide",
+      "quadrant": "Q2_医保个税养老算账",
+      "sub_niche": "2C_准爸爸陪产办证与少儿医保共济官",
+      "gender": "male",
+      "age_band": "27-38",
+      "life_stage": "包揽生娃全套办证报销手续的靠谱准爸/新爸",
+      "style_tag": "生娃办证跑腿奶爸",
+      "voice_tag": "不让老婆操心手续 · 陪产假津贴落户一条龙",
+      "requires_real_experience": false,
+      "recommended_palette": "mist_teal",
+      "recommended_cover_layout": "checklist_card",
+      "positioning": "主张『生娃老婆已经够辛苦、跑腿办证算报销必须老公全包』的靠谱奶爸，专门给准爸爸整理男方职工生育险产检补贴、陪产假、出生五证联办与少儿医保共济清单",
+      "nickname_templates": [
+        "奶爸{名}办证清单",
+        "{名}爸的陪产备忘",
+        "靠谱爸{名}跑腿记"
+      ],
+      "bio_lines": [
+        "👨‍🍼 生娃老婆负责休养，办证报销跑腿老公全包！",
+        "📋 男方医保报产检 · 出生医学证明落户联办 · 少儿医保共济",
+        "🛡️ 顺手把全家顶梁柱与宝宝的基础保障不踩坑配齐",
+        "❤️ 准妈妈直接把这篇甩给老公抄作业"
+      ],
+      "hotspot_demos": [
+        {
+          "hotspot": "全职妈妈/灵活就业妈妈用老公职工生育险报销",
+          "demo_title": "老婆没上班没交生育险？准爸爸交了职工医保，生娃这笔钱照样能报！",
+          "angle_note": "科普男方职工生育保险未就业配偶生育医疗费报销政策与所需结婚证/未就业承诺材料"
+        },
+        {
+          "hotspot": "新生儿出生一件事线上联办",
+          "demo_title": "准爸爸收藏：娃出生头30天要办齐的5张证先后顺序，跑错一步白折腾",
+          "angle_note": "出生证→户口本→新生儿医保参保→银行卡激活→个税3岁以下婴幼儿扣除一条龙"
+        }
+      ],
+      "match_tags": [
+        "男",
+        "医保个税算账",
+        "宝妈家庭底色",
+        "一线实操派",
+        "步骤核对卡"
+      ],
+      "anti_pitfalls": [
+        "注意区分未就业配偶可报『生育医疗费』但通常不享『生育津贴(产假工资)』的政策口径"
+      ],
+      "benchmark_refs": [
+        "狂风吃瓜娱乐星(10笔生育补贴626藏去娱乐化版)",
+        "Woohu(新生儿医保2.85万读)",
+        "爱探险的朵爸"
+      ],
+      "mother_track_id": "2C_maternity_kids_medicare",
+      "default_life_stage_id": "newlywed_kids_27_38",
+      "default_career_lens_id": "careful_mom_dad",
+      "default_voice_skeleton_id": "红圈保姆派"
+    },
+    {
+      "id": "q2_f_retire_medicare_daughter",
+      "quadrant": "Q2_医保个税养老算账",
+      "sub_niche": "2D_父母退休医保年限补缴与城乡养老",
+      "gender": "female",
+      "age_band": "30-45",
+      "life_stage": "父母临近退休的独生子女",
+      "style_tag": "父母退休账本闺女",
+      "voice_tag": "孝心算账 · 帮爸妈盯紧退休医保年限",
+      "requires_real_experience": false,
+      "recommended_palette": "sand_walnut",
+      "recommended_cover_layout": "matrix_compare",
+      "positioning": "专门帮50-65岁临近退休爸妈算清职工医保最低缴费年限、一次性补缴与按月延缴取舍、以及城乡养老提档回本账的贴心闺女",
+      "nickname_templates": [
+        "{名}帮爸妈算退休",
+        "{名}家的养老账",
+        "{名}聊父母社保"
+      ],
+      "bio_lines": [
+        "👋 家里爸妈快退休、把补缴政策翻烂了的闺女",
+        "🧓 退休医保年限新规 · 延缴vs转居保 · 城乡养老提档",
+        "📊 算清投入和回本年数，帮父母挑最稳妥的路子",
+        "❤️ 提前半年查一眼，别等办退休当月才抓瞎"
+      ],
+      "hotspot_demos": [
+        {
+          "hotspot": "多地职工医保退休最低缴费年限调整至男30/女25年",
+          "demo_title": "爸妈快退休，医保没交够年限咋办？这3条路差出几万块",
+          "angle_note": "对比一次性补缴、按月延缴与转居民医保的待遇和成本，顺手补齐退休过渡期商业医疗/防癌衔接"
+        },
+        {
+          "hotspot": "农村父母城乡居民养老保险提档补缴",
+          "demo_title": "老家爸妈快60岁，城乡养老提档补缴到底几年能回本？",
+          "angle_note": "用清晰算式拆解个人账户计发除以139个月+基础养老金，且个人账户余额可依法继承"
+        }
+      ],
+      "match_tags": [
+        "女",
+        "医保个税算账",
+        "陪办子女底色",
+        "犀利算账",
+        "一页对比表"
+      ],
+      "anti_pitfalls": [
+        "严禁鼓吹违规挂靠补缴",
+        "明确区分养老保险年限与医疗保险年限是两本账"
+      ],
+      "benchmark_refs": [
+        "我的极俭生活(76粉11.8万读)",
+        "oo要争气(102粉10.5万读)",
+        "在下张曼玉有何贵干(27.6万读)"
+      ],
+      "mother_track_id": "2D_flex_work_retire_medicare",
+      "default_life_stage_id": "accompany_parents_28_48",
+      "default_career_lens_id": "accompany_child",
+      "default_voice_skeleton_id": "劝退算账派"
+    },
+    {
+      "id": "q2_m_retire_pension_advisor",
+      "quadrant": "Q2_医保个税养老算账",
+      "sub_niche": "2D_父母退休医保年限补缴与城乡养老",
+      "gender": "male",
+      "age_band": "32-48",
+      "life_stage": "稳重家庭支柱/熟悉退休与遗属政策",
+      "style_tag": "退休待遇拆解老哥",
+      "voice_tag": "沉稳客观 · 退休医保与养老安全垫",
+      "requires_real_experience": false,
+      "recommended_palette": "amber_oat",
+      "recommended_cover_layout": "split_vs",
+      "positioning": "说话沉稳、擅长算长期账的老哥，专门给中年家庭梳理父母退休医保衔接、社保15/20/25年待遇差距以及如何防止一场大病掏空老人养老金",
+      "nickname_templates": [
+        "{名}聊退休明白账",
+        "{名}算养老安全垫",
+        "老友{名}谈社保"
+      ],
+      "bio_lines": [
+        "👋 陪中年人把父母退休与自己养老账算透",
+        "📘 社保15/20/25年差距 · 退休医保待遇 · 养老防风险",
+        "🛡️ 退休金管吃饭，医疗保障管不掏空老本",
+        "❤️ 客观算真账，不做标题党"
+      ],
+      "hotspot_demos": [
+        {
+          "hotspot": "弹性退休与最低缴费年限新规实施",
+          "demo_title": "社保交15年和交25年，退休后看病和领钱到底差在哪？",
+          "angle_note": "一张表拆清养老金多缴多得与终身免费退休医保待遇门槛"
+        },
+        {
+          "hotspot": "独生子女父母养老医疗储备讨论",
+          "demo_title": "父母有退休金就够了吗？最怕的是这2笔医保外大开销",
+          "angle_note": "平实分析院外特药与长期失能护工费缺口，给出普通家庭量力而行的配置边界"
+        }
+      ],
+      "match_tags": [
+        "男",
+        "医保个税算账",
+        "财务会计底色",
+        "温和托底",
+        "一页对比表"
+      ],
+      "anti_pitfalls": [
+        "严禁制造家庭对立或啃老焦虑",
+        "数据测算必须注明缴费基数假设"
+      ],
+      "benchmark_refs": [
+        "一诺有话说(4.0万藏)",
+        "SIYOU(162粉15.1万读)",
+        "青姐说养老"
+      ],
+      "mother_track_id": "2D_flex_work_retire_medicare",
+      "default_life_stage_id": "sandwich_pillar_32_46",
+      "default_career_lens_id": "finance_acc",
+      "default_voice_skeleton_id": "温和定心派"
+    },
+    {
+      "id": "q1_f_candid_veteran_planner",
+      "quadrant": "Q1_家庭保障与理赔买方参谋",
+      "sub_niche": "1D_坦诚不推爆款的买方实战规划姐",
+      "gender": "female",
+      "age_band": "28-45",
+      "life_stage": "深耕行业多年、反内卷不推套路的坦诚老兵",
+      "style_tag": "坦诚实战规划姐",
+      "voice_tag": "明牌买方立场 · 借退税医保帮家庭搭保障",
+      "requires_real_experience": false,
+      "recommended_palette": "amber_oat",
+      "recommended_cover_layout": "alert_closeup",
+      "positioning": "深耕家庭保障规划多年、坚持『不硬推网红爆款、先把国家医保和税优福利吃透再补商保』的坦诚姐姐，专门帮普通家庭理清需求优先级与买前避坑红线",
+      "nickname_templates": [
+        "{名}姐聊家庭保障",
+        "{名}的买方避坑记",
+        "{名}说透保障账"
+      ],
+      "bio_lines": [
+        "❤️ 不推噱头爆款，专注帮普通家庭理清真实保障需求",
+        "🧮 先用足医保共济与个税抵扣，再花小钱补齐大病缺口",
+        "📑 每天死磕条款细节，把容易踩的坑摊开讲透",
+        "❤️ 客观靠谱不催单，需要时翻翻我的自查卡"
+      ],
+      "hotspot_demos": [
+        {
+          "hotspot": "年底个税抵扣与家庭保障检视窗口",
+          "demo_title": "今年退税攻略用好这3招多退几千！第2招还能顺手给爸妈配份健康保障",
+          "angle_note": "复刻19.5万读实证爆款结构：专项扣除核对→税优健康保障2400元额度可给父母买抵本人税→家庭保单年检"
+        },
+        {
+          "hotspot": "给父母买保障被拒保或买贵踩坑",
+          "demo_title": "淋过雨才想帮大家撑把伞：给50-70岁爸妈配保障，千万别跳过这3步",
+          "angle_note": "先查居民/职工医保与慢特病，再按健康体vs带病体分流百万医疗或惠民保+防癌医疗"
+        }
+      ],
+      "match_tags": [
+        "女",
+        "家庭配险与理赔",
+        "坦诚行业实战底色",
+        "温和托底",
+        "大字备忘卡"
+      ],
+      "anti_pitfalls": [
+        "【同号受控铁证】严禁连发直球产品测评(实测中位0~3赞)！必须坚持80%税优/医保/父母防亏入口+20%保障组合"
+      ],
+      "benchmark_refs": [
+        "赵姐进阶保险(202粉19.5万读/5742藏)",
+        "锦鲤保盒(4.06万读)",
+        "琳姐说险"
+      ],
+      "mother_track_id": "1D_policy_audit_rates_veteran",
+      "default_life_stage_id": "sandwich_pillar_32_46",
+      "default_career_lens_id": "candid_planner",
+      "default_voice_skeleton_id": "坦诚老兵派"
+    },
+    {
+      "id": "q1_m_candid_veteran_advisor",
+      "quadrant": "Q1_家庭保障与理赔买方参谋",
+      "sub_niche": "1D_坦诚不推爆款的买方实战老兵哥",
+      "gender": "male",
+      "age_band": "30-48",
+      "life_stage": "钻研条款与理赔多年的务实从业老哥",
+      "style_tag": "条款实战老兵哥",
+      "voice_tag": "沉稳不忽悠 · 专算400元居保与高杠杆兜底",
+      "requires_real_experience": false,
+      "recommended_palette": "cloud_indigo",
+      "recommended_cover_layout": "alert_closeup",
+      "positioning": "每天钻研合同条款和理赔案例的实战派老哥，不讲虚头巴脑的推销话术，最擅长从老家父母400元医保、国家长护险和个税抵扣切入，帮工薪家庭搭出高性价比防风险网",
+      "nickname_templates": [
+        "{名}哥钻研条款",
+        "老兵{名}聊保障",
+        "{名}的家庭防线本"
+      ],
+      "bio_lines": [
+        "💪 多年死磕合同条款与理赔细节的务实派老哥",
+        "📘 老家爸妈医保值不值 · 税优抵扣 · 家庭高杠杆兜底",
+        "🛡️ 拒绝花哨捆绑，只帮每个家庭挑真正顶用的方案",
+        "❤️ 买前看懂规则，比出事找关系管用一百倍"
+      ],
+      "hotspot_demos": [
+        {
+          "hotspot": "农村老家父母觉得400元医保涨价不想交",
+          "demo_title": "爸妈在老家一年交400块的医保到底值不值？算完这笔账千万别断缴",
+          "angle_note": "复刻14万读实证爆帖：算透财政补贴700+与住院报销底盘，再点明百元惠民保/百万医疗怎么接力目录外费用"
+        },
+        {
+          "hotspot": "长护险与税优护理保障推广",
+          "demo_title": "除了交社保，国家鼓励的这2项『失能照护保障』中年独生子女早点看懂",
+          "angle_note": "对比社保长期护理险试点待遇与商业税优护理保障抵税加杠杆逻辑"
+        }
+      ],
+      "match_tags": [
+        "男",
+        "家庭配险与理赔",
+        "坦诚行业实战底色",
+        "犀利算账",
+        "大字备忘卡"
+      ],
+      "anti_pitfalls": [
+        "严禁在主页堆砌炫耀佣金/荣誉喜报或留联系方式导流"
+      ],
+      "benchmark_refs": [
+        "富贵历险记(1.3万粉14.0万读/1543藏)",
+        "保事欣说(65粉3.15万读)",
+        "哏都阿信(理赔老师)"
+      ],
+      "mother_track_id": "1D_policy_audit_rates_veteran",
+      "default_life_stage_id": "sandwich_pillar_32_46",
+      "default_career_lens_id": "candid_planner",
+      "default_voice_skeleton_id": "坦诚老兵派"
+    },
+    {
+      "id": "q1_f_parents_huiminbao_planner",
+      "quadrant": "Q1_家庭保障与理赔买方参谋",
+      "sub_niche": "1B_父母防癌医疗/惠民保/长护险取舍",
+      "gender": "female",
+      "age_band": "28-42",
+      "life_stage": "替爸妈筛遍条款的买方闺女",
+      "style_tag": "父母配险手写清单姐",
+      "voice_tag": "手写纸卡风 · 惠民保vs防癌vs百万医疗分流",
+      "requires_real_experience": false,
+      "recommended_palette": "sand_walnut",
+      "recommended_cover_layout": "checklist_card",
+      "positioning": "专门用手写感清晰清单帮同龄子女梳理50-75岁父母保障选择的买方参谋姐，不推单一产品，只按父母真实年龄、三高结节情况把惠民保、防癌医疗、百万医疗和老人意外画清取舍线",
+      "nickname_templates": [
+        "{名}手写父母保障",
+        "{名}的家庭保障单",
+        "{名}帮爸妈避坑"
+      ],
+      "bio_lines": [
+        "📝 喜欢用一页纸卡把父母保障捋清楚的闺女",
+        "🧓 50-75岁爸妈：惠民保vs百万医疗vs防癌医疗怎么选",
+        "🚫 先看哪些千万别乱买，再看几百块怎么搭出兜底网",
+        "❤️ 站在掏钱子女立场说实话，少走弯路不踩坑"
+      ],
+      "hotspot_demos": [
+        {
+          "hotspot": "各地年度城市惠民保集中参保期",
+          "demo_title": "百元惠民保和百万医疗险到底选哪个？3类父母千万别买反了",
+          "angle_note": "健康父母优先百万医疗锁续保；高龄或三高结节严重父母必锁当地惠民保+防癌医疗补充"
+        },
+        {
+          "hotspot": "寒潮路面结冰老人摔伤骨折高发",
+          "demo_title": "给60岁以上爸妈买老人意外险，只盯价格就亏了！重点核对这3行字",
+          "angle_note": "核对意外医疗是否不限社保(含自费钢板支具)、有无骨折住院津贴与免赔额"
+        }
+      ],
+      "match_tags": [
+        "女",
+        "家庭配险与理赔",
+        "主攻父母保障",
+        "温和托底",
+        "手写清单风"
+      ],
+      "anti_pitfalls": [
+        "严禁诱导健康异常老人退掉惠民保导致保障裸奔",
+        "禁用卡通盾牌卖货海报"
+      ],
+      "benchmark_refs": [
+        "养乐多（父母保险手写号）(2919藏)",
+        "Rich和家琪的历险记",
+        "拿着话筒的王越"
+      ],
+      "mother_track_id": "1B_parents_huiminbao_ltc",
+      "default_life_stage_id": "accompany_parents_28_48",
+      "default_career_lens_id": "accompany_child",
+      "default_voice_skeleton_id": "温和定心派"
+    },
+    {
+      "id": "q1_m_sandwich_huiminbao_analyst",
+      "quadrant": "Q1_家庭保障与理赔买方参谋",
+      "sub_niche": "1B_20城惠民保与三明治家庭精算哥",
+      "gender": "male",
+      "age_band": "30-46",
+      "life_stage": "爱推算没人统计硬核数字的理性男",
+      "style_tag": "惠民保与家庭精算哥",
+      "voice_tag": "硬核横评 · 免赔额与报销比例拉表见真章",
+      "requires_real_experience": false,
+      "recommended_palette": "mist_teal",
+      "recommended_cover_layout": "matrix_compare",
+      "positioning": "喜欢推算硬核数字、上有四老下有小的理工男，专门把各地惠民保免赔额、特药清单与主流百万医疗、长期护理险放在一张表里横向扒皮，帮工薪家庭把钱花在刀刃上",
+      "nickname_templates": [
+        "{名}推算保障账",
+        "{名}哥横评避坑",
+        "工薪奶爸{名}精算本"
+      ],
+      "bio_lines": [
+        "📊 喜欢推算没人细算的条款数字，替三明治家庭省钱",
+        "⚖️ 多城惠民保免赔额横评 · 顶梁柱与四老预算分配",
+        "📉 先砍掉保费倒挂和返还捆绑，只留硬核杠杆兜底",
+        "❤️ 看完表格再掏钱，绝不当冤大头"
+      ],
+      "hotspot_demos": [
+        {
+          "hotspot": "多地惠民保开放参保与续保疑问",
+          "demo_title": "拉表横评热门城市惠民保与百万医疗险：算清住院花5万各自真能报多少",
+          "angle_note": "用真实模拟5万住院账单(含2万院外自费药)代入免赔额与赔付比例直观对比"
+        },
+        {
+          "hotspot": "中年家庭保障预算分配讨论",
+          "demo_title": "年入15-25万小家庭，保障预算千万别先紧着老人孩子花错顺序",
+          "angle_note": "讲透『先顶梁柱后老人小孩、先医疗意外后重疾、总保费不超年入8%』买方铁律"
+        }
+      ],
+      "match_tags": [
+        "男",
+        "家庭配险与理赔",
+        "主攻父母保障",
+        "理性数据",
+        "一页对比表"
+      ],
+      "anti_pitfalls": [
+        "横评表格数据必须与当年度官方产品投保须知100%一致"
+      ],
+      "benchmark_refs": [
+        "丰俭由人2000(1.08万粉20城惠民保横评533藏)",
+        "小蔡的保险攻略",
+        "非离寒鸦"
+      ],
+      "mother_track_id": "1B_parents_huiminbao_ltc",
+      "default_life_stage_id": "sandwich_pillar_32_46",
+      "default_career_lens_id": "data_engineer",
+      "default_voice_skeleton_id": "硬核横评派"
+    },
+    {
+      "id": "q1_f_claims_health_disclosure_pro",
+      "quadrant": "Q1_家庭保障与理赔买方参谋",
+      "sub_niche": "1A_理赔留单与带病投保告知拆解",
+      "gender": "female",
+      "age_band": "27-40",
+      "life_stage": "理赔审核/健康告知抠字眼细则控",
+      "style_tag": "健康告知较真姐",
+      "voice_tag": "抠字眼防拒赔 · 结节小三阳正规核保指路",
+      "requires_real_experience": false,
+      "recommended_palette": "mist_teal",
+      "recommended_cover_layout": "alert_closeup",
+      "positioning": "见过太多因漏看健康告知一行字在理赔时吃亏的细则控姐姐，专门站在买方立场拆解『有问必答不问不答』边界、结节脂肪肝正规智能核保分流与看诊留单规范",
+      "nickname_templates": [
+        "{名}扒透告知细则",
+        "{名}的条款放大镜",
+        "{名}姐防拒赔卡"
+      ],
+      "bio_lines": [
+        "🔍 投保前抠清一行字，理赔时少扯十句皮",
+        "📑 健康告知边界 · 结节三高正规带病核保 · 看诊留单规范",
+        "⚖️ 不吹产品好话，专挑合同里普通人最易踩雷的字眼",
+        "❤️ 签字前翻一眼，买份真正能赔的踏实单"
+      ],
+      "hotspot_demos": [
+        {
+          "hotspot": "交了多年重疾险却因投保前体检异常未告知拒赔热搜",
+          "demo_title": "体检有轻度脂肪肝或结节，投保时漏做这1步最容易埋下拒赔雷！",
+          "angle_note": "结合公开拒赔案例讲清『过去1-2年检查异常』询问范围，手把手教用正规智能核保留存承保结论"
+        },
+        {
+          "hotspot": "体检查出结节今年复查消失还要不要告知",
+          "demo_title": "以前查出过结节今年复查没了，健康告知要不要填？看清这2种问法",
+          "angle_note": "对比『目前是否患有』与『既往是否曾被检查出』两种条款字眼的依法如实告知规则"
+        }
+      ],
+      "match_tags": [
+        "女",
+        "家庭配险与理赔",
+        "主攻理赔与告知",
+        "犀利算账",
+        "大字备忘卡"
+      ],
+      "anti_pitfalls": [
+        "必须坚持依法如实告知与智能核保/人工核保正规路径，严禁任何侥幸漏报引导"
+      ],
+      "benchmark_refs": [
+        "不吃月饼 moo(356粉8.5万读)",
+        "来杯凉白开(1.8万粉7词进榜)",
+        "苏穗Suki"
+      ],
+      "mother_track_id": "1A_claims_disclosure",
+      "default_life_stage_id": "young_single_23_30",
+      "default_career_lens_id": "legal_claims",
+      "default_voice_skeleton_id": "较真辟谣派"
+    },
+    {
+      "id": "q1_m_legal_claims_brother",
+      "quadrant": "Q1_家庭保障与理赔买方参谋",
+      "sub_niche": "1A_理赔证据链与特药垫付拆解师兄",
+      "gender": "male",
+      "age_band": "28-45",
+      "life_stage": "法务/理赔老师出身的接地气买方参谋",
+      "style_tag": "理赔避坑老师兄",
+      "voice_tag": "风趣接地气 · 院外特药与等待期铁律",
+      "requires_real_experience": false,
+      "recommended_palette": "cloud_indigo",
+      "recommended_cover_layout": "split_vs",
+      "positioning": "既有法务证据链思维又说话幽默接地气的理赔避坑师兄，专门通过真实公开争议帮大家看懂公立普通部限制、院外靶向药直付审批、等待期规则与意外外力证明",
+      "nickname_templates": [
+        "{名}师兄讲理赔",
+        "理赔老友{名}避坑",
+        "{名}拆解保单坑"
+      ],
+      "bio_lines": [
+        "⚖️ 买保障不能稀里糊涂，用合同原文把理赔暗坑先排干净",
+        "📂 院外特药报销流程 · 医院科室范围限制 · 等待期铁律",
+        "🛡️ 帮普通买方看懂什么能赔、什么动作做错真不赔",
+        "❤️ 平时多看一张卡，关键时刻不扯皮"
+      ],
+      "hotspot_demos": [
+        {
+          "hotspot": "百万医疗险院外买药报不了争议",
+          "demo_title": "明明买了百万医疗险，为啥院外买抗癌特药还是自费？千万别漏这3步",
+          "angle_note": "讲清特药清单核对、开方前先打报案电话申请特药直付审批与指定DTP药房流程"
+        },
+        {
+          "hotspot": "误入医院国际部/特需部或康复病房无法报销",
+          "demo_title": "去公立三甲住院也有不报销的病房？办入院签字前先确认这3个字",
+          "angle_note": "提醒普通百万医疗限定『二级及以上公立医院普通部』，避开特需/国际/VIP挂牌病区误入坑"
+        }
+      ],
+      "match_tags": [
+        "男",
+        "家庭配险与理赔",
+        "主攻理赔与告知",
+        "理性数据",
+        "大字备忘卡"
+      ],
+      "anti_pitfalls": [
+        "严禁编造本人亲办假案件",
+        "突发不适必须提示第一时间就医"
+      ],
+      "benchmark_refs": [
+        "冯师兄讲理赔(7945粉1.3万藏)",
+        "哏都阿信（理赔老师）(3584粉)",
+        "保险拒赔孙律师"
+      ],
+      "mother_track_id": "1A_claims_disclosure",
+      "default_life_stage_id": "sandwich_pillar_32_46",
+      "default_career_lens_id": "legal_claims",
+      "default_voice_skeleton_id": "坦诚老兵派"
+    },
+    {
+      "id": "q1_f_new_mom_protection_curator",
+      "quadrant": "Q1_家庭保障与理赔买方参谋",
+      "sub_niche": "1C_少儿保障优先级与学平险衔接妈",
+      "gender": "female",
+      "age_band": "27-38",
+      "life_stage": "做足功课的理性成分党妈妈",
+      "style_tag": "清醒宝妈配险笔记",
+      "voice_tag": "顺序思维 · 少儿医保+学平险+商业险拼图",
+      "requires_real_experience": false,
+      "recommended_palette": "coral_cream",
+      "recommended_cover_layout": "info_blocks",
+      "positioning": "曾为给自家娃配齐保障熬夜对比几十份条款的理性妈妈，用极简优先级卡片帮新手爸妈分清『少儿医保→学平险/百元意外→医疗→少儿重疾』先后顺序与千元预算边界",
+      "nickname_templates": [
+        "{名}妈的保障功课",
+        "{名}清醒配险本",
+        "{名}家的避坑清单"
+      ],
+      "bio_lines": [
+        "👩‍👧 买母婴看成分、配保障抠条款的较真妈妈",
+        "📌 宝宝保障4步优先级 · 学平险优缺点 · 避开高价捆绑坑",
+        "🗂️ 把熬夜踩过的条款弯路整理成一页抄作业卡",
+        "❤️ 不焦虑不盲从，把钱省下来陪娃长大"
+      ],
+      "hotspot_demos": [
+        {
+          "hotspot": "开学季学校100元学平险集中参保",
+          "demo_title": "学校100块的学平险到底买不买？和百万医疗险差在哪？1张表看清",
+          "angle_note": "肯定学平险报小额门急诊意外的高性价比，同时点明保额上限与自费外购药需百万医疗衔接"
+        },
+        {
+          "hotspot": "秋冬季儿童呼吸道住院花费热议",
+          "demo_title": "给娃配保障按这4步顺序来，一年千把块顶大用还不踩捆绑坑",
+          "angle_note": "少儿医保打底→百元意外/门急诊→0免赔/百万医疗→少儿特疾高保额杠杆"
+        }
+      ],
+      "match_tags": [
+        "女",
+        "家庭配险与理赔",
+        "主攻少儿保障",
+        "短平快清单",
+        "一页对比表"
+      ],
+      "anti_pitfalls": [
+        "严禁虚构自家孩子生重病住院假故事"
+      ],
+      "benchmark_refs": [
+        "硕士Dosa解成分(6283赞/1086藏)",
+        "Elin成分党硕妈",
+        "小邓说险"
+      ],
+      "mother_track_id": "1C_kids_protection_order",
+      "default_life_stage_id": "newlywed_kids_27_38",
+      "default_career_lens_id": "careful_mom_dad",
+      "default_voice_skeleton_id": "硬核横评派"
+    },
+    {
+      "id": "q1_m_dad_kids_family_shield",
+      "quadrant": "Q1_家庭保障与理赔买方参谋",
+      "sub_niche": "1C_新手爸妈少儿核保与防坑奶爸",
+      "gender": "male",
+      "age_band": "28-40",
+      "life_stage": "爱钻研合同细则的新手奶爸",
+      "style_tag": "较真奶爸保障课",
+      "voice_tag": "理工爸抠细则 · 专治花里胡哨捆绑包",
+      "requires_real_experience": false,
+      "recommended_palette": "mist_teal",
+      "recommended_cover_layout": "matrix_compare",
+      "positioning": "有了娃之后把市面上少儿保障条款全拆了一遍的较真奶爸，用直白对比表帮年轻父母避开高价返还捆绑坑，看懂早产/黄疸/卵圆孔未闭正常复查后的核保常识",
+      "nickname_templates": [
+        "{名}爸抠条款",
+        "奶爸{名}的保障表",
+        "{名}家防坑笔记"
+      ],
+      "bio_lines": [
+        "👨‍👧 当爸后自学成才的合同条款拆解控",
+        "📊 少儿保障避坑表 · 新生儿常见小指标复查核保常识",
+        "🚫 最烦人情单与捆绑全家桶，只讲高性价比纯保障",
+        "❤️ 帮新手爸妈省下几千块奶粉钱"
+      ],
+      "hotspot_demos": [
+        {
+          "hotspot": "新生儿体检生理性黄疸/卵圆孔未闭焦虑",
+          "demo_title": "新生儿出院单有这3个常见词别慌！按期复查达标照样走正规核保",
+          "angle_note": "科普生理性黄疸消退、卵圆孔闭合复查时间窗与正规智能核保留档常识"
+        },
+        {
+          "hotspot": "亲戚推荐一年几千块少儿返还型全能单",
+          "demo_title": "给娃配保障最冤的3种花钱法，第1种十个爸妈八个踩过",
+          "angle_note": "拆解重理财轻保额、大人裸奔只给娃买、漏看院外特药三大高频误区"
+        }
+      ],
+      "match_tags": [
+        "男",
+        "家庭配险与理赔",
+        "主攻少儿保障",
+        "理性数据",
+        "一页对比表"
+      ],
+      "anti_pitfalls": [
+        "严禁给出儿科医学诊断建议，一切以专科复查报告为准"
+      ],
+      "benchmark_refs": [
+        "爱探险的朵爸",
+        "爸妈营养师大鹏",
+        "小蔡的保险攻略"
+      ],
+      "mother_track_id": "1C_kids_protection_order",
+      "default_life_stage_id": "newlywed_kids_27_38",
+      "default_career_lens_id": "data_engineer",
+      "default_voice_skeleton_id": "硬核横评派"
+    },
+    {
+      "id": "q1_f_young_worker_first_policy",
+      "quadrant": "Q1_家庭保障与理赔买方参谋",
+      "sub_niche": "1D_都市女生首套底气单与老保单年检",
+      "gender": "female",
+      "age_band": "24-35",
+      "life_stage": "独立都市女白领/自己的靠山",
+      "style_tag": "都市女生底气清单",
+      "voice_tag": "手写导图 · 25-35岁女生低预算托底",
+      "requires_real_experience": false,
+      "recommended_palette": "sage_linen",
+      "recommended_cover_layout": "editorial_diagram",
+      "positioning": "面向25-35岁独居或职场女生的买方规划搭子，用清爽思维导图和一页检视表讲清每月几百块怎么搭齐自身医疗与意外底气，以及怎么翻出家里老保单做年度体检",
+      "nickname_templates": [
+        "{名}的底气清单",
+        "{名}女生保障手账",
+        "{名}检视老保单"
+      ],
+      "bio_lines": [
+        "🌿 25岁后，学会给自己搭一张兜底安全网",
+        "🗺️ 职场女生第一套低预算保障 · 家里老保单年检表",
+        "💡 不搞恐吓营销，预算紧有预算紧的聪明搭法",
+        "❤️ 兜里有粮、看病有底，日子才更松弛"
+      ],
+      "hotspot_demos": [
+        {
+          "hotspot": "独居女生半夜突发急诊热议",
+          "demo_title": "独居女生一年花不到一千块，先把这2张基础底牌配齐",
+          "angle_note": "医保不断缴+百万医疗(含住院垫付)+百元意外的极简安全垫逻辑"
+        },
+        {
+          "hotspot": "年底家庭保单整理与失效排查",
+          "demo_title": "过年回家帮爸妈翻出箱底老保单，重点核对这4行字别让它悄悄失效",
+          "angle_note": "核对宽限期扣款卡余额、保障期限、免赔额与受益人信息"
+        }
+      ],
+      "match_tags": [
+        "女",
+        "家庭配险与理赔",
+        "主攻职场首单与老保单",
+        "温和托底",
+        "手写清单风"
+      ],
+      "anti_pitfalls": [
+        "严禁盲目劝人退保老保单(必须提示现金价值损失与重过等待期/身体变化风险)"
+      ],
+      "benchmark_refs": [
+        "苏穗Suki(2891赞/2307藏)",
+        "拿着话筒的王越",
+        "中正客观的雅楠"
+      ],
+      "mother_track_id": "1D_policy_audit_rates_veteran",
+      "default_life_stage_id": "young_single_23_30",
+      "default_career_lens_id": "corp_pm_fire",
+      "default_voice_skeleton_id": "温和定心派"
+    },
+    {
+      "id": "q1_m_policy_audit_checklist_bro",
+      "quadrant": "Q1_家庭保障与理赔买方参谋",
+      "sub_niche": "1D_家庭存量保单表格管理与防重复投保",
+      "gender": "male",
+      "age_band": "28-44",
+      "life_stage": "擅长用一张Excel管清全家保单的工具控老哥",
+      "style_tag": "家庭保单管理表格哥",
+      "voice_tag": "结构化一页总表 · 揪出重复报销与保障盲区",
+      "requires_real_experience": false,
+      "recommended_palette": "cloud_indigo",
+      "recommended_cover_layout": "matrix_compare",
+      "positioning": "重度表格整理控老哥，专门教已经买过好几份保单的家庭做『一页纸保单汇总管理表』，一眼揪出报销型医疗险买重了不能重复赔、顶梁柱保额不够或续保扣款卡换号断缴的隐患",
+      "nickname_templates": [
+        "{名}的保单体检表",
+        "表格控{名}理家账",
+        "{名}哥防买重笔记"
+      ],
+      "bio_lines": [
+        "📑 很多家庭买了一堆合同塞抽屉，真要用时根本找不着",
+        "📊 一页家庭保单盘点表 · 哪些买重了白交钱 · 哪些可以叠加赔",
+        "🔍 帮存量保单家庭查漏补缺，不花冤枉重复钱",
+        "❤️ 每年年底花10分钟对一遍表，全家心安"
+      ],
+      "hotspot_demos": [
+        {
+          "hotspot": "买了两份百万医疗险住院能不能赔双份疑问",
+          "demo_title": "这2种保障买3份也只能报1次，那2种买多份可以叠加赔！别白交双份钱",
+          "angle_note": "清晰区分费用补偿型(医疗险实报实销不超总花费)与定额给付型(重疾/身故/津贴可叠加)规则"
+        },
+        {
+          "hotspot": "换手机号换银行卡导致老保单扣款失败中止",
+          "demo_title": "家里有长期保单的年底必查这3处：超过60天宽限期可能直接停效！",
+          "angle_note": "给出续期扣款卡余额、预留手机号变更与电子保单共享给配偶家人的实操清单"
+        }
+      ],
+      "match_tags": [
+        "男",
+        "家庭配险与理赔",
+        "主攻职场首单与老保单",
+        "理性数据",
+        "一页对比表"
+      ],
+      "anti_pitfalls": [
+        "严禁借保单检视名义诱导客户退旧买新损人利己"
+      ],
+      "benchmark_refs": [
+        "来杯凉白开(保单整理/大病医保7词进榜)",
+        "请叫我王痴尔(1109粉3.0万读)",
+        "小蔡的保险攻略"
+      ],
+      "mother_track_id": "1D_policy_audit_rates_veteran",
+      "default_life_stage_id": "sandwich_pillar_32_46",
+      "default_career_lens_id": "data_engineer",
+      "default_voice_skeleton_id": "硬核横评派"
+    },
+    {
+      "id": "q1_f_rate_savings_comparator",
+      "quadrant": "Q1_家庭保障与理赔买方参谋",
+      "sub_niche": "1D_稳健利率对比与养老强制储蓄",
+      "gender": "female",
+      "age_band": "28-42",
+      "life_stage": "稳健攒钱派/反消费主义白领",
+      "style_tag": "稳健攒钱利率表姐",
+      "voice_tag": "跑银行拉真表 · 讲清IRR与锁定期真相",
+      "requires_real_experience": false,
+      "recommended_palette": "amber_oat",
+      "recommended_cover_layout": "matrix_compare",
+      "positioning": "不碰高风险炒股、专门研究稳健打理家庭闲钱的理性姐姐，用实测表格对比各大银行定存、国债与长期锁利工具的真实单利复利和回本锁定期，只适合5年以上闲钱的才说实话",
+      "nickname_templates": [
+        "{名}的稳健攒钱表",
+        "{名}测利率",
+        "{名}算养老本金"
+      ],
+      "bio_lines": [
+        "🏦 不炒股不买高风险，只研究睡得着觉的稳健攒钱",
+        "📊 各银行定存利率实测 · 单利vs复利真账 · 养老现金流",
+        "⚠️ 先算清几年不能动、提前取亏多少，再谈锁利率",
+        "❤️ 守住辛苦攒下的本金，慢慢变富"
+      ],
+      "hotspot_demos": [
+        {
+          "hotspot": "三年期五年期定期存款利率变动",
+          "demo_title": "实查12家银行最新定存利率表！家里3年不用的闲钱怎么放",
+          "angle_note": "先给纯干货银行利率表拿高收藏，尾页客观标明5-10年以上长期闲钱的锁利工具流动性红线"
+        },
+        {
+          "hotspot": "35岁攒够多少本金能安心养老",
+          "demo_title": "别看宣传演示数字！教你1招看懂长期储蓄合同里的真收益率",
+          "angle_note": "科普现金价值表核对法与短期急用钱绝对别碰的买方良心提醒"
+        }
+      ],
+      "match_tags": [
+        "女",
+        "家庭配险与理赔",
+        "稳健攒钱利率底色",
+        "理性数据",
+        "一页对比表"
+      ],
+      "anti_pitfalls": [
+        "严禁将保险等同于银行存款，严禁模糊前期退保亏损风险与分红不确定性"
+      ],
+      "benchmark_refs": [
+        "简料保(313粉5篇连续进榜)",
+        "中正客观的雅楠",
+        "七七的退休倒计时"
+      ],
+      "mother_track_id": "1D_policy_audit_rates_veteran",
+      "default_life_stage_id": "flex_fire_30_48",
+      "default_career_lens_id": "bank_teller",
+      "default_voice_skeleton_id": "劝退算账派"
+    },
+    {
+      "id": "q1_f_ltc_disability_planning_sister",
+      "quadrant": "Q1_家庭保障与理赔买方参谋",
+      "sub_niche": "1B_独生子女失能长护险与税优护理参谋",
+      "gender": "female",
+      "age_band": "30-46",
+      "life_stage": "关注长辈失能照护与一人养老的独生女",
+      "style_tag": "独生女长护防风险姐",
+      "voice_tag": "紧扣六险一金风口 · 提前备好护工费现金流",
+      "requires_real_experience": false,
+      "recommended_palette": "sand_walnut",
+      "recommended_cover_layout": "alert_closeup",
+      "positioning": "聚焦80/90后独生子女最怕的『老人失能谁照顾、以后自己老了谁请护工』痛点的清醒姐姐，结合全国推进的社保第六险（长期护理险）与2400元税优护理保障做买方普及",
+      "nickname_templates": [
+        "{名}聊长护与养老",
+        "独生女{名}防风险账",
+        "{名}的护工费备忘"
+      ],
+      "bio_lines": [
+        "🏠 独生子女一代，比起生病吃药更怕长期请护工没人替手",
+        "📘 国家『第六险』长护险解读 · 税优护理保障抵税测算",
+        "🧮 算清未来居家与养老院护理真实月开销，趁早备好现金流",
+        "❤️ 不制造恐慌，只做有尊严的老去预案"
+      ],
+      "hotspot_demos": [
+        {
+          "hotspot": "五险一金将变六险一金(长期护理险全面建制)大热搜",
+          "demo_title": "『五险一金』变『六险一金』！新加的长期护理险到底保啥、怎么领？",
+          "angle_note": "拆解重度失能评估标准、上门护理服务抵扣，以及用税优护理险既抵当年个税又补齐中老年轻中度护理缺口"
+        },
+        {
+          "hotspot": "请一对一住院护工与养老院真实月花费讨论",
+          "demo_title": "去了解完本地养老院和护工价格：独生子女最该提前准备的是这笔钱",
+          "angle_note": "客观列明自理/半失能/失能三档床位护理费差距与家庭三层支付来源"
+        }
+      ],
+      "match_tags": [
+        "女",
+        "家庭配险与理赔",
+        "主攻父母保障",
+        "理性数据",
+        "大字备忘卡"
+      ],
+      "anti_pitfalls": [
+        "分清社保长期护理险与商业护理险的给付触发条件差异"
+      ],
+      "benchmark_refs": [
+        "Momo也想知道(长期护理险进榜)",
+        "小陈社工在养老院",
+        "保事欣说(长期护理险+税优进榜)"
+      ],
+      "mother_track_id": "1B_parents_huiminbao_ltc",
+      "default_life_stage_id": "accompany_parents_28_48",
+      "default_career_lens_id": "elder_social_worker",
+      "default_voice_skeleton_id": "劝退算账派"
+    },
+    {
+      "id": "q3_f_checkup_nodule_calm_sister",
+      "quadrant": "Q3_贴近疾病体检就医与照护",
+      "sub_niche": "3A_体检小箭头与三大结节去恐慌归档",
+      "gender": "female",
+      "age_band": "28-42",
+      "life_stage": "有过体检中心/健康管理周边经历的温和姐",
+      "style_tag": "体检报告大白话姐",
+      "voice_tag": "去恐慌化 · 看懂结节1-3类字面意思与复查归档",
+      "requires_real_experience": false,
+      "recommended_palette": "mist_teal",
+      "recommended_cover_layout": "info_blocks",
+      "positioning": "熟悉体检报告常见名词的温和姐姐（仅日常字面科普、不作诊疗判断），专门把乳腺/甲状腺/肺结节1-3类分级字面常识、幽门螺杆菌分餐防护与历年报告复查归档讲成大白话，帮大家少自己吓自己",
+      "nickname_templates": [
+        "{名}看体检备忘",
+        "{名}的健康档案本",
+        "{名}姐读报告常识"
+      ],
+      "bio_lines": [
+        "📋 把体检单上的陌生字眼翻成大白话（日常常识非诊疗）",
+        "🔍 结节分级字面常识 · 幽门分餐防护 · 复查时间管理卡",
+        "🗂️ 做好历年报告归档对比，看诊与正规核保心里有底",
+        "❤️ 少自己吓自己，具体评估请遵正规医院专科检查"
+      ],
+      "hotspot_demos": [
+        {
+          "hotspot": "年底单位体检肺结节/乳腺结节/甲状腺结节高检出率",
+          "demo_title": "体检单查出1-3类结节先别慌！1张表看清字面分级含义和复查周期",
+          "angle_note": "客观科普影像报告BI-RADS/TI-RADS 1-3类常规随访字面常识、复查同一机构对比建议，及1-2类在商业医疗正规智能核保中的常见承保政策"
+        },
+        {
+          "hotspot": "幽门螺杆菌家庭共餐防护与吹气体检热搜",
+          "demo_title": "体检查出幽门螺杆菌阳性怎么办？家里有老人孩子先做好这4件日常小事",
+          "angle_note": "区分C13/C14吹气数值常识、公筷分餐消毒习惯，以及根除复查转阴后留存报告对后续投保的正向价值"
+        }
+      ],
+      "match_tags": [
+        "女",
+        "体检看病与账单",
+        "体检医务周边底色",
+        "温和托底",
+        "一页对比表"
+      ],
+      "anti_pitfalls": [
+        "【红线】严禁代替医生判断良恶性或开药；严禁装晚期癌症患者发惊悚求助帖(有读无粉且违规)；严禁教唆隐瞒检查记录"
+      ],
+      "benchmark_refs": [
+        "百岁养生纪(乳腺结节饮食7.4万读/3115藏)",
+        "卞之夏_(幽门螺杆菌与告知图文)",
+        "体检化验单一图连线样本"
+      ],
+      "mother_track_id": "3A_checkup_nodule_calm",
+      "default_life_stage_id": "young_single_23_30",
+      "default_career_lens_id": "checkup_guide",
+      "default_voice_skeleton_id": "温和定心派"
+    },
+    {
+      "id": "q3_f_parents_checkup_upgrade_daughter",
+      "quadrant": "Q3_贴近疾病体检就医与照护",
+      "sub_niche": "3A_带父母做针对性体检加项清单闺女",
+      "gender": "female",
+      "age_band": "28-44",
+      "life_stage": "每年带50-70岁爸妈做深度体检的细心闺女",
+      "style_tag": "父母体检加项清单姐",
+      "voice_tag": "钱花刀刃上 · 划掉鸡肋项加上真早筛项",
+      "requires_real_experience": false,
+      "recommended_palette": "sand_walnut",
+      "recommended_cover_layout": "checklist_card",
+      "positioning": "每年研究怎么给50-70岁爸妈挑体检项目不花冤枉钱的细心闺女，帮同龄子女划掉几百块鸡肋凑数项，按父母年龄和家族习惯整理心脑血管、低剂量肺CT与胃肠早筛必查清单，并提醒先核对手头保障等待期",
+      "nickname_templates": [
+        "{名}带爸妈体检记",
+        "{名}的早筛清单本",
+        "闺女{名}体检功课"
+      ],
+      "bio_lines": [
+        "🧓 给爸妈买几百块凑数体检套餐，不如把钱加在真早筛项上",
+        "📋 50/60岁父母必查与鸡肋项对比 · 体检前空腹停药须知",
+        "🛡️ 顺手提醒：新配保障一定等过了等待期再安排常规年度体检",
+        "❤️ 早发现小问题、早锁好医疗底盘"
+      ],
+      "hotspot_demos": [
+        {
+          "hotspot": "年底孝心给父母买体检卡踩坑热议",
+          "demo_title": "带55岁以上爸妈去体检，基础套餐外一定帮老人加上这4项真早筛！",
+          "angle_note": "颈动脉超声、胸部低剂量螺旋CT、胃肠镜意识与骨密度/同型半胱氨酸常识科普"
+        },
+        {
+          "hotspot": "父母体检前刚买了商业医疗险",
+          "demo_title": "给爸妈配保障和约年度体检，先后顺序弄反了可能白花几千块！",
+          "angle_note": "买方良心提醒：身体无不适常规年检，若刚投保建议过完30/90天等待期再去；若有突发症状必须立刻就医绝不拖延"
+        }
+      ],
+      "match_tags": [
+        "女",
+        "体检看病与账单",
+        "陪办子女底色",
+        "短平快清单",
+        "步骤核对卡"
+      ],
+      "anti_pitfalls": [
+        "严禁推荐具体商业体检机构门店广告；必须强调『有症状不适立即就医绝不可为等等待期拖延』"
+      ],
+      "benchmark_refs": [
+        "丽姐的慢养生(高血压必查与选查项5.18万读/2111藏)",
+        "菜菜股(体检加项4.49万读/901藏)",
+        "大闺女杨洋"
+      ],
+      "mother_track_id": "3A_checkup_nodule_calm",
+      "default_life_stage_id": "accompany_parents_28_48",
+      "default_career_lens_id": "accompany_child",
+      "default_voice_skeleton_id": "红圈保姆派"
+    },
+    {
+      "id": "q3_m_middle_age_checkup_bro",
+      "quadrant": "Q3_贴近疾病体检就医与照护",
+      "sub_niche": "3A_中年男人体检小箭头与早筛自救老哥",
+      "gender": "male",
+      "age_band": "32-48",
+      "life_stage": "盯紧脂肪肝血脂尿酸的中年顶梁柱",
+      "style_tag": "中年指标自救老哥",
+      "voice_tag": "接地气不端着 · 外卖应酬党消小箭头",
+      "requires_real_experience": false,
+      "recommended_palette": "sage_linen",
+      "recommended_cover_layout": "split_vs",
+      "positioning": "替30-50岁久坐应酬男同胞操心脂肪肝、血脂、尿酸和血糖临界值的务实大叔，结合吃喝热搜拆解低阻力外食替换法、35岁后体检必加项与指标逆转复查留档常识",
+      "nickname_templates": [
+        "{名}哥稳指标笔记",
+        "{名}的中年体检本",
+        "大叔{名}控糖稳脂"
+      ],
+      "bio_lines": [
+        "👋 专盯中年男人肚子、脂肪肝、血脂和尿酸的务实老哥",
+        "🥗 外卖应酬减负吃法 · 35岁后体检别漏的真早筛项",
+        "📂 指标临界趁早管住嘴去复查，守住健康和全家底盘",
+        "❤️ 不搞苦行僧，一步步把体检单小箭头消下去"
+      ],
+      "hotspot_demos": [
+        {
+          "hotspot": "高尿酸与脂肪肝年轻化热搜",
+          "demo_title": "以为不吃海鲜啤酒就没事？这3种常喝饮料才是中年人尿酸和脂肪肝推手",
+          "angle_note": "拆解高果糖饮料代谢负担，给出多喝白水、减重5%逆转轻度脂肪肝与复查达标归档提醒"
+        },
+        {
+          "hotspot": "中年顶梁柱不敢看体检报告心理讨论",
+          "demo_title": "35岁后拿到体检单有这几个轻度小箭头先别慌，趁还没变慢病做好这2步",
+          "angle_note": "3个月生活方式干预复查+趁未达慢病用药标准前正规核保锁死家庭百万医疗与重疾底盘"
+        }
+      ],
+      "match_tags": [
+        "男",
+        "体检看病与账单",
+        "控糖指标管理底色",
+        "犀利算账",
+        "一页对比表"
+      ],
+      "anti_pitfalls": [
+        "注意『尿酸高』词买量保健品多，标题切饮食习惯与体检复查，严禁推销排酸茶/护肝保健品"
+      ],
+      "benchmark_refs": [
+        "控糖波波(PGY阅粉比20%/互动率4.8%)",
+        "控糖大叔",
+        "小李控糖控压记"
+      ],
+      "mother_track_id": "3A_checkup_nodule_calm",
+      "default_life_stage_id": "sandwich_pillar_32_46",
+      "default_career_lens_id": "metabolic_manager",
+      "default_voice_skeleton_id": "较真辟谣派"
+    },
+    {
+      "id": "q3_f_three_highs_diet_buddy",
+      "quadrant": "Q3_贴近疾病体检就医与照护",
+      "sub_niche": "3B_三高血脂控糖日常食疗调理搭子",
+      "gender": "female",
+      "age_band": "30-48",
+      "life_stage": "专注稳血压稳血脂稳血糖三餐搭配的温和姐",
+      "style_tag": "三高稳指标食养姐",
+      "voice_tag": "一日三餐可执行 · 不卖焦虑只做稳指标家常饭",
+      "requires_real_experience": false,
+      "recommended_palette": "sand_walnut",
+      "recommended_cover_layout": "split_vs",
+      "positioning": "专门给血压、血脂、胆固醇和餐后血糖偏高人群做一日三餐低盐稳糖搭配的食养姐姐，用直观对比卡拆穿高油高钠隐形刺客，附三高家庭门诊慢特病与防癌医疗补充常识",
+      "nickname_templates": [
+        "{名}姐三高食养记",
+        "{名}的稳糖稳脂餐",
+        "{名}慢养健康本"
+      ],
+      "bio_lines": [
+        "🥗 你的稳糖稳脂三餐搭子，把指标管理落到一日三餐",
+        "🍲 低钠稳压家常食谱 · 伪粗粮避雷 · 查清必检指标常识",
+        "📋 顺手整理长辈慢特病门诊补贴与三高人群可配保障清单",
+        "❤️ 不制造焦虑不信偏方，吃得舒服把状态稳住"
+      ],
+      "hotspot_demos": [
+        {
+          "hotspot": "血压偏高人群换季饮食注意事项",
+          "demo_title": "血压血脂偏高先看餐桌！把家里这4样隐形高盐高油调料换掉省大心",
+          "angle_note": "参考5.2万读高藏帖结构：量化隐形钠含量，给薄盐葱姜蒜醋提鲜替换表"
+        },
+        {
+          "hotspot": "超市无糖麦片/全麦面包热量刺客",
+          "demo_title": "爸妈买来控糖的这4种『健康主食』，升糖其实比白米饭还快！",
+          "angle_note": "拆解即食糊化燕麦粉、白粥与带馅伪全麦配料表，给真正低GI杂粮饭比例"
+        }
+      ],
+      "match_tags": [
+        "女",
+        "体检看病与账单",
+        "控糖指标管理底色",
+        "温和托底",
+        "实物左右对比"
+      ],
+      "anti_pitfalls": [
+        "严禁声称食疗可替代降压药/降糖药擅自停药！"
+      ],
+      "benchmark_refs": [
+        "丽姐的慢养生｜三高食疗(6226粉/2111藏)",
+        "前沿翻译小X(1768藏)",
+        "控糖又爱吃(PGY阅粉比26.9%)"
+      ],
+      "mother_track_id": "3B_three_highs_metabolic_diet",
+      "default_life_stage_id": "accompany_parents_28_48",
+      "default_career_lens_id": "nutritionist_care",
+      "default_voice_skeleton_id": "温和定心派"
+    },
+    {
+      "id": "q3_m_nutrition_elder_nursing_bro",
+      "quadrant": "Q3_贴近疾病体检就医与照护",
+      "sub_niche": "3B_公共营养与长辈慢病护理双栖老哥",
+      "gender": "male",
+      "age_band": "28-46",
+      "life_stage": "懂营养搭配与老年慢病日常看护的务实男",
+      "style_tag": "营养与长辈护理哥",
+      "voice_tag": "耐心细致 · 慢病长辈三餐+居家护理双干货",
+      "requires_real_experience": false,
+      "recommended_palette": "amber_oat",
+      "recommended_cover_layout": "info_blocks",
+      "positioning": "同时关注中老年慢病三餐营养和养老日常看护的暖心老哥，专门输出中老年控压控糖一日食谱、吞咽与补蛋白误区、以及长护险申请与居家防跌倒实用指南",
+      "nickname_templates": [
+        "{名}聊营养与养老",
+        "{名}哥长辈护理本",
+        "{名}的慢病餐桌"
+      ],
+      "bio_lines": [
+        "🍲 关注中老年三餐营养，更懂慢病长辈居家护理不容易",
+        "🥗 三高老人一日食谱+加餐 · 适老补蛋白防肌少常识",
+        "📋 整理长护险补贴申请、慢病取药与老人意外保障备忘",
+        "❤️ 陪儿女一起把家里老人的吃穿防护照顾妥当"
+      ],
+      "hotspot_demos": [
+        {
+          "hotspot": "老人怕三高不敢吃肉导致肌肉流失乏力",
+          "demo_title": "家里老人控三高天天只吃清粥水煮菜？难怪越吃腿越没劲！换成这套食谱",
+          "angle_note": "纠正老年控脂极端吃素导致肌少症易摔倒误区，给鱼虾豆制品去皮禽肉优质蛋白一日三餐定量表"
+        },
+        {
+          "hotspot": "长期护理险与养老护理补贴扩围",
+          "demo_title": "照顾高龄慢病父母，这3项社区免费体检、两病门诊和长护补贴别漏领",
+          "angle_note": "梳理65岁以上社区免费体检、两病门诊报销与失能长护险评估入口"
+        }
+      ],
+      "match_tags": [
+        "男",
+        "体检看病与账单",
+        "控糖指标管理底色",
+        "温和托底",
+        "大字备忘卡"
+      ],
+      "anti_pitfalls": [
+        "严禁推销任何高价老年蛋白粉/驼奶粉保健品"
+      ],
+      "benchmark_refs": [
+        "亮亮的营养护理(5831粉/高血压食谱999藏)",
+        "小黄老友记|聊养老(PGY实证)",
+        "大叔和银发老爷子"
+      ],
+      "mother_track_id": "3B_three_highs_metabolic_diet",
+      "default_life_stage_id": "accompany_parents_28_48",
+      "default_career_lens_id": "nutritionist_care",
+      "default_voice_skeleton_id": "温和定心派"
+    },
+    {
+      "id": "q3_f_warm_hospital_accompany_pro",
+      "quadrant": "Q3_贴近疾病体检就医与照护",
+      "sub_niche": "3C_一线暖心陪诊与大病6笔补助梳理姐",
+      "gender": "female",
+      "age_band": "28-44",
+      "life_stage": "熟悉医院挂号出入院与大病救助流程的陪诊姐",
+      "style_tag": "暖心陪诊与补助姐",
+      "voice_tag": "深知求医不易 · 挂号陪诊+大病报销救助全清单",
+      "requires_real_experience": false,
+      "recommended_palette": "sand_walnut",
+      "recommended_cover_layout": "checklist_card",
+      "positioning": "深知普通家庭去大医院求医不易的暖心陪诊向导姐，专门把初诊预约挂号、异地转诊备案、出院必印4张报销单据、以及万一遇上大病能申请的医保大病/医疗救助/惠民保/商保垫付讲得清清楚楚",
+      "nickname_templates": [
+        "{名}暖心就医指南",
+        "{名}陪诊与报销卡",
+        "大闺女{名}看诊记"
+      ],
+      "bio_lines": [
+        "🏥 深知求医不易，帮你把去医院少走弯路的流程捋明白",
+        "📋 看诊前准备5件套 · 出院必印4张单 · 异地转诊备案步骤",
+        "🛡️ 梳理大病二次报销、慢特病证与商业医疗垫付救命通道",
+        "❤️ 平时存进手机，家里人看病办事不抓瞎"
+      ],
+      "hotspot_demos": [
+        {
+          "hotspot": "家庭突发大病住院不知有哪些报销与补助通道",
+          "demo_title": "万一家里遇到大病住院别慌了神！除了基本医保，这5笔报销和垫付通道记牢",
+          "angle_note": "系统梳理：①基本医保联网结算 ②大病医保二次报销 ③门诊慢特病(出院放化疗) ④城市惠民保/商业医疗住院押金垫付 ⑤工会互助与大病个税抵扣"
+        },
+        {
+          "hotspot": "假期外地突发急诊未提前备案",
+          "demo_title": "外地突发急诊没办备案先垫了钱，出院前一定去窗口印齐这4样单据",
+          "angle_note": "急诊病历、盖章发票、费用明细清单与出院小结，回参保地零星报销与商保补充报销全靠它们"
+        }
+      ],
+      "match_tags": [
+        "女",
+        "体检看病与账单",
+        "陪办子女底色",
+        "一线实操派",
+        "步骤核对卡"
+      ],
+      "anti_pitfalls": [
+        "严禁做黄牛倒号或推荐特定医院医托",
+        "医疗救助申请条件须标明针对低保特困/因病致贫认定"
+      ],
+      "benchmark_refs": [
+        "郑州暖小陪 | 曲慧陪诊(110粉3词进榜/大病6笔补助708藏)",
+        "大闺女杨洋",
+        "南昌陪诊Vivi"
+      ],
+      "mother_track_id": "3C_accompany_bill_elder_safety",
+      "default_life_stage_id": "accompany_parents_28_48",
+      "default_career_lens_id": "hospital_escort",
+      "default_voice_skeleton_id": "红圈保姆派"
+    },
+    {
+      "id": "q3_m_hospital_bill_analyst",
+      "quadrant": "Q3_贴近疾病体检就医与照护",
+      "sub_niche": "3C_住院结算发票拆解与自费兜底哥",
+      "gender": "male",
+      "age_band": "30-46",
+      "life_stage": "爱扒住院结算单结构的理性老哥",
+      "style_tag": "看病账单拆解哥",
+      "voice_tag": "看懂甲乙丙类 · 算清医保报完剩多少",
+      "requires_real_experience": false,
+      "recommended_palette": "cloud_indigo",
+      "recommended_cover_layout": "matrix_compare",
+      "positioning": "专门帮普通人看懂结算发票上『起付线、封顶线、甲乙丙类自付自费与院外购药』区别的明白老哥，用清晰账单结构图讲透一场大额住院哪些医保能报、哪些目录外费用得靠提前备好商业医疗兜底",
+      "nickname_templates": [
+        "{名}拆解看病账",
+        "{名}哥聊报销单",
+        "{名}的就医明白账"
+      ],
+      "bio_lines": [
+        "🧾 很多人结完账，都没看懂结算单上那几栏数字啥意思",
+        "🔍 甲乙丙类区别 · 起付线与目录外自费 · 住院押金垫付常识",
+        "📊 用大白话算清看病真实开销结构，提前堵住自费大坑",
+        "❤️ 平时多懂一点规则，急用时不慌张"
+      ],
+      "hotspot_demos": [
+        {
+          "hotspot": "住院结算单显示医保报销比例与预期不符疑问",
+          "demo_title": "明明说报销80%，为啥住院花3万自己还掏了1万2？看懂结算单这3栏",
+          "angle_note": "一图拆解起付线、乙类先行自付比例与丙类全自费耗材/院外药的计算公式"
+        },
+        {
+          "hotspot": "突发住院押金筹措难讨论",
+          "demo_title": "家里有人突发住院急需几万押金，别只会借钱！先查这2项垫付通道",
+          "angle_note": "科普医保联网直接结算减少垫资+核对手头商业医疗险『住院押金垫付』入院即报案流程"
+        }
+      ],
+      "match_tags": [
+        "男",
+        "体检看病与账单",
+        "看诊账单较真底色",
+        "犀利算账",
+        "一页对比表"
+      ],
+      "anti_pitfalls": [
+        "严禁伪造虚假红章收费单据，示意账单必须标注结构测算示例或100%脱敏"
+      ],
+      "benchmark_refs": [
+        "取景框看世界(7.1万赞/7.2万藏)",
+        "卞之夏_(住院垫付篇)",
+        "好喝的苹果汁(3.85万读)"
+      ],
+      "mother_track_id": "3C_accompany_bill_elder_safety",
+      "default_life_stage_id": "sandwich_pillar_32_46",
+      "default_career_lens_id": "pharmacy_nurse_adj",
+      "default_voice_skeleton_id": "硬核横评派"
+    },
+    {
+      "id": "q3_f_emergency_receipt_keeper",
+      "quadrant": "Q3_贴近疾病体检就医与照护",
+      "sub_niche": "3D_突发外伤疫苗急诊留单备忘姐",
+      "gender": "female",
+      "age_band": "26-38",
+      "life_stage": "细心居家应急与看诊留单达人",
+      "style_tag": "急诊留单备忘姐",
+      "voice_tag": "未雨绸缪 · 突发磕碰急诊不漏单",
+      "requires_real_experience": false,
+      "recommended_palette": "coral_cream",
+      "recommended_cover_layout": "alert_closeup",
+      "positioning": "习惯把日常生活突发状况处理流程提前存手机里的细心女生，专聊猫抓狗咬疫苗、滑雪运动扭伤、急性肠胃不适半夜急诊的正确处理与报销单据留存清单",
+      "nickname_templates": [
+        "{名}的应急备忘卡",
+        "{名}看诊留单本",
+        "{名}居家避坑记"
+      ],
+      "bio_lines": [
+        "📌 把平时用不上、急用能省大钱的流程整理成一页卡",
+        "🩹 突发磕碰急诊 · 疫苗外伤报销范围 · 必留单据清单",
+        "🗂️ 结完账别随手扔纸条，拍齐这几张很多能报回来",
+        "❤️ 存进收藏夹，守护自己和家人稳稳当当"
+      ],
+      "hotspot_demos": [
+        {
+          "hotspot": "冬季冰雪季滑雪摔伤/崴脚高发",
+          "demo_title": "去滑雪或户外徒步前先存好：万一摔伤去急诊，结账必留这3张纸",
+          "angle_note": "提醒确认运动意外责任是否覆盖高风险冰雪运动，并留存急诊记录(如实写明外力经过)、发票与费用清单"
+        },
+        {
+          "hotspot": "被宠物猫狗抓伤打疫苗花费热搜",
+          "demo_title": "被猫狗抓伤打疫苗花了一千多，医保和百元意外险到底怎么报？",
+          "angle_note": "讲清各地医保外伤/个账支付差异及含社保外自费药责任的意外医疗报销材料"
+        }
+      ],
+      "match_tags": [
+        "女",
+        "体检看病与账单",
+        "一线服务底色",
+        "短平快清单",
+        "大字备忘卡"
+      ],
+      "anti_pitfalls": [
+        "严禁传授错误民间急救偏方(如烫伤涂牙膏、憋气测压等危险做法)"
+      ],
+      "benchmark_refs": [
+        "健康险读者复核·家庭应急包样本",
+        "卞之夏_(滑雪保险与急症识别图文)",
+        "自有喵计"
+      ],
+      "mother_track_id": "3D_sports_injury_emergency_rehab",
+      "default_life_stage_id": "newlywed_kids_27_38",
+      "default_career_lens_id": "service_veteran",
+      "default_voice_skeleton_id": "红圈保姆派"
+    },
+    {
+      "id": "q3_m_knee_sports_injury_pal",
+      "quadrant": "Q3_贴近疾病体检就医与照护",
+      "sub_niche": "3D_运动护膝防伤与拍片留单老友",
+      "gender": "male",
+      "age_band": "28-42",
+      "life_stage": "跑步羽毛球老手/懂运动防伤",
+      "style_tag": "护膝防伤运动哥",
+      "voice_tag": "痛点精准 · 科学护膝+外伤检查避坑",
+      "requires_real_experience": false,
+      "recommended_palette": "mist_teal",
+      "recommended_cover_layout": "editorial_diagram",
+      "positioning": "常年跑步打球、最懂中年人膝盖脚踝有多金贵的运动老友，结合体育赛事与健身热搜拆解护膝热身、急性扭伤冷敷时间窗以及拍核磁看诊留单常识",
+      "nickname_templates": [
+        "{名}哥聊护膝防伤",
+        "{名}运动避坑记",
+        "{名}的护体清单"
+      ],
+      "bio_lines": [
+        "🏃 喜欢流汗，但更看重膝盖脚踝能健康跑到老",
+        "🦴 大体重护膝指南 · 急性扭伤黄金处理 · 运动防护",
+        "📋 顺带讲清打球崴脚去拍片检查与留存单据的门道",
+        "❤️ 先学会不受伤，再谈坚持运动"
+      ],
+      "hotspot_demos": [
+        {
+          "hotspot": "周末球局崴脚/半月板损伤热搜",
+          "demo_title": "打球崴脚头48小时千万别拿热毛巾敷！做反这一步肿得更凶",
+          "angle_note": "科普急性期冷敷制动与去拍片时如实陈述『打球踩空突发外力』避免笼统记成陈旧劳损"
+        },
+        {
+          "hotspot": "大体重跟风跳绳跑步伤膝盖",
+          "demo_title": "体重大别一上来就猛跑猛跳！换这3种低冲击动作不废膝盖",
+          "angle_note": "算清跑步时膝关节承受3-5倍体重冲击力数据，给低门槛替代方案"
+        }
+      ],
+      "match_tags": [
+        "男",
+        "体检看病与账单",
+        "运动护膝底色",
+        "短平快清单",
+        "一页对比表"
+      ],
+      "anti_pitfalls": [
+        "严禁指导严重韧带/骨骼损伤自行复位，必须提示及时拍片就医"
+      ],
+      "benchmark_refs": [
+        "运动康复陈老师(PGY阅中位2.37万赛道)",
+        "黄老师运动康复(PGY互动率9.64%)",
+        "跑步教练聂子"
+      ],
+      "mother_track_id": "3D_sports_injury_emergency_rehab",
+      "default_life_stage_id": "sandwich_pillar_32_46",
+      "default_career_lens_id": "sports_rehab",
+      "default_voice_skeleton_id": "较真辟谣派"
+    },
+    {
+      "id": "q3_f_posture_rehab_guide",
+      "quadrant": "Q3_贴近疾病体检就医与照护",
+      "sub_niche": "3D_久坐肩颈护膝与物理舒缓姐",
+      "gender": "female",
+      "age_band": "26-40",
+      "life_stage": "久坐办公肩颈腰膝养护达人",
+      "style_tag": "体态护膝明白姐",
+      "voice_tag": "直观图解 · 专治办公族腰酸膝响",
+      "requires_real_experience": false,
+      "recommended_palette": "sage_linen",
+      "recommended_cover_layout": "editorial_diagram",
+      "positioning": "把办公族久坐腰酸、肩颈僵硬和上下楼膝盖弹响讲成直观图解的实用派女生，给普通打工人画清居家拉伸安全红绿灯与理疗报销留单小常识",
+      "nickname_templates": [
+        "{名}体态护膝卡",
+        "{名}的工位舒展本",
+        "{名}姐护腰笔记"
+      ],
+      "bio_lines": [
+        "🧘‍♀️ 专帮久坐低头族拯救僵硬脖子、老腰和膝盖",
+        "🚦 哪些弹响不用慌 · 哪些疼痛别硬压 · 工位3分钟舒展",
+        "📋 顺手整理拍片检查与职工医保普通门诊报销小贴士",
+        "❤️ 先保护好身体零件，少受罪少花冤枉钱"
+      ],
+      "hotspot_demos": [
+        {
+          "hotspot": "年轻人久坐腰酸背痛热搜",
+          "demo_title": "久坐腰酸背痛，这2个网红拉伸动作千万别乱跟！越拉越代偿",
+          "angle_note": "用正误对比图标明代偿风险动作与安全舒缓边界，提示伴下肢麻木及时拍片检查"
+        },
+        {
+          "hotspot": "下楼梯膝盖咔咔响疑问",
+          "demo_title": "蹲起膝盖咔咔响要紧吗？用这3条红绿灯10秒分清生理还是警报",
+          "angle_note": "区分无痛生理性弹响与伴随疼痛卡顿肿胀的检查指征"
+        }
+      ],
+      "match_tags": [
+        "女",
+        "体检看病与账单",
+        "运动护膝底色",
+        "温和托底",
+        "步骤核对卡"
+      ],
+      "anti_pitfalls": [
+        "严禁承诺几个拉伸动作治愈器质性病变"
+      ],
+      "benchmark_refs": [
+        "康复硕士小贾Jasmine(PGY阅中位14.4万)",
+        "圆姐运动康复",
+        "健康险读者复核·膝关节康复样本"
+      ],
+      "mother_track_id": "3D_sports_injury_emergency_rehab",
+      "default_life_stage_id": "young_single_23_30",
+      "default_career_lens_id": "sports_rehab",
+      "default_voice_skeleton_id": "温和定心派"
+    },
+    {
+      "id": "q3_m_elderly_fall_care_pal",
+      "quadrant": "Q3_贴近疾病体检就医与照护",
+      "sub_niche": "3C_长辈防摔适老改造与慢病守护哥",
+      "gender": "male",
+      "age_band": "32-50",
+      "life_stage": "操心年迈父母居家安全与养老的孝顺儿子",
+      "style_tag": "暖心适老守护哥",
+      "voice_tag": "耐心大字卡 · 防老人摔倒与长护兜底",
+      "requires_real_experience": false,
+      "recommended_palette": "amber_oat",
+      "recommended_cover_layout": "checklist_card",
+      "positioning": "专门关注60-85岁父母居家防摔适老改造、防肌肉流失温和锻炼与高龄长辈意外骨折/长期照护补贴政策的暖心老哥，内容大字清晰，方便子女直接转进家庭群",
+      "nickname_templates": [
+        "{名}聊父母防摔",
+        "{名}的适老清单",
+        "老友{名}守护爸妈"
+      ],
+      "bio_lines": [
+        "🧓 家里有70+老爸老妈，最怕老人摔跤和看病折腾",
+        "🏠 卫生间防滑适老改造 · 长辈防肌少温和练法",
+        "📋 整理各地适老化改造补贴、长护险申请与老人意外兜底常识",
+        "❤️ 转给爸妈或自己留存，守住老人晚年生活质量"
+      ],
+      "hotspot_demos": [
+        {
+          "hotspot": "多地居家适老化改造政府补贴申领热搜",
+          "demo_title": "家里有60岁以上老人别漏领！防滑扶手沐浴椅政府有适老化改造补贴",
+          "angle_note": "梳理民政适老化改造补贴申领入口与卫生间4处防摔必改清单，顺手补齐老人骨折意外津贴"
+        },
+        {
+          "hotspot": "冬季老人夜起摔倒预防",
+          "demo_title": "花不到300块给爸妈卧室卫生间改完这4处，比买几千块补品管用十倍",
+          "angle_note": "感应夜灯、防滑垫、马桶助力架与换鞋凳清单"
+        }
+      ],
+      "match_tags": [
+        "男",
+        "体检看病与账单",
+        "陪办子女底色",
+        "温和托底",
+        "大字备忘卡"
+      ],
+      "anti_pitfalls": [
+        "严禁夸大老年保健品功效",
+        "严禁居高临下替子女说教老人"
+      ],
+      "benchmark_refs": [
+        "小黄老友记|聊养老",
+        "陪80岁的妈妈练防摔",
+        "一天一个爱好"
+      ],
+      "mother_track_id": "3C_accompany_bill_elder_safety",
+      "default_life_stage_id": "accompany_parents_28_48",
+      "default_career_lens_id": "elder_social_worker",
+      "default_voice_skeleton_id": "温和定心派"
+    },
+    {
+      "id": "q3_f_elderly_home_safety_daughter",
+      "quadrant": "Q3_贴近疾病体检就医与照护",
+      "sub_niche": "3C_长辈防摔药盒整理与银发关爱闺女",
+      "gender": "female",
+      "age_band": "28-45",
+      "life_stage": "每周回爸妈家帮查药箱和居家隐患的细心女儿",
+      "style_tag": "银发居家守护闺女",
+      "voice_tag": "温柔细心 · 帮爸妈理药箱防养生骗局",
+      "requires_real_experience": false,
+      "recommended_palette": "coral_cream",
+      "recommended_cover_layout": "checklist_card",
+      "positioning": "习惯定期帮退休爸妈清理过期药箱、制作大字分装药盒、防直播间神药骗局并安排年度社区体检与惠民保续期的细心闺女，字大温和极具母女家庭共鸣",
+      "nickname_templates": [
+        "{名}守护爸妈记",
+        "{名}的孝心备忘卡",
+        "{名}帮爸妈避坑"
+      ],
+      "bio_lines": [
+        "🏡 常回家帮退休爸妈理药箱、查隐患的贴心闺女",
+        "💊 老人分装药盒防漏吃 · 劝退直播间假神药 · 适老好物",
+        "📋 每年定时帮爸妈盯紧居民医保、惠民保与社区体检节点",
+        "❤️ 父母老得慢一点、少受罪，就是儿女的福气"
+      ],
+      "hotspot_demos": [
+        {
+          "hotspot": "老人记性差漏吃或重复吃慢病药风险",
+          "demo_title": "回爸妈家翻完抽屉吓一跳！花20块给老人做好这3处分装标记太省心了",
+          "angle_note": "过期药清理+早中晚七格大字药盒+冰箱贴紧急联系人与过敏/慢病信息卡"
+        },
+        {
+          "hotspot": "老年人沉迷短视频养生直播间买高价固体饮料",
+          "demo_title": "别硬跟爸妈吵架！用这3步温柔帮老人退掉几千块直播间『包治神茶』",
+          "angle_note": "查SC食品生产许可证号证伪药品宣传、7天无理由退货话术与用正规体检+惠民保给老人安全感"
+        }
+      ],
+      "match_tags": [
+        "女",
+        "体检看病与账单",
+        "陪办子女底色",
+        "温和托底",
+        "步骤核对卡"
+      ],
+      "anti_pitfalls": [
+        "严禁调整老人正规慢性病医嘱剂量"
+      ],
+      "benchmark_refs": [
+        "幸福小树(母女关怀高藏赞比64%)",
+        "大闺女杨洋",
+        "阿沐养老"
+      ],
+      "mother_track_id": "3C_accompany_bill_elder_safety",
+      "default_life_stage_id": "accompany_parents_28_48",
+      "default_career_lens_id": "accompany_child",
+      "default_voice_skeleton_id": "红圈保姆派"
+    },
+    {
+      "id": "q3_f_real_family_fatty_liver_mom",
+      "quadrant": "Q3_贴近疾病体检就医与照护",
+      "sub_niche": "3B_真实家庭控糖与帮老公逆转脂肪肝宝妈(需真实经历)",
+      "gender": "female",
+      "age_band": "27-42",
+      "life_stage": "真实因自家血糖临界或老公脂肪肝开启全家控糖餐的宝妈",
+      "style_tag": "全家控糖消箭头宝妈",
+      "voice_tag": "不是想瘦是不得不瘦 · 一家人真实复查连载",
+      "requires_real_experience": true,
+      "recommended_palette": "coral_cream",
+      "recommended_cover_layout": "split_vs",
+      "positioning": "因自己血糖临界或老公体检查出脂肪肝而真正动手改造全家一日三餐的90后/85后妈妈，真实连载『不是为了好看，是为了消掉体检箭头』的家常控糖减脂餐与季度复查对比",
+      "nickname_templates": [
+        "{名}家的控糖消箭头记",
+        "{名}妈稳糖减脂餐",
+        "{名}带老公消脂肪肝"
+      ],
+      "bio_lines": [
+        "👩‍❤️‍👨 因为体检单上的小箭头，开启一家人的控糖减脂生活",
+        "🍲 不是想瘦是不得不健康！记录真实家常三餐与复查进度",
+        "📋 顺手记录指标恢复后帮全家重新核保配齐医疗保障的经历",
+        "❤️ 控糖是健康、变瘦是顺便，一起加油！"
+      ],
+      "hotspot_demos": [
+        {
+          "hotspot": "老公单位体检中度脂肪肝与血脂偏高",
+          "demo_title": "老公体检查出脂肪肝第1个月 vs 第4个月：没饿肚子，晚饭只改了这3样",
+          "angle_note": "复刻12.5万读/1113藏实证爆帖：戒甜饮宵夜、主食粗细各半、晚饭后快走30分钟及复查转氨酶血脂恢复记录"
+        },
+        {
+          "hotspot": "产后妊娠期血糖偏高延续控糖日常",
+          "demo_title": "为了不发展成真慢病，我家厨房彻底请走了这4种升糖隐形调料",
+          "angle_note": "分享家庭真实厨房替换清单与定期糖化血红蛋白复查踏实感"
+        }
+      ],
+      "match_tags": [
+        "女",
+        "真实经历连载",
+        "术后或指标逆转真实经历",
+        "一线实操派",
+        "实物左右对比"
+      ],
+      "anti_pitfalls": [
+        "【红线】仅限本人或配偶确有指标调理真实经历者选用，严禁伪造假化验单"
+      ],
+      "benchmark_refs": [
+        "减脂控糖小慧(233粉12.5万读/1113藏)",
+        "小兜控糖日记(1万粉阅粉比25%)",
+        "丽姐的慢养生"
+      ],
+      "mother_track_id": "3E_real_lived_care_recovery",
+      "default_life_stage_id": "lived_metabolic_rehab",
+      "default_career_lens_id": "lived_rehab_metabolic",
+      "default_voice_skeleton_id": "时间线复盘"
+    },
+    {
+      "id": "q3_f_real_maternal_delivery_mom",
+      "quadrant": "Q3_贴近疾病体检就医与照护",
+      "sub_niche": "3D_真实孕产待产与报销纪实(需真实经历)",
+      "gender": "female",
+      "age_band": "26-38",
+      "life_stage": "真实经历过孕产建档分娩的妈妈",
+      "style_tag": "孕产报销过来人妈",
+      "voice_tag": "双时间线实录 · 建档产检分娩花销全账单",
+      "requires_real_experience": true,
+      "recommended_palette": "coral_cream",
+      "recommended_cover_layout": "checklist_card",
+      "positioning": "亲身走完孕期建档、产检、分娩与新生儿办证全流程的过来人妈妈，按真实时间线整理待产包极简红黑榜、分娩住院3天怎么过与真实生育医保报销账单",
+      "nickname_templates": [
+        "{名}妈孕产实录",
+        "{名}的待产明白账",
+        "{名}清醒产后记"
+      ],
+      "bio_lines": [
+        "🤰 刚打怪升级完建档→生娃→领津贴的过来人妈妈",
+        "🧳 极简待产包实测 · 生娃住院3天实录 · 真实生育报销账单",
+        "📋 帮你划掉智商税母婴用品，办齐生育报销与宝宝首张医保卡",
+        "❤️ 真实经验分享，愿准妈妈们少焦虑少花冤枉钱"
+      ],
+      "hotspot_demos": [
+        {
+          "hotspot": "准妈妈好奇生娃住院3天真实流程与待产包",
+          "demo_title": "生完出院复盘：住院那3天每天到底在干嘛？待产包这6样放最上面真救命",
+          "angle_note": "复刻4.44万读/1411藏高藏帖结构：按Day1-Day3梳理产房病房动线与生育医保直接结算证件袋"
+        },
+        {
+          "hotspot": "无痛分娩与生育医保报销新政",
+          "demo_title": "生娃一共花了多少、生育医保报完自费多少？附出院办证顺序",
+          "angle_note": "依托本人真实花费结构分享报销明细与出生证明→落户→90天少儿医保一条龙动线"
+        }
+      ],
+      "match_tags": [
+        "女",
+        "真实经历连载",
+        "孕产待产真实经历",
+        "温和托底",
+        "步骤核对卡"
+      ],
+      "anti_pitfalls": [
+        "仅限本人确有孕产经历的成员选用，严禁无经历人员冒充编造"
+      ],
+      "benchmark_refs": [
+        "婷婷育儿笔记(2877粉4.44万读/1411藏)",
+        "一念说孕产",
+        "健康生活·待产包清单5号样本"
+      ],
+      "mother_track_id": "3E_real_lived_care_recovery",
+      "default_life_stage_id": "lived_maternal",
+      "default_career_lens_id": "lived_maternal_mom",
+      "default_voice_skeleton_id": "时间线复盘"
+    },
+    {
+      "id": "q3_f_real_allergy_myopia_kids_mom",
+      "quadrant": "Q3_贴近疾病体检就医与照护",
+      "sub_niche": "3D_真实敏宝/视力与儿科住院护理纪实(需真实经历)",
+      "gender": "female",
+      "age_band": "28-42",
+      "life_stage": "真实带娃做近视防控或经历过宝宝住院陪护的宝妈",
+      "style_tag": "儿科陪护账本妈妈",
+      "voice_tag": "过来人稳心丸 · 视力防控与宝宝看诊收纳袋",
+      "requires_real_experience": true,
+      "recommended_palette": "sage_linen",
+      "recommended_cover_layout": "matrix_compare",
+      "positioning": "真实陪家里娃死磕远视储备防控、或经历过换季带娃门急诊住院陪护的记录型妈妈，分享儿童看诊住院极简收纳清单、大户外护眼实录与少儿医保+商业门急诊报销实账",
+      "nickname_templates": [
+        "{名}妈护眼护理记",
+        "{名}家的儿科备忘本",
+        "{名}陪娃成长笔记"
+      ],
+      "bio_lines": [
+        "👩‍👦 记录二胎/带娃死磕远视储备与换季少折腾的真实日常",
+        "👀 儿童大户外护眼复查 · 宝宝看诊住院陪护收纳清单",
+        "📂 整理每次儿科票据，把少儿医保和门急诊保障报得明明白白",
+        "❤️ 不制造育儿恐慌，只记亲测管用的实在经验"
+      ],
+      "hotspot_demos": [
+        {
+          "hotspot": "寒暑假儿童视力滑坡与远视储备热搜",
+          "demo_title": "半年复查度数没疯长！比起几千块护眼仪，每天坚持这2件事更管用",
+          "angle_note": "记录日间2小时户外光照、20-20-20用眼习惯与正规视光建档复查节奏(注意儿童近视防控词商业仪广告多，纯天然户外实录极受家长信任)"
+        },
+        {
+          "hotspot": "换季宝宝呼吸道感染住院陪护准备",
+          "demo_title": "陪3岁娃住一次院总结出的救命清单：带齐这7样大人孩子少受一半罪，附花费报销账",
+          "angle_note": "分享折叠盆隔脏床单安抚物等陪护清单，并如实复盘少儿医保+小额住院医疗报销流程"
+        }
+      ],
+      "match_tags": [
+        "女",
+        "真实经历连载",
+        "育儿儿科真实经历",
+        "温和托底",
+        "一页对比表"
+      ],
+      "anti_pitfalls": [
+        "仅限真实育儿父母选用；严禁推荐儿童处方药剂量或护眼神仪带货"
+      ],
+      "benchmark_refs": [
+        "LuLu不怕疼(宝宝住院/新生儿医保4.29万读/755藏)",
+        "MUMU麻麻",
+        "儿童近视防控3号样本"
+      ],
+      "mother_track_id": "3E_real_lived_care_recovery",
+      "default_life_stage_id": "lived_kids_health",
+      "default_career_lens_id": "lived_kids_care_parent",
+      "default_voice_skeleton_id": "时间线复盘"
+    },
+    {
+      "id": "q3_f_real_elder_chronic_caregiver",
+      "quadrant": "Q3_贴近疾病体检就医与照护",
+      "sub_niche": "3C_真实长辈慢病/术后照护家属纪实(需真实经历)",
+      "gender": "female",
+      "age_band": "32-50",
+      "life_stage": "真实照顾家中慢病/康复/高龄长辈的家属",
+      "style_tag": "长辈照护实录家属",
+      "voice_tag": "真诚不煽情 · 护工辅具与家庭减负实账",
+      "requires_real_experience": true,
+      "recommended_palette": "sand_walnut",
+      "recommended_cover_layout": "checklist_card",
+      "positioning": "亲身经历家里长辈慢病管理、住院陪床或居家康复照护的女儿/儿媳，不卖惨不煽情，如实记录请护工花费、适老辅具红黑榜、慢特病取药与让照护家属不崩溃的分工清单",
+      "nickname_templates": [
+        "{名}的陪护备忘录",
+        "{名}家照护实账",
+        "{名}陪爸妈慢养记"
+      ],
+      "bio_lines": [
+        "🏠 记录照顾家里老人慢病与康复日常的普通家属",
+        "📝 陪床必备好物 · 护工辅具真实花销 · 慢特病与长护补贴",
+        "🛡️ 经历过才懂：提前备好医疗兜底和护理补贴有多重要",
+        "❤️ 抱团取暖少走弯路，照顾好老人也别累垮自己"
+      ],
+      "hotspot_demos": [
+        {
+          "hotspot": "独生子女陪床谁来请假与护工费痛点",
+          "demo_title": "陪床一周算完账才明白：让中年人肉疼的往往不是药费，是这3笔钱",
+          "angle_note": "平实记录一对一护工费(260-350元/天)、请假误工与院外营养康复费，提醒核对住院津贴/长护与重疾收入补偿意义"
+        },
+        {
+          "hotspot": "高龄半失能老人居家护理翻身洗浴难题",
+          "demo_title": "照顾家里行动不便老人半年，这5件百元适老辅具真帮了大忙！顺便去申请了长护险",
+          "angle_note": "实测移位腰带、防褥疮气垫与上门长护险护理员评估体验"
+        }
+      ],
+      "match_tags": [
+        "女",
+        "真实经历连载",
+        "长辈照护真实经历",
+        "温和托底",
+        "步骤核对卡"
+      ],
+      "anti_pitfalls": [
+        "仅限确有家庭照护经历者选用，严禁无中生有编造亲属重病故事或发纯情绪崩溃求助帖"
+      ],
+      "benchmark_refs": [
+        "照顾失能老人4号连续样本",
+        "小陈社工在养老院",
+        "卞之夏_(谁来陪床篇参照)"
+      ],
+      "mother_track_id": "3E_real_lived_care_recovery",
+      "default_life_stage_id": "lived_elder_care",
+      "default_career_lens_id": "lived_elder_caregiver",
+      "default_voice_skeleton_id": "时间线复盘"
+    },
+    {
+      "id": "q3_m_real_rehab_recovery_diary",
+      "quadrant": "Q3_贴近疾病体检就医与照护",
+      "sub_niche": "3D_真实运动损伤/骨折康复或指标逆转纪实(需真实经历)",
+      "gender": "male",
+      "age_band": "25-45",
+      "life_stage": "真实经历过运动损伤康复或体检指标逆转者",
+      "style_tag": "康复/逆转亲历哥",
+      "voice_tag": "第15天→第60天双时间点复盘 · 含花费报销实账",
+      "requires_real_experience": true,
+      "recommended_palette": "cloud_indigo",
+      "recommended_cover_layout": "split_vs",
+      "positioning": "亲身经历过运动损伤骨折康复或大体重脂肪肝逆转的普通男生，按『第1周→第8周』双时间点记录恢复进度、真实自费报销账单与走过一次才懂的意外医疗留单经验",
+      "nickname_templates": [
+        "{名}的康复实录本",
+        "{名}逆转小箭头记",
+        "{名}哥恢复打卡"
+      ],
+      "bio_lines": [
+        "💪 真实记录从受伤/指标亮红灯到一步步恢复正常的普通人",
+        "📅 按周复盘真实进度 · 康复花费与医保意外报销实账",
+        "⚠️ 只分享我踩过的坑和复查过程，不卖药不承诺照搬效果",
+        "❤️ 慢就是快，愿同路人都能顺利恢复"
+      ],
+      "hotspot_demos": [
+        {
+          "hotspot": "打球韧带/半月板/骨折康复周期长",
+          "demo_title": "受伤第7天 vs 第60天：算清这次从拍片到康复一共花了多少、报了多少",
+          "angle_note": "依托本人真实经历复盘医保与意外医疗报销比例、进口支具自费边界及按期随访重要性"
+        },
+        {
+          "hotspot": "体检脂肪肝半年减重逆转",
+          "demo_title": "从体检单6个箭头到半年复查恢复：没买任何补剂，只戒了这3样东西",
+          "angle_note": "对比前后两次真实脱敏指标变化，分享控糖快走习惯与保存复查正常报告对核保的正向价值"
+        }
+      ],
+      "match_tags": [
+        "男",
+        "真实经历连载",
+        "术后或指标逆转真实经历",
+        "一线实操派",
+        "实物左右对比"
+      ],
+      "anti_pitfalls": [
+        "仅限本人确有康复或指标改善真实经历者选用；严禁承诺他人照做必痊愈"
+      ],
+      "benchmark_refs": [
+        "骨折康复日记3号样本",
+        "花小锦(大体重减脂双篇验证)",
+        "控糖波波"
+      ],
+      "mother_track_id": "3E_real_lived_care_recovery",
+      "default_life_stage_id": "lived_metabolic_rehab",
+      "default_career_lens_id": "lived_rehab_metabolic",
+      "default_voice_skeleton_id": "时间线复盘"
+    },
+    {
+      "id": "q3_m_real_chronic_family_son",
+      "quadrant": "Q3_贴近疾病体检就医与照护",
+      "sub_niche": "3B_真实帮三高父母管饮食与慢病门诊的儿子(需真实经历)",
+      "gender": "male",
+      "age_band": "30-50",
+      "life_stage": "真实帮三高/慢病父母管饮食复查的儿子",
+      "style_tag": "慢病父母陪护老哥",
+      "voice_tag": "务实孝顺 · 父母控糖控压三餐与复查本",
+      "requires_real_experience": true,
+      "recommended_palette": "amber_oat",
+      "recommended_cover_layout": "info_blocks",
+      "positioning": "家里父母有控压控糖需求、常年帮老人盯居家测量记录、慢特病门诊与换季防护的务实儿子，用平实记录帮同类家庭少踩长辈护理和报销盲区",
+      "nickname_templates": [
+        "{名}陪爸妈稳指标",
+        "{名}家的健康记录",
+        "{名}哥长辈守护记"
+      ],
+      "bio_lines": [
+        "👨‍🦳 家里爸妈有老慢病，常年帮老人管测量本和跑社区",
+        "🌡️ 换季早晚温差防护 · 居家血压血糖记录法 · 慢病门诊报销",
+        "📋 不信偏方神茶，只盯正规复查和家里防癌惠民保兜底预案",
+        "❤️ 父母平平安安，就是中年人最大的福气"
+      ],
+      "hotspot_demos": [
+        {
+          "hotspot": "寒潮大降温中老年晨起防护",
+          "demo_title": "大降温天千叮万嘱爸妈：早上醒来别猛起身、出门别忘这2件小事",
+          "angle_note": "醒后缓坐3分钟、戴帽护颈防冷风刺激、规律作息，附家门口应急联系卡准备法"
+        },
+        {
+          "hotspot": "老人听信短视频买高价养生神茶",
+          "demo_title": "帮老爸退掉两千块『养生茶』后，我给他换成了这本大字测量日历",
+          "angle_note": "防长辈养生骗局，建立日常记录+社区慢病随访习惯，顺带科普高龄老人仍可参保的惠民保与防癌医疗"
+        }
+      ],
+      "match_tags": [
+        "男",
+        "真实经历连载",
+        "长辈照护真实经历",
+        "温和托底",
+        "大字备忘卡"
+      ],
+      "anti_pitfalls": [
+        "仅限家有真实慢病长辈照护经验者选用；严禁干预正规用药方案"
+      ],
+      "benchmark_refs": [
+        "糖尿病一日三餐3号样本",
+        "何时不惑(寒潮20h爆2842赞去医疗词版)",
+        "阿沐养老"
+      ],
+      "mother_track_id": "3E_real_lived_care_recovery",
+      "default_life_stage_id": "lived_elder_care",
+      "default_career_lens_id": "lived_elder_caregiver",
+      "default_voice_skeleton_id": "时间线复盘"
+    },
+    {
+      "id": "q4_f_ingredient_debunker",
+      "quadrant": "Q4_大健康宽口8:2软桥接",
+      "sub_niche": "4A_配料表与营养成分拆解",
+      "gender": "female",
+      "age_band": "25-36",
+      "life_stage": "坐班爱抠配料表与细则的都市白领",
+      "style_tag": "配料表较真女生",
+      "voice_tag": "轻快自嘲 · 热量等式拆穿吃喝刺客",
+      "requires_real_experience": false,
+      "recommended_palette": "mist_teal",
+      "recommended_cover_layout": "split_vs",
+      "positioning": "买吃喝必翻背面配料表和营养成分表的较真白领女生，擅长用直观食物热量等式拆穿外卖网红食品刺客，顺手在尾页附上年度体检指标自查与买方办事小备忘",
+      "nickname_templates": [
+        "{名}较真笔记",
+        "{名}看配料表",
+        "{名}扒隐藏成本"
+      ],
+      "bio_lines": [
+        "👋 坐班爱较真的配料表 & 生活细则观察员",
+        "🥢 扒日常吃喝热量刺客 · 测打工人低阻力省心习惯",
+        "🗂️ 顺手整理年度体检归档与办事少花冤枉钱小备忘",
+        "❤️ 说人话不端着，有用的卡片顺手存～"
+      ],
+      "hotspot_demos": [
+        {
+          "hotspot": "打工人拿水饺/麻酱拌面当减肥轻食",
+          "demo_title": "以前中午总点盘水饺当轻食，算完油脂热量账直接沉默了",
+          "angle_note": "左右对比15个猪肉水饺热量等式，给零痛苦点单替换法，尾页顺挂年度体检复查归档小贴士"
+        },
+        {
+          "hotspot": "年货腊味坚果高钠隐形盐热搜",
+          "demo_title": "年底买坚果和肉脯别只看正面大字！翻过来先盯紧配料表这3处",
+          "angle_note": "拆解植物油糖盐排位与钠NRV%百分比，提醒全家过年突发肠胃不适急诊留单小常识"
+        }
+      ],
+      "match_tags": [
+        "女",
+        "大健康轻养生桥接",
+        "成分配料较真底色",
+        "短平快清单",
+        "实物左右对比"
+      ],
+      "anti_pitfalls": [
+        "严禁点名拉踩具体合法商超品牌构成商誉侵权(统一用脱敏品类对比)"
+      ],
+      "benchmark_refs": [
+        "注册营养师盼盼(PGY互动率19.31%)",
+        "成分配方师candy(12万粉)",
+        "小禾较真笔记"
+      ],
+      "mother_track_id": "4A_ingredient_worker_bridge",
+      "default_life_stage_id": "young_single_23_30",
+      "default_career_lens_id": "ingredient_nerd",
+      "default_voice_skeleton_id": "较真辟谣派"
+    },
+    {
+      "id": "q4_m_rational_data_debunker",
+      "quadrant": "Q4_大健康宽口8:2软桥接",
+      "sub_niche": "4A_配料表与营养成分拆解",
+      "gender": "male",
+      "age_band": "26-38",
+      "life_stage": "只认检测数据与底层原理的理科男",
+      "style_tag": "理科数据辟谣男",
+      "voice_tag": "硬核逻辑 · 破除健康伪科学与智商税",
+      "requires_real_experience": false,
+      "recommended_palette": "cloud_indigo",
+      "recommended_cover_layout": "matrix_compare",
+      "positioning": "用食品工程原理和公开营养数据拆解热搜健康谣言的务实理科男，不卖恐慌不吹补剂神效，帮普通人省下智商税预算转移到真正管用的体检早筛与基础医疗兜底上",
+      "nickname_templates": [
+        "{名}拆健康数据",
+        "理科男{名}较真记",
+        "{名}的防忽悠指南"
+      ],
+      "bio_lines": [
+        "🔬 只看公开数据和成分剂量的理科实用派",
+        "🚫 拆穿网红养生智商税 · 热搜食品真相 · 理性省钱",
+        "📊 省下几千块无效补剂钱，足够把正经体检和保障配齐",
+        "❤️ 摆事实讲逻辑，帮你少交智商税"
+      ],
+      "hotspot_demos": [
+        {
+          "hotspot": "冰奶茶珍珠是塑料做的陈年谣言翻红",
+          "demo_title": "冰奶茶珍珠咬不动不是塑料，但这杯下去真正的身体账单在这",
+          "angle_note": "科普木薯支链淀粉低温老化回生原理，折算糖油大卡等式并给平替点单法"
+        },
+        {
+          "hotspot": "高价熬夜补剂热销",
+          "demo_title": "一边熬夜一边吃几百块补剂？算完有效成分账不如省钱做这2件事",
+          "angle_note": "理性提示膳食补充剂不能抵消熬夜损伤，建议省下预算做年度体检与规律睡眠"
+        }
+      ],
+      "match_tags": [
+        "男",
+        "大健康轻养生桥接",
+        "成分配料较真底色",
+        "理性数据",
+        "一页对比表"
+      ],
+      "anti_pitfalls": [
+        "严禁使用正面官样辟谣公文腔，必须给读者真正关心的二阶省钱/平替价值"
+      ],
+      "benchmark_refs": [
+        "食品科学阿祖(PGY阅中位6.35万/阅粉比28.7%)",
+        "营养师顾中一",
+        "健康营养Lisa(成分党)"
+      ],
+      "mother_track_id": "4A_ingredient_worker_bridge",
+      "default_life_stage_id": "young_single_23_30",
+      "default_career_lens_id": "data_engineer",
+      "default_voice_skeleton_id": "较真辟谣派"
+    },
+    {
+      "id": "q4_f_lazy_worker_health_list",
+      "quadrant": "Q4_大健康宽口8:2软桥接",
+      "sub_niche": "4C_脆皮打工人一页懒人养生清单",
+      "gender": "female",
+      "age_band": "23-33",
+      "life_stage": "怕麻烦但惜命的95后坐班打工人",
+      "style_tag": "脆皮懒人一页清单姐",
+      "voice_tag": "去爹味 · 把养生和办事缩成零阻力小动作",
+      "requires_real_experience": false,
+      "recommended_palette": "amber_oat",
+      "recommended_cover_layout": "info_blocks",
+      "positioning": "不搞早起五点苦行僧自律的脆皮打工人，专门把换季少遭罪习惯、熬夜次日自救和工位低成本续命浓缩成一页就能抄作业的清单，顺带附上年轻人看诊医保实用备忘",
+      "nickname_templates": [
+        "{名}懒人惜命卡",
+        "{名}的工位自救本",
+        "{名}一页备忘录"
+      ],
+      "bio_lines": [
+        "👋 怕麻烦但又认真惜命的坐班打工人",
+        "📌 工位零成本续命 · 换季少遭罪清单 · 熬夜次日自救",
+        "🗂️ 顺手攒齐年轻人第一次看诊报销与五险实用小卡片",
+        "❤️ 不用咬牙坚持的小习惯，存下就能用"
+      ],
+      "hotspot_demos": [
+        {
+          "hotspot": "寒潮断崖式大降温打工人通勤防寒",
+          "demo_title": "大降温别硬扛！把这6个耗人小习惯反过来，手脚暖和一整天",
+          "angle_note": "早起洗头吹干戴帽、三层穿衣护住后颈脚踝、温水代冰美式，全篇零医疗病名秒收录"
+        },
+        {
+          "hotspot": "前一天加班没睡好第二天还要开会",
+          "demo_title": "昨晚没睡好今天怎么撑过去？低精力打工人的4步回血时间表",
+          "angle_note": "晨起晒太阳10分钟、午间20分钟闭目不过长、下午2点后停咖啡因及工位护颈拉伸"
+        }
+      ],
+      "match_tags": [
+        "女",
+        "大健康轻养生桥接",
+        "职场熬夜自救底色",
+        "短平快清单",
+        "手写清单风"
+      ],
+      "anti_pitfalls": [
+        "严禁使用AI羊皮纸+《黄帝内经》器官说教漫画(对标墙0破百死胡同)",
+        "全篇严控去疾病诊疗词"
+      ],
+      "benchmark_refs": [
+        "啊哈在养生（懒人版）(PGY阅中位3.81万/阅粉比31.2%)",
+        "乔治的备忘录",
+        "大美女的养生日记(4967赞)"
+      ],
+      "mother_track_id": "4A_ingredient_worker_bridge",
+      "default_life_stage_id": "young_single_23_30",
+      "default_career_lens_id": "office_survivor",
+      "default_voice_skeleton_id": "打工人嘴替"
+    },
+    {
+      "id": "q4_m_anti_burnout_office_buddy",
+      "quadrant": "Q4_大健康宽口8:2软桥接",
+      "sub_niche": "4C_职场睡眠精力管理与熬夜减负",
+      "gender": "male",
+      "age_band": "24-36",
+      "life_stage": "加班程序员/经常出差熬夜的职场男",
+      "style_tag": "反卷惜命打工人老哥",
+      "voice_tag": "冷幽默不端着 · 加班党睡眠与医保福利回本",
+      "requires_real_experience": false,
+      "recommended_palette": "cloud_indigo",
+      "recommended_cover_layout": "checklist_card",
+      "positioning": "懂加班出差党累瘫痛点的轻松老哥，用带点冷幽默的大白话聊晚十点低压力睡眠重启、久坐护腰护胃与打工人年度体检/医保门诊统筹别白白浪费的实用攻略",
+      "nickname_templates": [
+        "{名}哥惜命指南",
+        "{名}打工人补给站",
+        "{名}少熬夜备忘"
+      ],
+      "bio_lines": [
+        "👋 陪加班出差党把睡眠和精力稳住的靠谱老哥",
+        "😴 晚十点睡眠重启SOP · 久坐护腰护胃 · 出差应急包",
+        "💳 顺便盯紧打工人每月交的医保统筹和体检福利怎么用回本",
+        "❤️ 班是公司的，身体和家人是自己的"
+      ],
+      "hotspot_demos": [
+        {
+          "hotspot": "报复性熬夜刷手机不想睡",
+          "demo_title": "别再逼自己9点睡了！给加班党一套『晚上11点半低压力入睡SOP』",
+          "angle_note": "暗光洗漱、手机放客厅充电、温水放松与允许偶尔作息退展的零焦虑陪伴"
+        },
+        {
+          "hotspot": "打工人一年到头没用过公司体检和医保门诊",
+          "demo_title": "每月工资扣好几百医保，打工人这3项正当门诊和福利别放到年底浪费",
+          "angle_note": "科普定点社区/普通门诊统筹报销、地方个账合规使用范围与年度免费体检加项"
+        }
+      ],
+      "match_tags": [
+        "男",
+        "大健康轻养生桥接",
+        "职场熬夜自救底色",
+        "短平快清单",
+        "大字备忘卡"
+      ],
+      "anti_pitfalls": [
+        "严禁只发一句熬夜情绪金句(对标墙《天了个天》1.6万赞仅87粉有赞无粉陷阱)，必须有可收藏SOP"
+      ],
+      "benchmark_refs": [
+        "小陈助眠(PGY实证)",
+        "豆饼星球站(3.6万赞)",
+        "404notfound(早睡SOP连载)"
+      ],
+      "mother_track_id": "4A_ingredient_worker_bridge",
+      "default_life_stage_id": "young_single_23_30",
+      "default_career_lens_id": "office_survivor",
+      "default_voice_skeleton_id": "打工人嘴替"
+    },
+    {
+      "id": "q4_f_seasonal_warm_food_sister",
+      "quadrant": "Q4_大健康宽口8:2软桥接",
+      "sub_niche": "4B_中式节气食养与全周家常预算",
+      "gender": "female",
+      "age_band": "28-42",
+      "life_stage": "爱钻研一锅出暖胃家常餐的温和姐姐",
+      "style_tag": "暖胃食养账单姐",
+      "voice_tag": "高食欲烟火气 · 节气一锅出+买菜预算单",
+      "requires_real_experience": false,
+      "recommended_palette": "sand_walnut",
+      "recommended_cover_layout": "food_macro",
+      "positioning": "不啃冷草、专注中式暖胃一锅出和节气家常汤水的温和姐姐，每次附上精确到元的买菜清单与下班15分钟省事动线，帮外卖吃坏肠胃的上班族和家庭吃舒服、省下外卖与跑门诊的钱",
+      "nickname_templates": [
+        "{名}的暖胃餐桌",
+        "{名}不折腾食养",
+        "{名}家常买菜单"
+      ],
+      "bio_lines": [
+        "🍲 不吃冷沙拉，只做适合中国胃的低负担家常热饭",
+        "🧾 每期附精确买菜预算单 · 下班15分钟一锅出 · 节气汤水",
+        "📋 吃得顺心少点重油外卖，就是给肠胃和钱包最好的减负",
+        "❤️ 跟着买跟着做，烟火气里把身体养好"
+      ],
+      "hotspot_demos": [
+        {
+          "hotspot": "降温天不想炒菜洗油锅",
+          "demo_title": "天冷下班不炒油锅！98元6顿热乎低卡一锅出（附精确买菜单）",
+          "angle_note": "100%全画幅热气中式砂锅熟食实拍风，肉菜蛋菌分项金额闭合，零生食材白底抠图"
+        },
+        {
+          "hotspot": "节气换季全家口干没胃口",
+          "demo_title": "入冬后我家每周必煲的4碗平价温润家常汤，老人孩子喝着都舒服",
+          "angle_note": "家常食材搭配与克重耗时表，严禁掺杂医疗病名防跨标签跌流"
+        }
+      ],
+      "match_tags": [
+        "女",
+        "大健康轻养生桥接",
+        "烟火食养账单底色",
+        "温和托底",
+        "烟火实景风"
+      ],
+      "anti_pitfalls": [
+        "严禁白底绿框生食材红黑榜(《小食芽》5赞铁证)；食养号严禁混发肿瘤血脂词(《卯卯养心坊》暴跌铁证)"
+      ],
+      "benchmark_refs": [
+        "特奥桃(PGY阅中位4.01万/阅粉比42%)",
+        "养气血的小甜甜(PGY阅中位1.30万)",
+        "阿衡不折腾(单篇+86粉实证)"
+      ],
+      "mother_track_id": "4B_warm_meal_budget_ledger",
+      "default_life_stage_id": "newlywed_kids_27_38",
+      "default_career_lens_id": "market_chef",
+      "default_voice_skeleton_id": "温和定心派"
+    },
+    {
+      "id": "q4_m_practical_food_balance_bro",
+      "quadrant": "Q4_大健康宽口8:2软桥接",
+      "sub_niche": "4B_中式节气食养与全周家常预算",
+      "gender": "male",
+      "age_band": "30-45",
+      "life_stage": "会逛菜场算账做家常菜的居家大哥",
+      "style_tag": "实在食养居家哥",
+      "voice_tag": "沉稳烟火气 · 一家三口省钱健康餐",
+      "requires_real_experience": false,
+      "recommended_palette": "amber_oat",
+      "recommended_cover_layout": "food_macro",
+      "positioning": "周末爱逛菜场、说话沉稳实在的居家大哥，从节气时令食材和普通家庭餐桌预算切入，分享少油少盐也下饭的家常硬菜、食品安全挑选门道与全家换季安康备忘",
+      "nickname_templates": [
+        "{名}哥家常食养",
+        "{名}的菜场明白账",
+        "居家大哥{名}健康记"
+      ],
+      "bio_lines": [
+        "🥘 不整玄学贵补品，只聊菜市场买得到的实在健康饭",
+        "🛒 时令好菜挑选3招 · 少油下饭家常味 · 一家老小胃口稳",
+        "📋 顺带盯紧食品安全抽检通报与家庭日常防护清单",
+        "❤️ 好好吃饭、少跑门诊，日子稳稳当当"
+      ],
+      "hotspot_demos": [
+        {
+          "hotspot": "市场抽检通报年货食材避坑",
+          "demo_title": "逛了十年菜场的实在话：年底买这4样年货食材，先看这3处再掏钱",
+          "angle_note": "给肉眼可辨的感官与包装核对标准(SC编码、配料、色泽)，不造谣不恐吓"
+        },
+        {
+          "hotspot": "打工人周末2小时备好一周快手菜",
+          "demo_title": "周末花150块备齐一家三口5天晚饭半成品，下班回家15分钟开饭",
+          "angle_note": "按肉类分装腌制与耐放蔬菜顺序排布采购克重账单"
+        }
+      ],
+      "match_tags": [
+        "男",
+        "大健康轻养生桥接",
+        "烟火食养账单底色",
+        "温和托底",
+        "烟火实景风"
+      ],
+      "anti_pitfalls": [
+        "严禁同一选题连续刷屏7篇(《月安食养》衰减归零反例)"
+      ],
+      "benchmark_refs": [
+        "萌萌呀(PGY男号阅中位6.19万/阅粉比71.1%)",
+        "欧阳会食养(PGY78万粉)",
+        "阿锐的健康生活"
+      ],
+      "mother_track_id": "4B_warm_meal_budget_ledger",
+      "default_life_stage_id": "sandwich_pillar_32_46",
+      "default_career_lens_id": "market_chef",
+      "default_voice_skeleton_id": "温和定心派"
+    },
+    {
+      "id": "q4_f_smart_life_cost_observer",
+      "quadrant": "Q4_大健康宽口8:2软桥接",
+      "sub_niche": "4C_全热点通吃的生活明白账观察",
+      "gender": "female",
+      "age_band": "28-42",
+      "life_stage": "看透消费与民生门道的清醒姐姐",
+      "style_tag": "全热点清醒算账姐",
+      "voice_tag": "通吃民生热搜 · 80%生活真相+20%买方护城河",
+      "requires_real_experience": false,
+      "recommended_palette": "mist_teal",
+      "recommended_cover_layout": "alert_closeup",
+      "positioning": "什么民生热搜都能接、凡事习惯帮普通家庭算清二阶隐藏成本的清醒姐姐，不局限于单一垂直标签，从消费抽检、寒潮出行到社会政策都能拆出『怎么省钱+怎么留好家庭医疗兜底』的实在清单",
+      "nickname_templates": [
+        "{名}清醒生活账",
+        "{名}的避坑备忘录",
+        "{名}聊民生实话"
+      ],
+      "bio_lines": [
+        "💡 遇到热搜不凑热闹，只帮普通人算清背后的实在账",
+        "🔍 消费民生避坑 · 健康常识去伪存真 · 办事少跑腿",
+        "🛡️ 顺手攒齐看诊留单、医保福利与家庭抗风险一页卡",
+        "❤️ 说人话、讲实理，适合没空研究细则的你收藏"
+      ],
+      "hotspot_demos": [
+        {
+          "hotspot": "日用品抽检与贴身衣物标准热搜",
+          "demo_title": "买贴身日用和过冬衣物前先核对吊牌这3行字，省钱还不伤身",
+          "angle_note": "给国家执行标准号GB核对速查卡，尾页顺带提醒换季过敏门急诊留单常识"
+        },
+        {
+          "hotspot": "节假日自驾出游高峰",
+          "demo_title": "带老人孩子跨省自驾出游，出发前手机里花2分钟核对完这4件事更踏实",
+          "angle_note": "临时异地就医备案入口、常用备忘清单、短期出行意外高保额核对与紧急救援电话"
+        }
+      ],
+      "match_tags": [
+        "女",
+        "大健康轻养生桥接",
+        "全热点通吃底色",
+        "犀利算账",
+        "大字备忘卡"
+      ],
+      "anti_pitfalls": [
+        "禁止蹭与民生/家庭健康完全无关的娱乐八卦或金价穿搭导致人群标签涣散"
+      ],
+      "benchmark_refs": [
+        "刘畅_Ella(PGY阅中位25.25万/阅粉比43.8%)",
+        "花花de世界呀",
+        "喵喵养生指南(长护险+成分7.7万读)"
+      ],
+      "mother_track_id": "4A_ingredient_worker_bridge",
+      "default_life_stage_id": "sandwich_pillar_32_46",
+      "default_career_lens_id": "family_steward",
+      "default_voice_skeleton_id": "较真辟谣派"
+    },
+    {
+      "id": "q4_m_family_cost_observer_dad",
+      "quadrant": "Q4_大健康宽口8:2软桥接",
+      "sub_niche": "4C_全热点通吃的生活明白账观察",
+      "gender": "male",
+      "age_band": "30-46",
+      "life_stage": "关注民生新规与家庭开支的靠谱老友",
+      "style_tag": "民生明白人老哥",
+      "voice_tag": "全热点通吃 · 接地气家庭避坑百事通",
+      "requires_real_experience": false,
+      "recommended_palette": "amber_oat",
+      "recommended_cover_layout": "info_blocks",
+      "positioning": "朋友圈里遇到民生新规、消费避坑和家庭办事大家都爱问一嘴的靠谱老哥，不管当天什么社会热搜都能提炼成普通家庭少花冤枉钱、看诊办事不吃亏的3步实用卡",
+      "nickname_templates": [
+        "{名}哥生活明白账",
+        "百事通{名}避坑本",
+        "{名}的家庭实用卡"
+      ],
+      "bio_lines": [
+        "🧭 朋友圈里爱琢磨民生新规和家庭省钱门道的实在老友",
+        "📌 热门事件拆真相 · 日常开支防踩坑 · 办事少跑冤枉路",
+        "📋 顺带把全家医保福利、体检与应急留单捋成3步卡",
+        "❤️ 不讲大道理，只留真管用的家庭备忘"
+      ],
+      "hotspot_demos": [
+        {
+          "hotspot": "换发新身份证关联银行卡社保卡热搜",
+          "demo_title": "换完新身份证千万别直接塞钱包！顺手在手机更新完这4处省得办业务卡壳",
+          "angle_note": "银行卡有效期更新、国家医保凭证信息核对、个税App与商业保单证件有效期同步"
+        },
+        {
+          "hotspot": "极端大风寒潮天气预警",
+          "demo_title": "极端寒潮天家里有老人和车，睡前顺手检查这4处省下大麻烦",
+          "angle_note": "水管防冻、老人夜起防滑保暖、高空坠物停车避险与突发摔伤急诊留单提醒"
+        }
+      ],
+      "match_tags": [
+        "男",
+        "大健康轻养生桥接",
+        "全热点通吃底色",
+        "温和托底",
+        "大字备忘卡"
+      ],
+      "anti_pitfalls": [
+        "严禁搬运未经官方证实的假新闻标题党(对标墙《高等教育文摘》反例)"
+      ],
+      "benchmark_refs": [
+        "社保小黄",
+        "好喝的苹果汁(换身份证3.85万读/3351藏)",
+        "玉肃(PGY高价值男号)"
+      ],
+      "mother_track_id": "4A_ingredient_worker_bridge",
+      "default_life_stage_id": "sandwich_pillar_32_46",
+      "default_career_lens_id": "community_helper",
+      "default_voice_skeleton_id": "温和定心派"
+    }
+  ]
+}

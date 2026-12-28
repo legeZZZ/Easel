@@ -241,6 +241,7 @@ function unlock(visible) {
     $('review-notes-more').hidden = true;
     if (typeof hotspotBriefing !== 'undefined') hotspotBriefing.reset();
     if (typeof curatedTopicsHub !== 'undefined') curatedTopicsHub.reset();
+    if (typeof personaOnboarding !== 'undefined') personaOnboarding.reset();
     if (typeof agentStudio !== 'undefined') agentStudio.reset();
     publishingDesk.reset();
     matrixDesk.reset();

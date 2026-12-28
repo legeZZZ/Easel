@@ -88,6 +88,7 @@ from .desk import DeskError, EditorialDesk
 from .editorial import headline_directions
 from .llm_client import ContentSafetyFilterError, LLMError, call_llm_json, llm_enabled_for_desk
 from .orgs import effective_org_scope
+from .persona_onboarding import resolve_account_gene_creative_overrides
 from .publishing_accounts import ensure_publishing_accounts_schema
 
 LOGGER = logging.getLogger(__name__)
@@ -3103,11 +3104,13 @@ def agent_studio_router(desk: EditorialDesk, current_account) -> APIRouter:
                         "这是创作者围绕本账号定位想写的具体问题。请结合 `research_brief` 与买方内行认知差提炼 3 个差异化高点击切口！"
                     )
 
-                food_track = is_food_lifestyle_track(effective_pos, research_brief)
+                gene_overrides = resolve_account_gene_creative_overrides(desk, acc_dict["id"] if acc_dict else None)
+                food_track = bool(gene_overrides.get("is_food_track")) or is_food_lifestyle_track(effective_pos, research_brief)
                 v8_angle_prompt = build_v8_angle_system_prompt(bridge_ammo)
                 llm_payload = {
                     "account_name": acc_name,
                     "account_one_sentence_positioning": effective_pos,
+                    "persona_gene_profile": gene_overrides.get("persona_gene_profile") or None,
                     "is_insurance_account": research_brief["is_insurance_account"],
                     "is_food_recipe_account": food_track,
                     "bridge_mode": bridge_ammo["bridge_mode"],
@@ -3568,11 +3571,13 @@ def agent_studio_router(desk: EditorialDesk, current_account) -> APIRouter:
                         "这是创作者围绕本账号定位要解答的具体问题，请结合 `research_brief.angle_facts` 与买方内行认知差协同写出高密度图文卡！"
                     )
 
-                food_track_for_llm = is_food_lifestyle_track(effective_pos, research_brief)
+                gene_overrides_post = resolve_account_gene_creative_overrides(desk, acc_dict["id"] if acc_dict else None)
+                food_track_for_llm = bool(gene_overrides_post.get("is_food_track")) or is_food_lifestyle_track(effective_pos, research_brief)
                 v8_post_prompt = build_v8_post_system_prompt(bridge_ammo)
                 llm_payload = {
                     "account_name": acc_name,
                     "account_positioning": effective_pos,
+                    "persona_gene_profile": gene_overrides_post.get("persona_gene_profile") or None,
                     "is_insurance_account": research_brief["is_insurance_account"],
                     "is_food_recipe_account": food_track_for_llm,
                     "bridge_mode": bridge_ammo["bridge_mode"],
@@ -3685,15 +3690,21 @@ def agent_studio_router(desk: EditorialDesk, current_account) -> APIRouter:
                 )
 
             # Stage 3 & Stage 4: Dedicated AI Visual Art Director + VisualPromptAuditor (outside SQLite locks!)
+            gene_vis = resolve_account_gene_creative_overrides(desk, acc_dict["id"] if acc_dict else None)
+            if gene_vis.get("cover_layout_id") in VALID_COVER_LAYOUTS and cards and not data.selected_angle:
+                cards[0]["layout"] = gene_vis["cover_layout_id"]
             acc_org = (acc_dict.get("org") if acc_dict else None) or actor.get("org") or "总部"
             use_lifestyle_palette = (
                 not research_brief.get("is_insurance_account")
                 or bridge_ammo.get("bridge_mode") != "direct_5_5"
             )
             palette_seed = (
-                pick_palette_seed_for_account(acc_dict["id"], acc_org, effective_pos)
-                if (acc_dict and use_lifestyle_palette)
-                else None
+                gene_vis.get("palette_seed")
+                or (
+                    pick_palette_seed_for_account(acc_dict["id"], acc_org, effective_pos)
+                    if (acc_dict and use_lifestyle_palette)
+                    else None
+                )
             )
             suite_style_spec, cards = direct_suite_visual_prompts(
                 cards,

@@ -340,6 +340,10 @@ const publishingDesk = (() => {
     submit.disabled = false;
     saveWithoutLink.hidden = true;
     formStatus.textContent = '';
+    if (typeof personaOnboarding !== 'undefined') {
+      personaOnboarding.clearPendingBind();
+    }
+    $('publishing-persona-workshop-slot')?.replaceChildren();
     resetPersonaBuilder();
   }
 
@@ -381,10 +385,42 @@ const publishingDesk = (() => {
     for (const id of account?.audience_ids || []) selectedAudiences.add(id);
     renderAudiencePicker();
     renderLegacyUpgradeNoticeIfNeeded(account?.positioning || '');
+    const workshopSlot = $('publishing-persona-workshop-slot');
+    if (workshopSlot && typeof personaOnboarding !== 'undefined') {
+      personaOnboarding.mountWorkshop(workshopSlot, {
+        accountId: account?.id || null,
+        initialName: account?.name || '',
+        modeContext: 'embedded_form',
+        onSelectIntoForm: ({ positioning, nickname, notifyUser }) => {
+          if (positioning && form.elements.positioning) {
+            form.elements.positioning.value = positioning;
+          }
+          if (nickname && form.elements.name && (!form.elements.name.value.trim() || notifyUser)) {
+            form.elements.name.value = nickname;
+          }
+          if (notifyUser) {
+            formStatus.className = '';
+            formStatus.textContent = '✨ 已带入专属防撞人设，点击页面底部「保存账号」即可绑定生效';
+          }
+        },
+        onAppliedImmediate: async (saved) => {
+          if (form.elements.positioning && saved?.positioning) {
+            form.elements.positioning.value = saved.positioning;
+          }
+          if (saved?.account_name && form.elements.name) {
+            form.elements.name.value = saved.account_name;
+          }
+          if (editing && saved?.revision) {
+            editing.revision = saved.revision;
+          }
+          await load('已更新专属防撞人设');
+        },
+      });
+    }
     form.hidden = false;
     form.scrollIntoView({block: 'nearest'});
     if (account) {
-      (selfIntroInput || form.elements.positioning).focus({preventScroll: true});
+      form.elements.positioning.focus({preventScroll: true});
     } else {
       form.elements.platform.focus({preventScroll: true});
     }
@@ -653,8 +689,8 @@ const publishingDesk = (() => {
         if (!ok || !form.elements.positioning.value.trim()) return;
       } else {
         formStatus.className = 'error';
-        formStatus.textContent = '请先写一句自我介绍点「✨ AI 提炼我的人设」，或直接点右上角「⚡ 通用生活明白人先起号」';
-        (selfIntroInput || form.elements.positioning).focus();
+        formStatus.textContent = '请先在上方「🧬 实证人设防撞定制工坊」点击生成专属防撞人设（或展开手动输入一句话定位）';
+        form.elements.positioning.focus();
         return;
       }
     }
@@ -672,13 +708,28 @@ const publishingDesk = (() => {
     try {
       const saved = await api(target, editing ? 'PUT' : 'POST', values);
       if (version !== formVersion) return;
+      let geneFeedback = '';
+      if (typeof personaOnboarding !== 'undefined' && saved?.id) {
+        try {
+          const appliedGene = await personaOnboarding.commitPendingToAccount(
+            saved.id,
+            form.elements.positioning.value,
+            form.elements.name.value
+          );
+          if (appliedGene?.ok) {
+            geneFeedback = `（已绑定防撞基因，全库最大重合度 ${appliedGene.max_similarity_pct}%）`;
+          }
+        } catch (geneErr) {
+          geneFeedback = `（账号已保存，人设基因绑定提示：${geneErr.message || '请稍后重试'}）`;
+        }
+      }
       try {
         if (saved?.id) sessionStorage.setItem('as_select_pub_id', String(saved.id));
       } catch {}
       closeForm();
       if (filter.value && filter.value !== saved.platform) filter.value = '';
       add.focus({preventScroll: true});
-      await load(`已保存「${saved.name}」`);
+      await load(`已保存「${saved.name}」${geneFeedback}`);
     } catch (error) {
       if (version !== formVersion) return;
       formStatus.className = 'error';

@@ -13,7 +13,8 @@
   <link rel="stylesheet" href="/static/enterprise-hub.css?v=enterprise-hub-4">
   <link rel="stylesheet" href="/static/matrix-funnel.css?v=3">
   <link rel="stylesheet" href="/static/agent-studio.css?v=agent-studio-7">
-  <script defer src="/static/dashboard.js?v=briefing-9"></script>
+  <link rel="stylesheet" href="/static/persona-onboarding.css?v=1">
+  <script defer src="/static/dashboard.js?v=briefing-10"></script>
   <script defer src="/static/hotspot-briefing.js?v=briefing-10"></script>
   <script defer src="/static/curated-topics.js?v=curated-1"></script>
   <script defer src="/static/matrix.js?v=rbac-1"></script>
@@ -22,8 +23,9 @@
   <script defer src="/static/overview-boards.js?v=overview-boards-4"></script>
   <script defer src="/static/matrix-funnel.js?v=4"></script>
   <script defer src="/static/enterprise-hub.js?v=enterprise-hub-9"></script>
-  <script defer src="/static/agent-studio.js?v=agent-studio-15"></script>
-  <script defer src="/static/publishing-accounts.js?v=persona-3"></script>
+  <script defer src="/static/persona-onboarding.js?v=1"></script>
+  <script defer src="/static/agent-studio.js?v=agent-studio-16"></script>
+  <script defer src="/static/publishing-accounts.js?v=persona-4"></script>
   <script defer src="/static/member-admin.js?v=rbac-2"></script>
   <script defer src="/static/desk.js?v=briefing-1"></script>
 </head>
@@ -447,27 +449,31 @@
           </div>
           <p class="publishing-hint">平台账号标识和主页分享链接至少填一项，可同时填写。</p>
           <div class="publishing-pos-block">
-            <div class="pub-pos-head">
-              <label for="publishing-positioning">账号人设定位 <span class="pub-pos-pill">不锁死单一题材 · 饮食/运动/重病/家庭热点全能接</span></label>
-              <button type="button" id="publishing-quick-starter-btn" class="as-btn sm pub-starter-btn">⚡ 没头绪？一键用「通用生活明白人」先起号</button>
-            </div>
-            <div id="publishing-positioning-examples" class="as-pos-examples-box pub-persona-builder" aria-label="开放式账号人设定制器">
-              <div class="pub-self-intro-block">
-                <label for="publishing-self-intro" class="publishing-hint">💬 用一句大白话聊真实的自己（不用写险种！随便写 1~2 点：以前干过啥工作 / 家里阶段 / 平时爱好 / 身边人最爱问你啥）：</label>
-                <div class="pub-self-intro-row">
-                  <input id="publishing-self-intro" type="text" maxlength="300" placeholder="例如：以前做过6年会计爱算账，家里有上小学的娃和退休爸妈">
-                  <button type="button" id="publishing-distill-btn" class="as-btn primary">✨ AI 提炼我的人设</button>
+            <div id="publishing-persona-workshop-slot"></div>
+            <details class="pub-legacy-manual-details">
+              <summary class="publishing-hint">已有成熟定位？展开手动自由输入或旧版一句话提炼</summary>
+              <div class="pub-pos-head">
+                <label for="publishing-positioning">账号人设定位 <span class="pub-pos-pill">不锁死单一题材 · 饮食/运动/重病/家庭热点全能接</span></label>
+                <button type="button" id="publishing-quick-starter-btn" class="as-btn sm pub-starter-btn">⚡ 没头绪？一键用「通用生活明白人」先起号</button>
+              </div>
+              <div id="publishing-positioning-examples" class="as-pos-examples-box pub-persona-builder" aria-label="开放式账号人设定制器">
+                <div class="pub-self-intro-block">
+                  <label for="publishing-self-intro" class="publishing-hint">💬 用一句大白话聊真实的自己（不用写险种！随便写 1~2 点：以前干过啥工作 / 家里阶段 / 平时爱好 / 身边人最爱问你啥）：</label>
+                  <div class="pub-self-intro-row">
+                    <input id="publishing-self-intro" type="text" maxlength="300" placeholder="例如：以前做过6年会计爱算账，家里有上小学的娃和退休爸妈">
+                    <button type="button" id="publishing-distill-btn" class="as-btn primary">✨ AI 提炼我的人设</button>
+                  </div>
                 </div>
+                <div class="pub-inspo-block">
+                  <p class="publishing-hint pub-inspo-hint">💡 觉得自己没特点？点下方跨圈层灵感引子带入，改一下括号里的个人细节再点「✨ AI 提炼」（防同事撞号）：</p>
+                  <div id="publishing-inspo-tabs" class="pub-inspo-tabs" role="tablist" aria-label="跨圈层人设灵感维度"></div>
+                  <div id="publishing-inspo-chips" class="as-chips pub-inspo-chips"></div>
+                </div>
+                <div id="publishing-persona-preview" class="pub-persona-preview" hidden></div>
               </div>
-              <div class="pub-inspo-block">
-                <p class="publishing-hint pub-inspo-hint">💡 觉得自己没特点？点下方跨圈层灵感引子带入，改一下括号里的个人细节再点「✨ AI 提炼」（防同事撞号）：</p>
-                <div id="publishing-inspo-tabs" class="pub-inspo-tabs" role="tablist" aria-label="跨圈层人设灵感维度"></div>
-                <div id="publishing-inspo-chips" class="as-chips pub-inspo-chips"></div>
-              </div>
-              <div id="publishing-persona-preview" class="pub-persona-preview" hidden></div>
-            </div>
-            <label for="publishing-positioning" class="pub-final-pos-label">最终生效的一句话人设（上方提炼后自动填入，也可随时手动微调）</label>
-            <textarea id="publishing-positioning" name="positioning" rows="2" maxlength="800" placeholder="点上方「✨ AI 提炼我的人设」或右上角「⚡ 通用生活明白人先起号」自动生成，也可直接手写…"></textarea>
+            </details>
+            <label for="publishing-positioning" class="pub-final-pos-label">最终生效的一句话人设（上方生成后自动填入，也可随时手动微调）</label>
+            <textarea id="publishing-positioning" name="positioning" rows="2" maxlength="800" placeholder="在上方「实证人设防撞定制工坊」点选生成专属防撞人设，也可直接手写…"></textarea>
           </div>
           <fieldset id="publishing-audience" class="publishing-audience">
             <legend>目标人群 <small>选填，可多选</small></legend>

@@ -30,6 +30,7 @@ from .matrix_dashboard import matrix_dashboard_router
 from .matrix_funnel import matrix_funnel_router
 from .note_ingest import note_router
 from .orgs import is_hq_actor, validate_org
+from .persona_onboarding import persona_onboarding_router
 from .platform_insights import platform_insights_router
 from .publishing_accounts import publishing_accounts_router
 from .spark_studio import spark_studio_router
@@ -479,4 +480,5 @@ def desk_router(desk: EditorialDesk, read_machine, team_owner_username: str = ""
     router.include_router(spark_studio_router(desk, admin_actor))
     router.include_router(platform_insights_router(desk, admin_actor))
     router.include_router(agent_studio_router(desk, account))
+    router.include_router(persona_onboarding_router(desk, account))
     return router

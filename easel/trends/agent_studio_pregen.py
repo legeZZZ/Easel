@@ -38,6 +38,7 @@ from .agent_studio_skills import (
 )
 from .agent_studio_verifier import DeadlineBudget, verify_and_repair_post
 from .agent_studio_visual import direct_suite_visual_prompts
+from .persona_onboarding import resolve_account_gene_creative_overrides
 from .archive import iso
 from .desk import DeskError, EditorialDesk
 from .llm_client import ContentSafetyFilterError, LLMError, call_llm_json, llm_enabled_for_desk
@@ -700,12 +701,14 @@ def execute_daily_package_pipeline(
             positioning=positioning,
         )
 
+        gene_pregen = resolve_account_gene_creative_overrides(desk, publishing_account_id)
         chosen_angle: dict
         if llm_enabled_for_desk():
             v8_angle_prompt = build_v8_angle_system_prompt(bridge_ammo)
             ang_payload = {
                 "account_name": acc_name,
                 "account_one_sentence_positioning": positioning,
+                "persona_gene_profile": gene_pregen.get("persona_gene_profile") or None,
                 "is_insurance_account": research_brief["is_insurance_account"],
                 "is_food_recipe_account": research_brief.get("is_food_recipe_account", False),
                 "bridge_mode": bridge_ammo["bridge_mode"],
@@ -786,6 +789,7 @@ def execute_daily_package_pipeline(
             post_payload = {
                 "account_name": acc_name,
                 "account_positioning": positioning,
+                "persona_gene_profile": gene_pregen.get("persona_gene_profile") or None,
                 "is_insurance_account": research_brief["is_insurance_account"],
                 "is_food_recipe_account": food_track,
                 "bridge_mode": bridge_ammo["bridge_mode"],
@@ -867,9 +871,12 @@ def execute_daily_package_pipeline(
             or bridge_ammo.get("bridge_mode") != "direct_5_5"
         )
         palette_seed = (
-            pick_palette_seed_for_account(publishing_account_id, org, positioning)
-            if use_lifestyle_palette
-            else None
+            gene_pregen.get("palette_seed")
+            or (
+                pick_palette_seed_for_account(publishing_account_id, org, positioning)
+                if use_lifestyle_palette
+                else None
+            )
         )
         suite_style_spec, cards = direct_suite_visual_prompts(
             cards,

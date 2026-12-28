@@ -587,7 +587,31 @@ const agentStudio = (() => {
       leftGroup.append(accSel);
 
       const rightBtns = el('div', undefined, 'as-header-meta');
-      const editAccBtn = el('button', '✏️ 去「我的账号」修改人设', 'as-btn sm');
+      const openPersonaWorkshopForActive = () => {
+        if (typeof personaOnboarding !== 'undefined') {
+          personaOnboarding.openModalForAccount(acc, (saved) => {
+            acc.positioning = saved.positioning;
+            if (saved.account_name) acc.name = saved.account_name;
+            if (saved.revision) acc.revision = saved.revision;
+            lastAccountSig = computeAccountSig(acc);
+            hotspots = [];
+            ideasItems = [];
+            angleCandidates = [];
+            if (studioWorkMode === 'free_create') {
+              ensureActiveTabRecommendationsLoaded();
+            }
+            renderWorkspace();
+          });
+        } else {
+          jumpToPublishingAccounts({ editAccountId: acc.id });
+        }
+      };
+
+      const personaBtn = el('button', '🧬 35秒定制防撞人设', 'as-btn sm primary');
+      personaBtn.type = 'button';
+      personaBtn.addEventListener('click', openPersonaWorkshopForActive);
+
+      const editAccBtn = el('button', '✏️ 账号资料', 'as-btn sm');
       editAccBtn.type = 'button';
       editAccBtn.addEventListener('click', () => jumpToPublishingAccounts({ editAccountId: acc.id }));
 
@@ -595,7 +619,7 @@ const agentStudio = (() => {
       newAccBtn.type = 'button';
       newAccBtn.addEventListener('click', () => jumpToPublishingAccounts({ openNew: true }));
 
-      rightBtns.append(editAccBtn, newAccBtn);
+      rightBtns.append(personaBtn, editAccBtn, newAccBtn);
       topRow.append(leftGroup, rightBtns);
       bar.append(topRow);
 
@@ -607,9 +631,9 @@ const agentStudio = (() => {
       );
       const legacyClones = boot?.presets?.legacy_clone_examples || [];
       if (acc.positioning && legacyClones.includes(acc.positioning.trim())) {
-        const upgBtn = el('button', '✨ 10秒换成你的真实生活人设（防撞号·更易拿自然流）→', 'as-legacy-upgrade-btn');
+        const upgBtn = el('button', '✨ 35秒升级专属防撞人设（防撞号·更易拿自然流）→', 'as-legacy-upgrade-btn');
         upgBtn.type = 'button';
-        upgBtn.addEventListener('click', () => jumpToPublishingAccounts({ editAccountId: acc.id }));
+        upgBtn.addEventListener('click', openPersonaWorkshopForActive);
         roBox.append(upgBtn);
       }
       bar.append(roBox);
