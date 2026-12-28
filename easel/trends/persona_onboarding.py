@@ -51,82 +51,93 @@ NON_WORD_RE = re.compile(r"[\s\W_]+", flags=re.UNICODE)
 
 # Diversified slot micro-phrases so even 100+ peers picking identical genes in the same city stay <= 30% 3-gram overlap
 VOICE_MOTTOS: tuple[str, ...] = (
-    "先算哪类人根本不用花这笔钱，再聊怎么低成本补齐缺口",
-    "不听口头宣传，所有划算账只认公开条文和实算差额",
-    "先把国家给的基础福利吃透，再谈花小钱堵大窟窿",
-    "拒绝制造恐慌，把复杂规则拆成3步就能照办的清单",
-    "买前或去窗口前抠清一行字，关键时刻少扯十句皮",
-    "只站在掏钱买方角度讲大白话，不推任何花哨捆绑",
-    "用一张表把优缺点和适用前提摊开，适合自己才叫好",
-    "平时花两分钟存张核对卡，急用时少跑冤枉路",
-    "不搞苦行僧说教，只留普通家庭低阻力就能落地的实招",
-    "把几十页绕口细则压成一页大字重点，老人也能看明白",
-    "避开人情单和智商税，让家里每一分预算都花在刀刃上",
-    "重实操轻概念，专门标出办手续最容易漏勾的那一步",
-    "凡事讲究有据可查，帮同城街坊把隐藏门槛提前掀开",
-    "不吹神仙方案，只对齐普通工薪家庭承担得起的安全垫",
-    "把晦涩数字翻成菜篮子明白账，看完就能跟家里人对表",
+    "先帮大家算哪类人不用花这笔钱，再聊怎么花小钱办大事",
+    "不听口头吹嘘，值不值得花钱只看白纸黑字和算出来的实账",
+    "先把国家给的基础福利吃透，再看家里还缺哪块保障",
+    "不吓唬人不制造焦虑，把复杂规定拆成3步就能照着办的清单",
+    "去办事或买东西前看清一行小字，关键时刻少跑冤枉路",
+    "站在自家人过日子的角度讲大白话，不推花里胡哨的捆绑套路",
+    "用一张表把好坏和适合谁摊开讲清楚，适合自己才不白花钱",
+    "平时花两分钟存张核对表，真用上时心里有底不抓瞎",
+    "不讲大道理不说教，只留普通家庭随手就能用上的省心招",
+    "把几十页绕口文件缩成一页大字重点，家里老人也能看明白",
+    "避开人情账和冤枉钱，让家里每一分钱都花在刀刃上",
+    "少聊虚词多讲步骤，专门标出办手续最容易漏掉的那一步",
+    "凡事讲求有据可查，帮同城老乡把容易忽略的门槛提前看清",
+    "不吹十全十美的方案，只聊普通工薪家庭承担得起的实在做法",
+    "把绕口数字算成家里买菜过日子的明白账，看完就能跟家人商量",
     "宁可事前多核对两项限制条件，也不事后吃哑巴亏",
-    "专挑别人懒得讲透的免赔与目录细节，一页纸画清红绿灯",
-    "少讲大道理多给流程图，让全家人办事看诊心里不慌",
-    "只攒经得起窗口实测的干货备忘，随用随查不求人",
+    "专挑别人懒得讲透的报销门槛和目录细节，一页图画清重点",
+    "多给现成步骤少绕弯子，让全家人看病办事少折腾",
+    "只攒自己和身边人亲自跑通的实用备忘，随用随查不求人",
 )
 
+VOICE_HUMAN_PHRASES: dict[str, str] = {
+    "劝退算账派": "说话实在、习惯先帮人算清值不值得花钱",
+    "温和定心派": "说话温和不吓唬人、像自家人一样帮人理清步骤",
+    "硬核横评派": "喜欢直接列一张对比表把优缺点摆清楚",
+    "红圈保姆派": "擅长手把手把办事步骤和要带的材料讲明白",
+    "打工人嘴替": "说话轻松接地气、专给不费劲的省心小招",
+    "坦诚老兵派": "懂行不忽悠、习惯把常见坑提前摆在明面上",
+    "较真辟谣派": "遇事爱较真查证、帮大家避开白花钱的套路",
+    "时间线复盘": "习惯按时间顺序实在记录家里办成每件事的过程",
+}
+
 MICRO_SCENE_ANCHORS: tuple[str, ...] = (
-    "周末爱拿表格帮家里盘账",
-    "常被身边同事拉去核对细则",
-    "习惯把办事窗口清单存进备忘录",
-    "最怕长辈看小字吃亏",
-    "买任何大件前必扒清限制条款",
-    "手机里存满一页纸对比图",
-    "陪家人跑过几回窗口后攒下实操笔记",
-    "擅长把绕口文件翻成三句人话",
-    "帮亲戚对过几次账单后成了家庭参谋",
-    "讨厌制造焦虑的标题党",
-    "信奉好记性不如一张核对卡",
-    "过日子讲究先守底线再省小钱",
-    "看问题爱先找反例和免责小字",
-    "习惯按轻重缓急给家里排优先级",
-    "把每次踩过的小坑都记成避雷贴",
-    "平时爱收集官方公开便民口径",
-    "说话直来直去只摆实算数字",
+    "周末爱拿表格帮家里算账",
+    "常被身边同事拉去帮忙看细则",
+    "习惯把办事要带的材料存进手机备忘录",
+    "最怕家里长辈看漏小字吃亏",
+    "家里买大件前必先看清限制条件",
+    "手机里存满一页纸实用对比图",
+    "陪家人跑过几回办事窗口后攒下不少经验",
+    "擅长把绕口规定翻成三句大白话",
+    "帮亲戚核对过几次账单后成了家里的主意人",
+    "最讨厌吓唬人的标题党",
+    "觉得好记性不如存一张明白卡",
+    "过日子讲究先把大事兜住再省小钱",
+    "看东西习惯先找限制条件和注意事项",
+    "习惯按轻重缓急帮家里理顺要办的事",
+    "把每次踩过的小坑都记下来提醒身边人",
+    "平时爱收集本地实用的便民通知",
+    "说话直来直去只看算出来的实在数字",
 )
 
 CLOSING_LINES: tuple[str, ...] = (
-    "所有测算按公开文件实算，有用的表顺手存",
-    "日常买方备忘参考，具体经办以当地窗口最新口径为准",
-    "觉得哪张卡正好用得上，存进收藏夹慢慢对照",
-    "理性做功课、稳妥护全家，欢迎在首评交流对账",
-    "不贩卖焦虑不端着，只记家里真顶用的明白账",
-    "关键节点不漏办，帮小家庭守住每一分确定性",
-    "说人话、摆依据，少交智商税就是变相攒钱",
-    "提前半年理清规则，真遇上事心里有底不慌张",
-    "平时随手归档一张一页表，到窗口少走冤枉弯路",
-    "只做掏钱买方的防坑备忘录，不接花哨噱头推广",
-    "把复杂条文嚼碎成三句实话，转给家里人就能照办",
-    "算清门槛再出手，每一分家庭预算都得听见响",
-    "不追风口不吓人，按公开细则一步步核对最踏实",
-    "专为没空啃长文件的忙人整理，两分钟看懂核心红线",
-    "少听口头承诺多看白纸黑字，置顶清单长期更新",
-    "家里办过事才懂哪步最易卡壳，经验都在图里了",
-    "先吃透基础普惠政策，再按需补齐大额风险缺口",
-    "拒绝一刀切模板，不同家庭阶段对号入座才省钱",
-    "每次去办事或盘账攒下的实操干货，随用随翻",
-    "宁可买前多问三个限制条件，绝不事后拍大腿后悔",
-    "把晦涩术语翻成大字重点卡，长辈戴老花镜也能看清",
-    "守住现金流与健康双底线，做家里的清醒明白人",
-    "干货全在一页图里，遇到拿不准的口径评论区一起核对",
+    "按公开政策实实在在算账，用得上的表顺手存一下",
+    "日常经验整理分享，具体办事以当地窗口最新通知为准",
+    "觉得哪张图正好用得上，存进收藏夹慢慢对照",
+    "踏实做功课、顾好一家人，欢迎在评论区一起交流",
+    "不吓唬人不端着，只记家里真用得上的明白账",
+    "重要时间点不漏办，帮小家庭少花冤枉钱",
+    "说大白话、摆实在账，少踩坑就是给家里省钱",
+    "平时提前了解清楚，真遇上事心里有数不慌张",
+    "随手存一张一页表，去窗口办事少跑冤枉路",
+    "只记自家人用得上的防坑笔记，不搞花哨套路",
+    "把复杂规定说成三句实在话，发给家里人就能照着办",
+    "看清条件再决定，家里的钱每一分都要花得明白",
+    "不跟风不吓人，按公开规定一步步核对最踏实",
+    "专为没空看长文件的忙人整理，两分钟看清重点",
+    "少听口头忽悠多看白纸黑字，置顶清单持续更新",
+    "亲自帮家里办过事才懂哪步容易卡住，经验都在图里",
+    "先把人人能享受到的基础福利办齐，再看家里缺啥",
+    "不搞一刀切，按自家实际情况对号入座最省钱",
+    "每次帮家里办事算账攒下的实用笔记，随用随翻",
+    "宁可事前多问两句限制条件，也不事后拍大腿后悔",
+    "把难懂的词改成大字重点卡，爸妈戴老花镜也能看清",
+    "顾好手头日子和家人健康，做家里的明白人",
+    "重点全整理在一张图里，拿不准的地方评论区一起聊聊",
 )
 
 COVER_LAYOUT_LABELS: dict[str, str] = {
-    "alert_closeup": "纯底荧光笔大字备忘卡（零广告味高点击）",
-    "matrix_compare": "一页多维参数横评对比表（高收藏刚需）",
-    "checklist_card": "步骤打勾与材料核对清单卡（防漏办实操）",
-    "split_vs": "左右正反误区/实物双栏对照卡（强反差直觉）",
-    "info_blocks": "模块化大字重点速查图谱（层次清晰）",
-    "editorial_diagram": "手写导图与红绿灯分流图解（低阅读阻力）",
-    "food_macro": "全画幅暖光家常熟食+预算账单（高食欲转粉）",
-    "recipe_dual": "双拼家常食养与采购克重卡",
+    "alert_closeup": "纯色大字重点卡",
+    "matrix_compare": "一页清晰对比表",
+    "checklist_card": "办事材料打勾清单",
+    "split_vs": "左右正误对照卡",
+    "info_blocks": "分块大字速查卡",
+    "editorial_diagram": "步骤流程示意图",
+    "food_macro": "暖光家常菜配买菜账单",
+    "recipe_dual": "家常菜做法配食材清单",
 }
 
 
@@ -164,10 +175,10 @@ def validate_persona_compliance(text_fields: dict[str, str]) -> None:
             raise DeskError(f"{label}包含禁用的环境标签词，请改用具体业务或平台名称", 400)
         m_ad = HARD_AD_AND_ADVERSE_RE.search(s)
         if m_ad:
-            raise DeskError(f"{label}触碰平台合规或去硬广红线词「{m_ad.group(0)}」，请改为买方客观表述", 400)
+            raise DeskError(f"{label}里尽量别写「{m_ad.group(0)}」（容易被平台当成推销限流或违规），换成普通人分享经验的说法更好", 400)
         m_med = MEDICAL_REDLINE_RE.search(s)
         if m_med:
-            raise DeskError(f"{label}包含无医疗资质易限流词「{m_med.group(0)}」，请改为日常健康常识表述", 400)
+            raise DeskError(f"{label}里包含了医疗专业词「{m_med.group(0)}」（无医生认证容易限流），请改成日常健康生活说法", 400)
 
 
 def ensure_persona_onboarding_schema(desk: EditorialDesk, *, force_reseed: bool = False) -> None:
@@ -506,12 +517,12 @@ def _render_bio_from_structure(
     )
     stage_phrase = stage_variants[(variant_step // 7) % len(stage_variants)]
 
-    cred_full = career.get("cred") or career.get("badge") or "买方细则观察员"
+    cred_full = career.get("cred") or career.get("badge") or "做事细心爱较真"
     cred_parts = [p.strip() for p in cred_full.split("、") if p.strip()]
     cred_short = cred_parts[(variant_step * 3) % len(cred_parts)]
     motto = VOICE_MOTTOS[(variant_step * 5 + 1) % len(VOICE_MOTTOS)]
 
-    pillar_suffixes = ("", "核对表", "避坑点", "实操卡", "一页账")
+    pillar_suffixes = ("", "清单", "避坑点", "实用卡", "明白账")
     psuf = pillar_suffixes[(variant_step // 11) % len(pillar_suffixes)]
     if psuf and not p2.endswith(psuf):
         p2 = f"{p2}{psuf}"
@@ -522,7 +533,7 @@ def _render_bio_from_structure(
         "city_tag": city_tag,
         "city_must": city_must,
         "cred_short": cred_short,
-        "badge": career.get("badge") or "买方算账人",
+        "badge": career.get("badge") or "生活明白人",
         "stage_short": stage_short,
         "stage_phrase": stage_phrase,
         "p1": p1,
@@ -559,10 +570,11 @@ def _build_differentiated_positioning(
     is_city = bool(city and city != "全国通用")
     city_word = city if is_city else "本地"
     stage_phrase = stage["phrase_f"] if gender == "female" else stage["phrase_m"]
-    stage_short = stage.get("short") or "家庭主理人"
-    badge = career.get("badge") or "买方细则观察员"
+    stage_short = stage.get("short") or "顾家明白人"
+    badge = career.get("badge") or "细心过来人"
     cred_parts = [p.strip() for p in (career.get("cred") or badge).split("、") if p.strip()]
     cred_pick = cred_parts[variant_step % len(cred_parts)]
+    voice_human = VOICE_HUMAN_PHRASES.get(voice["id"], f"说话{voice['tone_style']}")
 
     promises = list(mother.get("core_promises") or [mother.get("label", "")])
     promise = promises[(variant_step * 3) % len(promises)]
@@ -571,7 +583,7 @@ def _build_differentiated_positioning(
 
     pillars = list(mother.get("topic_pillars") or [mother.get("short_label", "明白账")])
     while len(pillars) < 3:
-        pillars.append("看诊留单核对表")
+        pillars.append("看病留单实用清单")
     p_a = pillars[(variant_step * 2) % len(pillars)]
     p_b = pillars[(variant_step * 2 + 1) % len(pillars)]
     motto = VOICE_MOTTOS[(variant_step * 5 + 1) % len(VOICE_MOTTOS)]
@@ -579,29 +591,29 @@ def _build_differentiated_positioning(
 
     # 23 prime-length syntactic frames x 19 prime mottos x 17 prime micro-scenes = 7,429 non-colliding combinations
     skeletons = (
-        f"{'扎根' + city + '、' if is_city else ''}{cred_pick}的{stage_phrase}（{name_short}）；{scene_hook}，用「{voice['id']}」专门{promise}",
-        f"生活在{city_word}的{badge}·{name_short}，身为{stage_short}，以{voice['tone_style']}拆透{p_a}，{motto}",
-        f"{city_word}买方实测视角｜{scene_hook}的{stage_phrase}（{name_short}），凭「{badge}」功底聚焦{p_b}与{p_a}",
-        f"{name_short}在{city_word}：{cred_pick}，站在{stage_short}立场把{p_a}翻成一页大白话卡，{motto}",
-        f"常驻{city_word}的{stage_short}（{name_short}·{badge}），{scene_hook}，按{voice['tone_style']}路数讲清{p_b}",
-        f"面向{city_word}街坊的{badge}（{name_short}），结合{stage_phrase}刚需深扒{p_a}与{p_b}，{motto}",
-        f"{city_word}{stage_short}·{name_short}｜{scene_hook}，借{cred_pick}经验用「{voice['id']}」帮家里{promise}",
-        f"不卖焦虑只摆公开依据的{city_word}{badge}（{name_short}），主攻{p_b}：{motto}",
-        f"坐标{city_word}、{scene_hook}的{name_short}（{stage_short}），发挥{badge}特长{promise}",
-        f"{cred_pick}，在{city_word}过日子的{name_short}；坚持{voice['tone_style']}死磕{p_a}防踩坑核对表",
-        f"给{city_word}同龄人当参谋的{stage_phrase}（{name_short}），{scene_hook}，专门拆解{p_b}与{p_a}",
-        f"深耕{city_word}家计办事的{badge}·{name_short}，作为{stage_short}把{p_a}压成老人能懂的大字图，{motto}",
-        f"从{city_word}{stage_short}真实账本出发，{name_short}（{cred_pick}）用「{voice['id']}」理顺{p_b}：{scene_hook}",
-        f"{name_short}的{city_word}生活备忘｜{badge}底色+{stage_phrase}，{motto}，主聊{p_a}",
-        f"在{city_word}打拼顾家的{name_short}（{stage_short}），{scene_hook}，靠{cred_pick}把{p_b}算成明白账",
-        f"只认白纸黑字细则的{city_word}{stage_short}·{name_short}，以{badge}视角主拆{p_a}：{motto}",
-        f"{scene_hook}｜{city_word}{name_short}（{badge}），围绕{stage_phrase}关心的{p_b}做一页横评卡",
-        f"驻{city_word}买方观察员{name_short}，{cred_pick}，按{voice['tone_style']}帮{stage_short}把{p_a}抠明白",
-        f"聚焦{city_word}普通家庭防亏实操，{name_short}（{stage_phrase}·{badge}）{motto}",
-        f"{city_word}老友{name_short}：{scene_hook}，结合{cred_pick}把{p_b}和{p_a}拆成三步清单",
-        f"替{city_word}小家庭守住预算的{stage_short}（{name_short}），借「{voice['id']}」与{badge}经验{promise}",
-        f"少听套路多看条文｜{city_word}{name_short}（{cred_pick}），面向{stage_short}持续整理{p_a}，{scene_hook}",
-        f"{badge}出身的{city_word}{stage_phrase}·{name_short}，{motto}，重点归档{p_b}实操细节",
+        f"{'生活在' + city + '、' if is_city else ''}{cred_pick}的{stage_phrase}（{name_short}）；{scene_hook}，{voice_human}，专门{promise}",
+        f"在{city_word}生活的{badge}·{name_short}（{stage_short}），平时用{voice['tone_style']}的方式聊透{p_a}，{motto}",
+        f"{city_word}普通家庭视角｜{scene_hook}的{stage_phrase}（{name_short}），带着{badge}的细心劲儿专聊{p_b}与{p_a}",
+        f"{name_short}在{city_word}：{cred_pick}，站在{stage_short}角度把{p_a}说成一页大白话，{motto}",
+        f"常住{city_word}的{stage_short}（{name_short}·{badge}），{scene_hook}，用{voice['tone_style']}口气讲清楚{p_b}",
+        f"给{city_word}街坊分享经验的{badge}（{name_short}），结合{stage_phrase}日常需要聊透{p_a}与{p_b}，{motto}",
+        f"{city_word}{stage_short}·{name_short}｜{scene_hook}，靠着{cred_pick}的经验，{voice_human}，帮家里人{promise}",
+        f"不吓唬人只讲实在话的{city_word}{badge}（{name_short}），平时主聊{p_b}：{motto}",
+        f"在{city_word}过日子、{scene_hook}的{name_short}（{stage_short}），发挥{badge}特长帮大家{promise}",
+        f"{cred_pick}，家在{city_word}的{name_short}；平时{voice_human}，专门整理{p_a}防踩坑清单",
+        f"常给{city_word}身边朋友出主意的{stage_phrase}（{name_short}），{scene_hook}，重点讲清{p_b}和{p_a}",
+        f"熟悉{city_word}日常办事的{badge}·{name_short}，身为{stage_short}把{p_a}整理成老人也能看懂的大字卡，{motto}",
+        f"从{city_word}{stage_short}自家账本出发，{name_short}（{cred_pick}）{voice_human}，帮大家理顺{p_b}：{scene_hook}",
+        f"{name_short}的{city_word}生活笔记｜{badge}+{stage_phrase}，{motto}，平时主聊{p_a}",
+        f"在{city_word}打拼顾家的{name_short}（{stage_short}），{scene_hook}，凭{cred_pick}经验把{p_b}算成明白账",
+        f"凡事爱看清白纸黑字的{city_word}{stage_short}·{name_short}，从{badge}角度聊透{p_a}：{motto}",
+        f"{scene_hook}｜{city_word}的{name_short}（{badge}），围绕{stage_phrase}最关心的{p_b}做一页对比图",
+        f"家住{city_word}的生活明白人{name_short}，{cred_pick}，用{voice['tone_style']}风格帮{stage_short}把{p_a}弄清楚",
+        f"专聊{city_word}普通家庭省钱避坑经验，{name_short}（{stage_phrase}·{badge}）{motto}",
+        f"{city_word}热心老友{name_short}：{scene_hook}，结合{cred_pick}把{p_b}和{p_a}拆成三步清单",
+        f"帮{city_word}小家庭把钱花在刀刃上的{stage_short}（{name_short}），{voice_human}，结合{badge}经验{promise}",
+        f"少听套路多看规定｜{city_word}{name_short}（{cred_pick}），面向{stage_short}持续整理{p_a}，{scene_hook}",
+        f"{badge}背景的{city_word}{stage_phrase}·{name_short}，{motto}，重点整理{p_b}实用步骤",
     )
     raw = skeletons[variant_step % len(skeletons)]
     cleaned = soften_open_lifestyle_terms(clean_env_labels(raw))
@@ -663,16 +675,16 @@ def _localize_hotspot_demos(
             if city not in title and any(k in title for k in ("医保", "惠民保", "退税", "体检", "备案")):
                 title = f"{city}实操｜{title}" if len(title) <= 22 else title
         out.append({
-            "hotspot": str(d.get("hotspot") or "民生热点"),
+            "hotspot": str(d.get("hotspot") or "日常热门话题"),
             "demo_title": title,
-            "angle_note": f"【{career['badge']}视角】{note}",
+            "angle_note": note,
         })
     if not out:
-        p = (mother.get("topic_pillars") or ["医保省钱实操"])[0]
+        p = (mother.get("topic_pillars") or ["医保省钱实用指南"])[0]
         out.append({
-            "hotspot": f"{p}热议窗口",
-            "demo_title": f"{(city + '必存｜') if is_city else ''}{p}最容易漏看的3处细节，1张卡对清",
-            "angle_note": f"【{career['badge']}视角】先算清防亏账拿高收藏，尾页顺带买方留单与保障核对清单",
+            "hotspot": f"{p}大家常问的问题",
+            "demo_title": f"{(city + '实用｜') if is_city else ''}{p}最容易漏看的3处细节，1张图看清",
+            "angle_note": "用一张图把省钱步骤和要留好的单据讲清楚，方便读者收藏",
         })
     return out
 
@@ -1106,7 +1118,7 @@ def persona_onboarding_router(desk: EditorialDesk, current_account) -> APIRouter
                     excluded_skins=used_skins,
                     salt=base_salt + idx_v * 13,
                 )
-                cand["recommend_badge"] = "🎯 样板内核 × 你的专属防撞裂变版" if idx_v == 0 else f"🔄 同母盘差异化口吻变体 #{idx_v + 1}"
+                cand["recommend_badge"] = "✨ 按你的情况改好的专属版" if idx_v == 0 else f"🔄 换种说话口气 #{idx_v + 1}"
                 batch_bios.append(cand["bio_suggestion"])
                 batch_positions.append(cand["positioning"])
                 used_bios.add(cand["bio_structure_id"])
@@ -1156,9 +1168,9 @@ def persona_onboarding_router(desk: EditorialDesk, current_account) -> APIRouter
         used_skins = set()
         candidates = []
         badges = (
-            "🥇 首推最契合方案（同城防撞已校验）",
-            "🥈 同盘低拥挤差异化方案",
-            "🥉 相邻高转化切口备选方案",
+            "🥇 方案 1（最贴合你）",
+            "🥈 方案 2（换个切入点）",
+            "🥉 方案 3（备选方向）",
         )
 
         for idx_m, m_obj in enumerate(chosen_mothers):
@@ -1257,11 +1269,11 @@ def persona_onboarding_router(desk: EditorialDesk, current_account) -> APIRouter
 
             mother = mothers_by_id.get(data.mother_track_id)
             if not mother:
-                raise DeskError("未知的获客母盘标识", 422)
+                raise DeskError("未找到所选的话题方向，请刷新页面重选", 422)
             stage = stages_by_id.get(data.life_stage_id) or cat["life_stages"][0]
             career = careers_by_id.get(data.career_lens_id)
             if not career:
-                raise DeskError("未知的真实身份底色标识", 422)
+                raise DeskError("未找到所选的个人经历项，请刷新页面重选", 422)
             voice = voices_by_id.get(data.voice_skeleton_id) or cat["voice_skeletons"][0]
             ref_card = cards_by_id.get(data.sample_card_id) if data.sample_card_id else None
 
@@ -1272,7 +1284,7 @@ def persona_onboarding_router(desk: EditorialDesk, current_account) -> APIRouter
                 or (ref_card or {}).get("requires_real_experience")
             )
             if needs_real and not data.confirmed_real_experience:
-                raise DeskError("该人设涉及真实孕产/康复/慢病照护经历，需勾选确认本人或家人确有真实经历方可绑定", 400)
+                raise DeskError("这个方向需要本人或家里人真有相关生娃/陪护/调理经历，请先勾选确认框再保存", 400)
 
             acc_org = pa_dict.get("org") or "总部"
             pop = _load_population_stats(db, exclude_account_id=int(data.publishing_account_id), org=acc_org, city=clean_city)
@@ -1283,13 +1295,13 @@ def persona_onboarding_router(desk: EditorialDesk, current_account) -> APIRouter
                 max_bio_sim = max((char_ngram_jaccard(clean_bio, prev) for prev in pop["existing_bios"]), default=0.0)
                 if max_bio_sim > 0.35:
                     raise DeskError(
-                        f"当前主页简介与平台存量账号文本相似度过高（{max_bio_sim * 100:.1f}% > 35% 防撞红线），请点击重新生成防撞句式或补充个人细节",
+                        "这段主页简介和同事已有的账号太像了，点上方「生成我的人设」换一套写法，或加一点你自己的生活细节即可",
                         409,
                     )
             max_pos_sim = max((char_ngram_jaccard(clean_pos, prev) for prev in pop["existing_positions"]), default=0.0)
             if max_pos_sim > 0.48:
                 raise DeskError(
-                    f"当前一句话定位与存量账号高度雷同（{max_pos_sim * 100:.1f}%），请微调城市/职业细节以防同题撞稿",
+                    "这段账号人设说明和同事已有账号太像了，稍微改一下城市或个人经历细节就能避免撞车",
                     409,
                 )
 

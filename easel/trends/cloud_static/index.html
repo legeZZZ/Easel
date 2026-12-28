@@ -13,7 +13,7 @@
   <link rel="stylesheet" href="/static/enterprise-hub.css?v=enterprise-hub-4">
   <link rel="stylesheet" href="/static/matrix-funnel.css?v=3">
   <link rel="stylesheet" href="/static/agent-studio.css?v=agent-studio-7">
-  <link rel="stylesheet" href="/static/persona-onboarding.css?v=1">
+  <link rel="stylesheet" href="/static/persona-onboarding.css?v=2">
   <script defer src="/static/dashboard.js?v=briefing-10"></script>
   <script defer src="/static/hotspot-briefing.js?v=briefing-10"></script>
   <script defer src="/static/curated-topics.js?v=curated-1"></script>
@@ -23,9 +23,9 @@
   <script defer src="/static/overview-boards.js?v=overview-boards-4"></script>
   <script defer src="/static/matrix-funnel.js?v=4"></script>
   <script defer src="/static/enterprise-hub.js?v=enterprise-hub-9"></script>
-  <script defer src="/static/persona-onboarding.js?v=1"></script>
-  <script defer src="/static/agent-studio.js?v=agent-studio-16"></script>
-  <script defer src="/static/publishing-accounts.js?v=persona-4"></script>
+  <script defer src="/static/persona-onboarding.js?v=2"></script>
+  <script defer src="/static/agent-studio.js?v=agent-studio-17"></script>
+  <script defer src="/static/publishing-accounts.js?v=persona-5"></script>
   <script defer src="/static/member-admin.js?v=rbac-2"></script>
   <script defer src="/static/desk.js?v=briefing-1"></script>
 </head>
@@ -451,7 +451,7 @@
           <div class="publishing-pos-block">
             <div id="publishing-persona-workshop-slot"></div>
             <details class="pub-legacy-manual-details">
-              <summary class="publishing-hint">已有成熟定位？展开手动自由输入或旧版一句话提炼</summary>
+              <summary class="publishing-hint">不想选题目？点此展开自由手写一句话人设</summary>
               <div class="pub-pos-head">
                 <label for="publishing-positioning">账号人设定位 <span class="pub-pos-pill">不锁死单一题材 · 饮食/运动/重病/家庭热点全能接</span></label>
                 <button type="button" id="publishing-quick-starter-btn" class="as-btn sm pub-starter-btn">⚡ 没头绪？一键用「通用生活明白人」先起号</button>
@@ -472,8 +472,8 @@
                 <div id="publishing-persona-preview" class="pub-persona-preview" hidden></div>
               </div>
             </details>
-            <label for="publishing-positioning" class="pub-final-pos-label">最终生效的一句话人设（上方生成后自动填入，也可随时手动微调）</label>
-            <textarea id="publishing-positioning" name="positioning" rows="2" maxlength="800" placeholder="在上方「实证人设防撞定制工坊」点选生成专属防撞人设，也可直接手写…"></textarea>
+            <label for="publishing-positioning" class="pub-final-pos-label">当前账号人设说明（上方生成后会自动填入，想改字也可以直接在框里改）</label>
+            <textarea id="publishing-positioning" name="positioning" rows="2" maxlength="800" placeholder="在上方点选几步自动生成，或者直接在框里用大白话写一句…"></textarea>
           </div>
           <fieldset id="publishing-audience" class="publishing-audience">
             <legend>目标人群 <small>选填，可多选</small></legend>

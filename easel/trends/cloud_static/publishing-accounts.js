@@ -400,7 +400,7 @@ const publishingDesk = (() => {
           }
           if (notifyUser) {
             formStatus.className = '';
-            formStatus.textContent = '✨ 已带入专属防撞人设，点击页面底部「保存账号」即可绑定生效';
+            formStatus.textContent = '✨ 已填入你的人设，再点页面最底下「保存账号」就生效了';
           }
         },
         onAppliedImmediate: async (saved) => {
@@ -413,7 +413,7 @@ const publishingDesk = (() => {
           if (editing && saved?.revision) {
             editing.revision = saved.revision;
           }
-          await load('已更新专属防撞人设');
+          await load('已更新账号人设');
         },
       });
     }
@@ -689,7 +689,7 @@ const publishingDesk = (() => {
         if (!ok || !form.elements.positioning.value.trim()) return;
       } else {
         formStatus.className = 'error';
-        formStatus.textContent = '请先在上方「🧬 实证人设防撞定制工坊」点击生成专属防撞人设（或展开手动输入一句话定位）';
+        formStatus.textContent = '请先在上方点「✨ 生成我的人设」，或直接在人设框里写一句介绍';
         form.elements.positioning.focus();
         return;
       }
@@ -717,10 +717,10 @@ const publishingDesk = (() => {
             form.elements.name.value
           );
           if (appliedGene?.ok) {
-            geneFeedback = `（已绑定防撞基因，全库最大重合度 ${appliedGene.max_similarity_pct}%）`;
+            geneFeedback = '（人设已保存，已自动和同事错开不重样）';
           }
         } catch (geneErr) {
-          geneFeedback = `（账号已保存，人设基因绑定提示：${geneErr.message || '请稍后重试'}）`;
+          geneFeedback = `（账号已保存，人设提示：${geneErr.message || '请稍后重试'}）`;
         }
       }
       try {

@@ -24,7 +24,7 @@ const personaOnboarding = (() => {
       btn.textContent = okLabel;
       setTimeout(() => { btn.textContent = orig; }, 1800);
     } catch {
-      btn.textContent = '请手动复制';
+      btn.textContent = '请手动长按复制';
       setTimeout(() => { btn.textContent = orig; }, 1800);
     }
   }
@@ -66,7 +66,7 @@ const personaOnboarding = (() => {
 
     container.replaceChildren();
     const root = el('div', undefined, 'po-workshop-box');
-    const statusLine = el('p', '正在加载千号实证人设基因库…', 'publishing-hint');
+    const statusLine = el('p', '正在加载人设选项…', 'publishing-hint');
     root.append(statusLine);
     container.append(root);
 
@@ -169,17 +169,17 @@ const personaOnboarding = (() => {
       if (uiState.busy || !cat) return;
       if (currentRequiresRealExp() && !uiState.confirmedRealExp) {
         statusLine.className = 'error';
-        statusLine.textContent = '⚠️ 所选方向涉及真实孕产/康复/慢病照护经历，请先勾选真实经历确认框后再生成';
+        statusLine.textContent = '⚠️ 你选的话题需要本人或家人真有这段经历，请先勾选下方的真实经历确认框';
         return;
       }
       if (uiState.tab === 'card_fission' && !uiState.selectedCardId) {
         statusLine.className = 'error';
-        statusLine.textContent = '请先从下方样板卡墙点选一张实证样板卡';
+        statusLine.textContent = '请先从下方点选一张你喜欢的参考人设卡';
         return;
       }
       uiState.busy = true;
       statusLine.className = 'publishing-hint';
-      statusLine.textContent = '🧬 正在按同城防撞轮转与全库 3-gram 查重组装你的专属人设…';
+      statusLine.textContent = '✨ 正在按你的情况生成专属人设（自动和同事账号错开不重样）…';
       renderAll();
       try {
         const res = await api(`${baseEndpoint}/assemble`, 'POST', {
@@ -199,10 +199,10 @@ const personaOnboarding = (() => {
         uiState.candidates = res.candidates || [];
         selectCandidate(0);
         statusLine.className = 'publishing-hint';
-        statusLine.textContent = `✨ 已生成 ${uiState.candidates.length} 套同城防撞方案（全库查重通过）！`;
+        statusLine.textContent = `🎉 已为你生成 ${uiState.candidates.length} 套不重样的人设方案，挑一套最顺眼的即可！`;
       } catch (err) {
         statusLine.className = 'error';
-        statusLine.textContent = err.message || '组装人设失败，请稍后重试';
+        statusLine.textContent = err.message || '生成失败，请稍后重试';
       } finally {
         uiState.busy = false;
         renderAll();
@@ -214,7 +214,7 @@ const personaOnboarding = (() => {
       if (!cand || !accountId || uiState.busy) return;
       uiState.busy = true;
       statusLine.className = 'publishing-hint';
-      statusLine.textContent = '正在执行全局查重校验并写入账号人设…';
+      statusLine.textContent = '正在保存你的人设…';
       renderAll();
       try {
         const payload = {
@@ -225,7 +225,7 @@ const personaOnboarding = (() => {
         const saved = await api(`${baseEndpoint}/apply`, 'POST', payload);
         catalogCache = null;
         statusLine.className = 'publishing-hint';
-        statusLine.textContent = `✅ 已切换启用专属人设（全库最大文本重合度 ${saved.max_similarity_pct}%）`;
+        statusLine.textContent = '✅ 新人设已保存生效！';
         if (typeof onAppliedImmediate === 'function') {
           onAppliedImmediate(saved);
         }
@@ -244,12 +244,12 @@ const personaOnboarding = (() => {
       // Step 1: Gender & Life Stage
       const s1 = el('div', undefined, 'po-step-card');
       s1.append(
-        el('div', '第 1 步｜选性别视角与人生阶段（零打字点选）', 'po-step-title'),
-        el('div', '决定说话代际底色；带 🔒 的真实亲历项仅限本人或家里确有该经历时选用', 'po-step-sub')
+        el('div', '1. 你想用谁的口吻来写？', 'po-step-title'),
+        el('div', '选一个最贴近你现在生活状态的角色（带 🔒 的选项仅限本人或家里真有这段经历时选）', 'po-step-sub')
       );
       const gRow = el('div', undefined, 'po-chip-row');
       gRow.style.marginBottom = '8px';
-      for (const [gid, glabel] of [['female', '👩 女生人设视角'], ['male', '👨 男生人设视角']]) {
+      for (const [gid, glabel] of [['female', '👩 女生口吻'], ['male', '👨 男生口吻']]) {
         const b = el('button', glabel, `po-chip${uiState.gender === gid ? ' is-active' : ''}`);
         b.type = 'button';
         b.addEventListener('click', () => { uiState.gender = gid; renderAll(); });
@@ -275,11 +275,11 @@ const personaOnboarding = (() => {
       s1.append(stRow);
       wrap.append(s1);
 
-      // Step 2: Quadrant & Specific Mother Track (Dynamic Branching!)
+      // Step 2: Topic Category & Sub-topic
       const s2 = el('div', undefined, 'po-step-card');
       s2.append(
-        el('div', '第 2 步｜你想靠哪类高转化内容吸引准客户？（锁死千号实证流量底盘）', 'po-step-title'),
-        el('div', '已剔除难转化的泛健身与鸡汤；先点大盘，再点下方细分获客母盘', 'po-step-sub')
+        el('div', '2. 你平时最想聊哪类内容？', 'po-step-title'),
+        el('div', '先点上方大方向，再点下面一个具体话题', 'po-step-sub')
       );
       const qTreeStep2 = (cat.question_tree || []).find(q => q.id === 'q2_quadrant_mother');
       const qGrid = el('div', undefined, 'po-quad-grid');
@@ -310,7 +310,7 @@ const personaOnboarding = (() => {
       const subMothers = (cat.mother_tracks || []).filter(m => m.quadrant === uiState.quadrantId);
       const mtRow = el('div', undefined, 'po-chip-row');
       for (const m of subMothers) {
-        const lockIcon = m.requires_real_experience ? '🔒 ' : '🎯 ';
+        const lockIcon = m.requires_real_experience ? '🔒 ' : '';
         const b = el('button', `${lockIcon}${m.short_label}`, `po-chip${uiState.motherTrackId === m.id ? ' is-active' : ''}`);
         b.type = 'button';
         b.addEventListener('click', () => {
@@ -325,7 +325,7 @@ const personaOnboarding = (() => {
       s2.append(mtRow);
       const activeMother = (cat.mother_tracks || []).find(m => m.id === uiState.motherTrackId);
       if (activeMother?.evidence_summary) {
-        const ev = el('div', `📊 实证数据支撑：${activeMother.evidence_summary}`, 'po-step-sub');
+        const ev = el('div', activeMother.evidence_summary, 'po-step-sub');
         ev.style.marginTop = '7px';
         ev.style.marginBottom = '0';
         ev.style.color = '#0f6259';
@@ -333,11 +333,11 @@ const personaOnboarding = (() => {
       }
       wrap.append(s2);
 
-      // Step 3: Dynamic Career Lens & City Anchor
+      // Step 3: Experience & City
       const s3 = el('div', undefined, 'po-step-card');
       s3.append(
-        el('div', '第 3 步｜你的真实过往背景/特长 + 同城锚点（核心万人防撞基因）', 'po-step-title'),
-        el('div', '已按你上一步选的母盘动态筛出最契合的真实身份；同城锚点可物理隔离本地流量池', 'po-step-sub')
+        el('div', '3. 你做过什么工作或有什么特长？平时在哪个城市？', 'po-step-title'),
+        el('div', '选一个最像你的经历，加上所在城市，大家写出来就不会重样', 'po-step-sub')
       );
       const recCareerSet = new Set(activeMother?.recommended_careers || []);
       const allCareers = cat.career_lenses || [];
@@ -358,7 +358,7 @@ const personaOnboarding = (() => {
       }
       const toggleMoreBtn = el(
         'button',
-        uiState.showAllCareers ? '收起其他身份' : `＋ 展开全部 ${allCareers.length} 种真实背景`,
+        uiState.showAllCareers ? '收起更多选项' : `＋ 看看其他全部 ${allCareers.length} 种经历`,
         'po-chip'
       );
       toggleMoreBtn.type = 'button';
@@ -378,7 +378,7 @@ const personaOnboarding = (() => {
       const customCityInput = el('input');
       customCityInput.type = 'text';
       customCityInput.maxLength = 16;
-      customCityInput.placeholder = '或输入城市如 宁波';
+      customCityInput.placeholder = '也可填其他城市，如 宁波';
       customCityInput.value = uiState.cityAnchor;
       customCityInput.addEventListener('input', () => { uiState.cityAnchor = customCityInput.value.trim(); });
 
@@ -389,19 +389,19 @@ const personaOnboarding = (() => {
       nickSeedInput.value = uiState.nicknameSeed;
       nickSeedInput.addEventListener('input', () => { uiState.nicknameSeed = nickSeedInput.value.trim(); });
 
-      const cityLabel = el('label', '城市锚点：');
+      const cityLabel = el('label', '所在城市：');
       cityLabel.append(customCityInput);
-      const nickLabel = el('label', '你的称呼（选填）：');
+      const nickLabel = el('label', '大家怎么称呼你（选填）：');
       nickLabel.append(nickSeedInput);
       cityWrap.append(cityChips, cityLabel, nickLabel);
       s3.append(cityWrap);
       wrap.append(s3);
 
-      // Step 4: Voice Skeleton
+      // Step 4: Speaking Style
       const s4 = el('div', undefined, 'po-step-card');
       s4.append(
-        el('div', '第 4 步｜平时朋友问你事，你习惯哪种说话腔调？', 'po-step-title'),
-        el('div', '直接决定 AI 创作台写稿时的开篇钩子与段落骨架，同城自动错开配色与简介句式', 'po-step-sub')
+        el('div', '4. 平时朋友问你事，你习惯怎么说话？', 'po-step-title'),
+        el('div', '选你平时最顺嘴的说话方式，以后 AI 写稿就按这个口气来写', 'po-step-sub')
       );
       const vRow = el('div', undefined, 'po-chip-row');
       for (const v of cat.voice_skeletons || []) {
@@ -418,21 +418,21 @@ const personaOnboarding = (() => {
         chk.type = 'checkbox';
         chk.checked = uiState.confirmedRealExp;
         chk.addEventListener('change', () => { uiState.confirmedRealExp = chk.checked; });
-        lockBox.append(chk, el('span', '🔒 合规确认：我本人或直系家人确有上述真实孕产/康复/照护经历（严禁无真实经历人员虚构患病或住院故事）'));
+        lockBox.append(chk, el('span', '🔒 我确认：本人或家里人真有上面选的生娃/陪护/调理经历（没有真实经历请勿虚构看病住院故事）'));
         s4.append(lockBox);
       }
 
       const actBar = el('div', undefined, 'po-action-bar');
       const genBtn = el(
         'button',
-        uiState.busy ? '🧬 正在防撞组装与全库查重…' : '🧬 生成我的专属防撞人设（Top 3 方案）',
+        uiState.busy ? '✨ 正在生成你的人设…' : '✨ 生成我的人设（给 3 套挑选）',
         'po-primary-btn'
       );
       genBtn.type = 'button';
       genBtn.disabled = uiState.busy;
       genBtn.addEventListener('click', () => { void runAssemble(); });
       actBar.append(
-        el('span', '💡 系统将从 20 套真实高转粉简介句式 × 120 种视觉皮肤中自动挑选同城未撞车组合', 'publishing-hint'),
+        el('span', '💡 会同时帮你写好推荐账号名、小红书主页简介和写稿口吻，并自动和同事错开配色与写法', 'publishing-hint'),
         genBtn
       );
       s4.append(actBar);
@@ -443,18 +443,18 @@ const personaOnboarding = (() => {
     function renderCardFissionBody() {
       const wrap = el('div');
       const fBar = el('div', undefined, 'po-filter-bar');
-      for (const [gf, gl] of [['all', '全部性别'], ['female', '👩 女生样板'], ['male', '👨 男生样板']]) {
+      for (const [gf, gl] of [['all', '全部'], ['female', '👩 女生'], ['male', '👨 男生']]) {
         const b = el('button', gl, `po-chip${uiState.cardFilterGender === gf ? ' is-active' : ''}`);
         b.type = 'button';
         b.addEventListener('click', () => { uiState.cardFilterGender = gf; renderAll(); });
         fBar.append(b);
       }
       for (const [qf, ql] of [
-        ['all', '全部高转化象限'],
-        ['Q2_医保个税养老算账', '医保·个税·养老'],
-        ['Q1_家庭保障与理赔买方参谋', '配险·惠民保·理赔'],
-        ['Q3_贴近疾病体检就医与照护', '体检结节·陪诊·照护'],
-        ['Q4_大健康宽口8:2软桥接', '配料·食养8:2桥接'],
+        ['all', '全部话题'],
+        ['Q2_医保个税养老算账', '医保·退税·养老'],
+        ['Q1_家庭保障与理赔买方参谋', '家人买保险·理赔'],
+        ['Q3_贴近疾病体检就医与照护', '体检·陪看病·照顾家人'],
+        ['Q4_大健康宽口8:2软桥接', '吃喝配料·家常做饭'],
       ]) {
         const b = el('button', ql, `po-chip${uiState.cardFilterQuadrant === qf ? ' is-active' : ''}`);
         b.type = 'button';
@@ -480,13 +480,13 @@ const personaOnboarding = (() => {
         head.append(el('span', `${gIcon}${lockIcon} ${sc.style_tag}`, 'po-sc-name'));
         const cnt = Number(sc.org_usage_count || 0);
         head.append(
-          el('span', cnt === 0 ? '本机构0人用' : `本机构${cnt}人用`, `po-sc-usage${cnt === 0 ? ' is-zero' : ''}`)
+          el('span', cnt === 0 ? '本机构还没人选' : `本机构 ${cnt} 人参考`, `po-sc-usage${cnt === 0 ? ' is-zero' : ''}`)
         );
         const refs = (sc.benchmark_refs || []).slice(0, 2).join('、');
         cardBtn.append(
           head,
           el('div', sc.positioning, 'po-sc-pos'),
-          el('div', `实证对标：${refs}`, 'po-sc-bench')
+          el('div', refs ? `参考风格博主：${refs}` : '', 'po-sc-bench')
         );
         cardBtn.addEventListener('click', () => {
           uiState.selectedCardId = sc.id;
@@ -505,7 +505,7 @@ const personaOnboarding = (() => {
       if (picked) {
         const fis = el('div', undefined, 'po-fission-panel');
         fis.append(
-          el('div', `⚡ 已选样板「${picked.style_tag}」→ 请确认你的真实底色与城市进行防撞裂变（禁止原样克隆直存）`, 'po-step-title')
+          el('div', `👍 已选参考模板「${picked.style_tag}」→ 填上你的城市和个人经历，改成你自己的专属版`, 'po-step-title')
         );
         const rowInputs = el('div', undefined, 'po-inline-inputs');
 
@@ -522,20 +522,20 @@ const personaOnboarding = (() => {
         nickIn.type = 'text';
         nickIn.maxLength = 10;
         nickIn.value = uiState.nicknameSeed;
-        nickIn.placeholder = '你的称呼';
+        nickIn.placeholder = '如 林姐 / 大鹏';
         nickIn.addEventListener('input', () => { uiState.nicknameSeed = nickIn.value.trim(); });
-        const lbNick = el('label', '🪪 称呼：');
+        const lbNick = el('label', '🪪 称呼（选填）：');
         lbNick.append(nickIn);
 
         const careerSel = el('select');
         for (const cr of cat.career_lenses || []) {
-          const opt = el('option', `${cr.badge} — ${cr.label}`);
+          const opt = el('option', cr.label);
           opt.value = cr.id;
           opt.selected = cr.id === uiState.careerLensId;
           careerSel.append(opt);
         }
         careerSel.addEventListener('change', () => { uiState.careerLensId = careerSel.value; renderAll(); });
-        const lbCareer = el('label', '💼 换成你的真实背景：');
+        const lbCareer = el('label', '💼 你的真实经历：');
         lbCareer.append(careerSel);
 
         rowInputs.append(lbCity, lbNick, lbCareer);
@@ -547,16 +547,16 @@ const personaOnboarding = (() => {
           chk.type = 'checkbox';
           chk.checked = uiState.confirmedRealExp;
           chk.addEventListener('change', () => { uiState.confirmedRealExp = chk.checked; });
-          lockBox.append(chk, el('span', '🔒 合规确认：我本人或直系家人确有该样板对应的真实经历（严禁虚构患病住院经历）'));
+          lockBox.append(chk, el('span', '🔒 我确认：本人或家里人真有这段生娃/陪护/调理经历（无真实经历请勿虚构看病住院故事）'));
           fis.append(lockBox);
         }
 
         const act = el('div', undefined, 'po-action-bar');
-        const fisBtn = el('button', uiState.busy ? '⚡ 正在防撞裂变…' : '⚡ 基于此样板裂变我的专属防撞人设', 'po-primary-btn');
+        const fisBtn = el('button', uiState.busy ? '✨ 正在生成你的专属版…' : '✨ 按我的情况生成专属人设', 'po-primary-btn');
         fisBtn.type = 'button';
         fisBtn.disabled = uiState.busy;
         fisBtn.addEventListener('click', () => { void runAssemble(); });
-        act.append(el('span', '自动错开同城已用简介句式与封面色板，确保不撞号', 'publishing-hint'), fisBtn);
+        act.append(el('span', '会自动结合你的城市和经历改写简介与配图颜色，不会跟同事重样', 'publishing-hint'), fisBtn);
         fis.append(act);
         wrap.append(fis);
       }
@@ -588,17 +588,18 @@ const personaOnboarding = (() => {
 
       const badges = el('div', undefined, 'po-meta-badges');
       badges.append(
-        el('span', `🛡️ 全库最大文本重合度 ${cand.max_similarity_pct}%（≤30% 安全）`, 'po-badge is-safe'),
-        el('span', `🎨 分配视觉：${cand.palette_name} × ${cand.cover_layout_label}`, 'po-badge is-skin'),
-        el('span', `🧬 句式骨架：${cand.bio_style_name}`, 'po-badge'),
-        el('span', `📊 对标实证：${(cand.benchmark_refs || []).slice(0, 2).join(' / ')}`, 'po-badge')
+        el('span', '✅ 已和同事账号错开，不重样', 'po-badge is-safe'),
+        el('span', `🎨 配套图片风格：${cand.palette_name} · ${cand.cover_layout_label}`, 'po-badge is-skin')
       );
+      if (Array.isArray(cand.benchmark_refs) && cand.benchmark_refs.length) {
+        badges.append(el('span', `📌 参考风格博主：${cand.benchmark_refs.slice(0, 2).join('、')}`, 'po-badge'));
+      }
       box.append(badges);
 
       // Nicknames
       if (Array.isArray(cand.nickname_suggestions) && cand.nickname_suggestions.length) {
         const nBlock = el('div', undefined, 'po-field-block');
-        nBlock.append(el('div', '🪪 防撞昵称建议（点击一键带入账号名称）：', 'po-field-head'));
+        nBlock.append(el('div', '🪪 推荐账号名字（点一下可直接填入账号名称）：', 'po-field-head'));
         const nRow = el('div', undefined, 'po-chip-row');
         for (const nk of cand.nickname_suggestions) {
           const nb = el('button', `＋ ${nk}`, `po-chip${uiState.pickedNick === nk ? ' is-active' : ''}`);
@@ -617,8 +618,8 @@ const personaOnboarding = (() => {
       // 4-line XHS Bio
       const bioBlock = el('div', undefined, 'po-field-block');
       const bioHead = el('div', undefined, 'po-field-head');
-      bioHead.append(el('span', '📱 专属防撞主页四行简介（已去硬广词与限流词，可直接复制贴入小红书/视频号）：'));
-      const copyBioBtn = el('button', '📋 一键复制主页简介', 'as-btn sm');
+      bioHead.append(el('span', '📱 小红书 / 视频号主页简介（点右边一键复制，直接贴到 App 个人主页，也可改字）：'));
+      const copyBioBtn = el('button', '📋 复制主页简介', 'as-btn sm');
       copyBioBtn.type = 'button';
       copyBioBtn.addEventListener('click', () => { void copyTextSafe(uiState.editedBio, copyBioBtn); });
       bioHead.append(copyBioBtn);
@@ -634,7 +635,7 @@ const personaOnboarding = (() => {
 
       // Positioning
       const posBlock = el('div', undefined, 'po-field-block');
-      posBlock.append(el('div', '🎯 平台生效的一句话人设基因定位（驱动 AI 创作台同题不同稿，可顺手微调个人真实细节）：', 'po-field-head'));
+      posBlock.append(el('div', '🎯 你的账号人设说明（以后 AI 写稿就按这个感觉写，想调整细节可直接在框里改）：', 'po-field-head'));
       const posTa = el('textarea', undefined, 'po-textarea');
       posTa.rows = 2;
       posTa.value = uiState.editedPos;
@@ -648,12 +649,12 @@ const personaOnboarding = (() => {
       // Hotspot Demos
       if (Array.isArray(cand.hotspot_demos) && cand.hotspot_demos.length) {
         const dBlock = el('div', undefined, 'po-field-block');
-        dBlock.append(el('div', '🔥 同题不撞稿出稿体感预览（明天来热点时，你的账号会这样切入）：', 'po-field-head'));
+        dBlock.append(el('div', '👀 以后遇到热门话题，你的账号写出来大概长这样：', 'po-field-head'));
         const dGrid = el('div', undefined, 'po-demo-row');
         for (const dm of cand.hotspot_demos) {
           const dItem = el('div', undefined, 'po-demo-item');
           dItem.append(
-            el('div', `热搜：${dm.hotspot}`, 'po-demo-tag'),
+            el('div', `热门话题：${dm.hotspot}`, 'po-demo-tag'),
             el('div', `《${dm.demo_title}》`, 'po-demo-title'),
             el('div', dm.angle_note, 'po-demo-note')
           );
@@ -663,31 +664,27 @@ const personaOnboarding = (() => {
         box.append(dBlock);
       }
 
-      if (Array.isArray(cand.anti_pitfalls) && cand.anti_pitfalls.length) {
-        box.append(el('div', `🚫 已自动挂载实证死胡同禁令：${cand.anti_pitfalls.join('；')}`, 'po-pitfall-box'));
-      }
-
       const confirmBar = el('div', undefined, 'po-action-bar');
       if (modeContext === 'standalone_modal' && accountId) {
-        const applyBtn = el('button', uiState.busy ? '正在绑定生效…' : '✅ 确认启用此防撞人设（立即生效）', 'po-primary-btn');
+        const applyBtn = el('button', uiState.busy ? '正在保存…' : '✅ 就用这套人设（立即生效）', 'po-primary-btn');
         applyBtn.type = 'button';
         applyBtn.disabled = uiState.busy;
         applyBtn.addEventListener('click', () => { void handleImmediateApply(); });
         confirmBar.append(
-          el('span', '💡 切换后不影响历史已生成稿件与今日已就绪成品包；新选题立即按新人设生效', 'publishing-hint'),
+          el('span', '💡 换人设不会改动你以前写好的稿子，之后新写的稿子按新人设来写', 'publishing-hint'),
           applyBtn
         );
       } else {
-        const useBtn = el('button', '✅ 已带入下方账号表单（点页面底部「保存账号」即完成绑定）', 'po-primary-btn');
+        const useBtn = el('button', '✅ 已填入下方表单（再点页面最底下「保存账号」就完成了）', 'po-primary-btn');
         useBtn.type = 'button';
         useBtn.addEventListener('click', () => { syncEmbeddedSelection(cand, true); });
         if (accountId) {
-          const directBtn = el('button', '⚡ 直接保存并更新当前账号人设', 'as-btn primary');
+          const directBtn = el('button', '⚡ 直接保存并更新人设', 'as-btn primary');
           directBtn.type = 'button';
           directBtn.addEventListener('click', () => { void handleImmediateApply(); });
           confirmBar.append(useBtn, directBtn);
         } else {
-          confirmBar.append(el('span', '💡 上方填好平台与账号名称后，点击表单底部「保存」即可正式落库', 'publishing-hint'), useBtn);
+          confirmBar.append(el('span', '💡 上面填好发布平台和账号名后，点页面最底下「保存账号」就完成了', 'publishing-hint'), useBtn);
         }
       }
       box.append(confirmBar);
@@ -698,7 +695,7 @@ const personaOnboarding = (() => {
       if (!state.user?.is_super_admin) return null;
       const box = el('div', undefined, 'po-admin-drawer');
       const head = el('div', undefined, 'po-field-head');
-      head.append(el('span', '🛠️ 超级管理员 · 增量补入实证 IP 包（热更新免重启，自动校验实证依据与合规红线）'));
+      head.append(el('span', '🛠️ 管理员 · 导入新的参考人设包（上传 JSON 文件即可上线生效，无需重启服务）'));
       box.append(head);
 
       const fileIn = el('input');
@@ -710,7 +707,7 @@ const personaOnboarding = (() => {
         const f = fileIn.files?.[0];
         if (!f) return;
         importStatus.className = 'publishing-hint';
-        importStatus.textContent = '正在校验实证引用与合规红线并热导入…';
+        importStatus.textContent = '正在检查并导入…';
         try {
           const txt = await f.text();
           const parsed = JSON.parse(txt);
@@ -720,11 +717,11 @@ const personaOnboarding = (() => {
           const res = await api(`${baseEndpoint}/admin/import-pack`, 'POST', payload);
           catalogCache = null;
           cat = await fetchCatalog(accountId, true);
-          importStatus.textContent = `✅ 成功热导入 ${res.imported_count} 条 IP 资产！当前可用样板卡 ${cat.evidence_stats.active_sample_cards_count} 张`;
+          importStatus.textContent = `✅ 成功导入 ${res.imported_count} 条人设模板！当前共 ${cat.evidence_stats.active_sample_cards_count} 款可选`;
           renderAll();
         } catch (err) {
           importStatus.className = 'error';
-          importStatus.textContent = err.message || '导入失败，请检查 JSON 格式及 benchmark_refs 实证字段';
+          importStatus.textContent = err.message || '导入失败，请检查文件内容格式';
         }
       });
       box.append(fileIn, importStatus);
@@ -741,19 +738,15 @@ const personaOnboarding = (() => {
       const topBar = el('div', undefined, 'po-top-bar');
       const brand = el('div', undefined, 'po-brand-group');
       brand.append(
-        el('span', '🧬 实证人设防撞定制工坊', 'po-title-badge'),
-        el(
-          'span',
-          `${cat.evidence_stats.total_accounts}真实号实证 · ${cat.evidence_stats.active_mother_tracks_count}获客母盘 · ${cat.evidence_stats.active_sample_cards_count}样板卡`,
-          'po-stat-pill'
-        )
+        el('span', '✨ 定制我的账号人设', 'po-title-badge'),
+        el('span', '点选几步就能生成，自动和同事错开不重样', 'po-stat-pill')
       );
 
       const rightControls = el('div', undefined, 'po-brand-group');
       const tabs = el('div', undefined, 'po-mode-tabs');
       for (const [tid, tlabel] of [
-        ['questionnaire', '🎯 35秒关联问答测人设'],
-        ['card_fission', `🗂️ ${cat.evidence_stats.active_sample_cards_count}张样板卡挑选裂变`],
+        ['questionnaire', '📝 答 4 题定人设'],
+        ['card_fission', `🗂️ 挑现成参考模板（${cat.evidence_stats.active_sample_cards_count}款）`],
       ]) {
         const tb = el('button', tlabel, 'po-mode-tab');
         tb.type = 'button';
@@ -764,7 +757,7 @@ const personaOnboarding = (() => {
       rightControls.append(tabs);
 
       if (state.user?.is_super_admin) {
-        const admBtn = el('button', '📥 增量补入IP包', 'as-btn sm');
+        const admBtn = el('button', '📥 导入新人设包', 'as-btn sm');
         admBtn.type = 'button';
         admBtn.addEventListener('click', () => { uiState.showAdminImport = !uiState.showAdminImport; renderAll(); });
         rightControls.append(admBtn);
@@ -806,14 +799,14 @@ const personaOnboarding = (() => {
           uiState.cityAnchor = g.city_anchor || uiState.cityAnchor;
           const mtObj = (cat.mother_tracks || []).find(m => m.id === uiState.motherTrackId);
           if (mtObj) uiState.quadrantId = mtObj.quadrant;
-          statusLine.textContent = `当前已绑定五维防撞基因（母盘：${mtObj?.short_label || g.mother_track_id} · 城市：${g.city_anchor || '通用'}），可随时重新组装切换。`;
+          statusLine.textContent = `当前账号人设方向：${mtObj?.short_label || '已定制'}（城市：${g.city_anchor || '通用'}），随时可以重新挑选更换。`;
         } else {
           statusLine.textContent = '';
         }
         renderAll();
       } catch (err) {
         statusLine.className = 'error';
-        statusLine.textContent = err.message || '加载人设基因库失败';
+        statusLine.textContent = err.message || '加载人设选项失败';
       }
     })();
   }
@@ -826,7 +819,7 @@ const personaOnboarding = (() => {
     }
     modalEl.replaceChildren();
     const head = el('div', undefined, 'po-modal-head');
-    head.append(el('strong', `🧬 为「${account.name}」定制/切换万人防撞人设`));
+    head.append(el('strong', `✨ 给「${account.name}」定制 / 更换账号人设`));
     const closeBtn = el('button', '关闭 ×', 'po-modal-close');
     closeBtn.type = 'button';
     closeBtn.addEventListener('click', () => modalEl.close());

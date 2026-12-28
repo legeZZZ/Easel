@@ -704,6 +704,49 @@ class PersonaOnboardingSingularityTests(unittest.TestCase):
         self.assertEqual(imp.status_code, 200, imp.text)
         self.assertEqual(imp.json()["imported_count"], 1)
 
+    def test_zero_jargon_in_catalog_and_assembled_user_visible_copy(self):
+        """Regression guard: forbid internal engineering/research lingo in user-facing catalog & assembled outputs."""
+        import re
+
+        jargon_re = re.compile(
+            r"(母盘|大盘|实证|裂变|锚点|骨架|透镜|五维|基因|3-gram|桥接|8:2|P6|PGY|搜指|中位|赞转粉|藏赞比|二阶|买方|直转|直筛|象限|死胡同|防撞|重合度|微皮肤|底盘|SOP|三明治顶梁柱|消箭头)"
+        )
+        agent = self._activate_member("plain_check_01", "普通新人小李", "agent", org="深圳")
+        cat = agent.get("/api/v1/desk/persona-onboarding/catalog").json()
+
+        for qt in cat["question_tree"]:
+            self.assertIsNone(jargon_re.search(qt.get("title", "")), qt)
+            self.assertIsNone(jargon_re.search(qt.get("subtitle", "")), qt)
+            for grp in qt.get("groups") or []:
+                for fld in ("badge", "label", "desc"):
+                    self.assertIsNone(jargon_re.search(grp.get(fld, "")), grp)
+
+        for mt in cat["mother_tracks"]:
+            for fld in ("short_label", "label", "evidence_summary"):
+                self.assertIsNone(jargon_re.search(mt.get(fld, "")), mt)
+
+        for sc in cat["sample_cards"]:
+            for fld in ("style_tag", "voice_tag", "positioning", "bio_lines", "hotspot_demos", "benchmark_refs"):
+                blob = json.dumps(sc.get(fld), ensure_ascii=False)
+                self.assertIsNone(jargon_re.search(blob), f"{sc['id']}.{fld}: {blob}")
+
+        asm = agent.post(
+            "/api/v1/desk/persona-onboarding/assemble",
+            json={
+                "mode": "questionnaire",
+                "gender": "female",
+                "life_stage_id": "sandwich_pillar_32_46",
+                "mother_track_id": "2A_tax_pension",
+                "career_lens_id": "finance_acc",
+                "voice_skeleton_id": "劝退算账派",
+                "city_anchor": "深圳",
+                "nickname_seed": "小李",
+            },
+        ).json()
+        for cand in asm["candidates"]:
+            for fld in ("recommend_badge", "bio_suggestion", "positioning", "cover_layout_label"):
+                self.assertIsNone(jargon_re.search(str(cand.get(fld, ""))), f"{fld}: {cand.get(fld)}")
+
 
 if __name__ == "__main__":
     unittest.main()

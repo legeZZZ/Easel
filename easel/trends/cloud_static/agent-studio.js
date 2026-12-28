@@ -607,7 +607,7 @@ const agentStudio = (() => {
         }
       };
 
-      const personaBtn = el('button', '🧬 35秒定制防撞人设', 'as-btn sm primary');
+      const personaBtn = el('button', '✨ 定制 / 换个人设', 'as-btn sm primary');
       personaBtn.type = 'button';
       personaBtn.addEventListener('click', openPersonaWorkshopForActive);
 
@@ -626,12 +626,12 @@ const agentStudio = (() => {
       // Read-only display of the account's one-sentence persona (no inline editing during creation!)
       const roBox = el('div', undefined, 'as-readonly-persona');
       roBox.append(
-        el('strong', '🎯 账号一句话人设：'),
-        document.createTextNode(acc.positioning || '（暂未填写人设定位）')
+        el('strong', '🎯 当前账号人设：'),
+        document.createTextNode(acc.positioning || '（还没填账号人设）')
       );
       const legacyClones = boot?.presets?.legacy_clone_examples || [];
       if (acc.positioning && legacyClones.includes(acc.positioning.trim())) {
-        const upgBtn = el('button', '✨ 35秒升级专属防撞人设（防撞号·更易拿自然流）→', 'as-legacy-upgrade-btn');
+        const upgBtn = el('button', '✨ 花30秒换成你自己的个人人设（不跟同事重样）→', 'as-legacy-upgrade-btn');
         upgBtn.type = 'button';
         upgBtn.addEventListener('click', openPersonaWorkshopForActive);
         roBox.append(upgBtn);
