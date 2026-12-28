@@ -25,6 +25,7 @@
 
 3. **架构与安全硬约束（AI 修改代码时必须遵守）**
    - **零未登记第三方运行时依赖**：生产镜像仅安装 `deploy/hotspots/requirements.txt`（`fastapi`、`pydantic`、`uvicorn`）。外部 HTTP 调用统一使用 Python 标准库 `urllib.request`，如需新增第三方包必须先同步更新 `requirements.txt` 与离线构建说明。
+   - **用户界面零黑话硬约束**：所有面向一线代理人与机构运营的前端按钮、问卷题目、选项、状态提示、自动生成的人设/主页简介与报错文案，必须 100% 使用新人 1 秒看懂的日常口语大白话，严禁暴露底层算法词、调研统计口径与内部黑话（如“母盘/大盘/底盘/实证/裂变/锚点/骨架/透镜/五维基因/3-gram/文本重合度/8:2软桥接/二阶/买方立场/象限/P6/搜指/赞转粉/藏赞比/死胡同禁令/SOP”等）。
    - **SQLite 写锁安全**：严禁在 `with desk.write() as db:`（`BEGIN IMMEDIATE` 事务锁）内部发起任何外部网络请求（如 Grok API 调用）或耗时 I/O，必须先在锁外完成计算/请求再短事务落库。
    - **会话安全与隐私边界**：
      - 生产后端强制 `__Host-hotspot-session`（`Secure; HttpOnly; SameSite=Strict`）及非 GET 请求 `https://<host>` Origin 校验，不得在生产代码中关闭。
