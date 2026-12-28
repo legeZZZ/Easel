@@ -747,6 +747,73 @@ class PersonaOnboardingSingularityTests(unittest.TestCase):
             for fld in ("recommend_badge", "bio_suggestion", "positioning", "cover_layout_label"):
                 self.assertIsNone(jargon_re.search(str(cand.get(fld, ""))), f"{fld}: {cand.get(fld)}")
 
+    def test_llm_human_polish_rewrites_candidates_and_enforces_compliance_gate(self):
+        """When ZHIPU_API_KEY is active, GLM polishes candidates using real blogger exemplars while enforcing hard gates."""
+        agent = self._activate_member("sh_liangyu", "梁煜", "agent", org="上海")
+        mocked_llm_output = {
+            "items": [
+                {
+                    "index": 0,
+                    "nickname_suggestions": ["梁煜看配料", "上海梁煜扒成分", "梁煜家的选品本", "较真买手梁煜"],
+                    "bio_suggestion": (
+                        "🛒 坐标上海，上有退休爸妈下有娃，逛超市必翻背面看配料表\n"
+                        "🔍 扒透儿童零食、无糖饮料和白领外卖里的隐形糖油盐\n"
+                        "🥗 不吃没味道的水煮菜，只挑全家老小都能放心吃的好东西\n"
+                        "❤️ 顺手记一家人年度体检与健康小备忘，实用红黑榜置顶"
+                    ),
+                    "positioning": "生活在上海、上有老下有小的顾家买手梁煜，平时给爸妈和孩子买吃喝必翻背面看配料表，擅长用大白话帮大家挑出超市和外卖里的伪健康食品。",
+                    "hotspot_demos": [
+                        {
+                            "hotspot": "超市无糖饮料与儿童酸奶抽检热议",
+                            "demo_title": "给娃和爸妈买酸奶别看正面大字！翻过来盯紧配料表这2行",
+                            "angle_note": "实拍超市货架背面配料表对比生牛乳与风味发酵乳糖分，顺带提醒全家控糖复查小常识",
+                        },
+                        {
+                            "hotspot": "白领午餐把猪肉水饺和麻酱拌面当轻食",
+                            "demo_title": "以前中午总点盘水饺当减肥餐，算完油脂热量直接沉默了",
+                            "angle_note": "直观对比外卖午餐油脂热量，给出便利店好坚持的清爽替换搭法",
+                        },
+                    ],
+                },
+                {
+                    # Simulate candidate #1 accidentally outputting a hard-sell forbidden phrase -> must be rejected & keep safe fallback!
+                    "index": 1,
+                    "nickname_suggestions": ["违规保险代理人"],
+                    "bio_suggestion": "我是资深保险代理人，欢迎加我微定制全家保单\n第二行\n第三行\n第四行",
+                    "positioning": "我是资深保险代理人欢迎私信我投保买我这款包赔稳赚",
+                    "hotspot_demos": [],
+                },
+            ]
+        }
+        with (
+            patch.dict(os.environ, {"ZHIPU_API_KEY": "test-live-key"}),
+            patch("easel.trends.persona_onboarding.call_llm_json", return_value=(mocked_llm_output, "glm-5.3-flash")) as mock_llm,
+        ):
+            resp = agent.post(
+                "/api/v1/desk/persona-onboarding/assemble",
+                json={
+                    "mode": "questionnaire",
+                    "gender": "female",
+                    "life_stage_id": "sandwich_pillar_32_46",
+                    "quadrant_id": "Q4_大健康宽口8:2软桥接",
+                    "mother_track_id": "4A_ingredient_worker_bridge",
+                    "career_lens_id": "ingredient_nerd",
+                    "voice_skeleton_id": "较真辟谣派",
+                    "city_anchor": "上海",
+                    "nickname_seed": "梁煜",
+                },
+            )
+            self.assertEqual(resp.status_code, 200, resp.text)
+            self.assertTrue(mock_llm.called)
+            cands = resp.json()["candidates"]
+            # Candidate 0 uses polished vivid human prose
+            self.assertEqual(cands[0]["nickname_suggestions"][0], "梁煜看配料")
+            self.assertIn("逛超市必翻背面看配料表", cands[0]["bio_suggestion"])
+            self.assertNotIn("交了多年社保", cands[0]["bio_suggestion"])
+            # Candidate 1 rejected unsafe LLM hard-ad phrase and kept clean compliant fallback
+            self.assertNotIn("保险代理人", cands[1]["bio_suggestion"])
+            self.assertNotIn("加我微", cands[1]["bio_suggestion"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -27,6 +27,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from .agent_studio_research import clean_env_labels
 from .agent_studio_skills import PALETTE_SEEDS, soften_open_lifestyle_terms
 from .desk import DeskError, EditorialDesk
+from .llm_client import LLMError, call_llm_json, llm_enabled_for_desk
 from .orgs import ORGANIZATIONS, can_write_publishing_account, effective_org_scope
 
 LOGGER = logging.getLogger(__name__)
@@ -103,16 +104,16 @@ MICRO_SCENE_ANCHORS: tuple[str, ...] = (
     "说话直来直去只看算出来的实在数字",
 )
 
-CLOSING_LINES: tuple[str, ...] = (
+CLOSING_LINES_POLICY: tuple[str, ...] = (
     "按公开政策实实在在算账，用得上的表顺手存一下",
-    "日常经验整理分享，具体办事以当地窗口最新通知为准",
+    "日常经验整理分享，具体办理以当地最新通知为准",
     "觉得哪张图正好用得上，存进收藏夹慢慢对照",
     "踏实做功课、顾好一家人，欢迎在评论区一起交流",
     "不吓唬人不端着，只记家里真用得上的明白账",
     "重要时间点不漏办，帮小家庭少花冤枉钱",
     "说大白话、摆实在账，少踩坑就是给家里省钱",
     "平时提前了解清楚，真遇上事心里有数不慌张",
-    "随手存一张一页表，去窗口办事少跑冤枉路",
+    "随手存一张一页表，办手续时少跑冤枉路",
     "只记自家人用得上的防坑笔记，不搞花哨套路",
     "把复杂规定说成三句实在话，发给家里人就能照着办",
     "看清条件再决定，家里的钱每一分都要花得明白",
@@ -128,6 +129,135 @@ CLOSING_LINES: tuple[str, ...] = (
     "顾好手头日子和家人健康，做家里的明白人",
     "重点全整理在一张图里，拿不准的地方评论区一起聊聊",
 )
+
+CLOSING_LINES_CARE: tuple[str, ...] = (
+    "不吓唬人不制造焦虑，陪家人把日常健康打理顺当",
+    "平时多留心一页实用清单，带家人复查办事少折腾",
+    "不信偏方和夸张噱头，好好吃饭、定期复查最踏实",
+    "把复杂指标和流程说成大白话，转进家庭群长辈也能看懂",
+    "记录自家走过的实用经验，帮同路人少走弯路",
+    "觉得哪张健康小卡片用得上，顺手存进收藏夹备用",
+    "愿每个小家庭都平平安安、遇到小问题心里有数",
+    "细水长流顾好一家老小，实用笔记置顶持续更新",
+    "不端着不说教，只记普通家庭平时真用得上的常识",
+    "早留心、早调理、留好单据，关键时候不手忙脚乱",
+    "专为平时忙工作又要顾老小的同龄人整理，随翻随用",
+    "少自己吓自己，按正规流程一步步来最省心",
+)
+
+CLOSING_LINES_LIFESTYLE: tuple[str, ...] = (
+    "不吃没味道的水煮菜，只挑全家老小都能放心吃的好东西",
+    "逛超市点外卖前翻一翻，少花冤枉钱、吃得更明白",
+    "满屏日常烟火气，花小钱也能把一家人的胃和身体顾好",
+    "不搞苦行僧养生，只留平时顺手就能坚持的小习惯",
+    "说大白话看真实成分，实用红黑榜置顶持续更新",
+    "把吃喝避坑和日常体检小备忘记在一起，一家人吃得踏实",
+    "拒绝高价噱头食品，把钱花在真正干净健康的食材上",
+    "忙着上班也要好好吃饭睡觉，有用的卡片顺手存一下",
+    "替没空细看包装的你把好关，全家老小选品不踩雷",
+    "好好吃饭、定期体检、日子精打细算，越过越顺心",
+    "每篇只讲透一个日常吃喝小真相，轻松好读不费脑",
+    "家常日子慢慢过，好用的选品和做饭清单都在主页里",
+)
+
+MOTHER_NICK_TAGS: dict[str, tuple[str, str, str]] = {
+    "2A_tax_pension": ("算退税", "省钱账本", "聊养老金"),
+    "2B_city_cross_medicare": ("聊医保", "医保指南", "办事笔记"),
+    "2C_maternity_kids_medicare": ("生娃补贴", "少儿医保", "带娃办证"),
+    "2D_flex_work_retire_medicare": ("聊五险", "社保笔记", "退休账本"),
+    "2E_resident_chronic_medicare": ("聊报销", "医保明白账", "家用账本"),
+    "1A_claims_disclosure": ("看条款", "理赔避坑", "保障笔记"),
+    "1B_parents_huiminbao_ltc": ("聊惠民保", "爸妈保障", "护老清单"),
+    "1C_kids_protection_order": ("给娃配险", "少儿保障", "宝妈功课"),
+    "1D_policy_audit_rates_veteran": ("理保单", "家庭账本", "稳健管钱"),
+    "3A_checkup_nodule_calm": ("看体检单", "体检备忘", "健康手记"),
+    "3B_three_highs_metabolic_diet": ("控糖食记", "稳糖三餐", "清爽三餐"),
+    "3C_accompany_bill_elder_safety": ("陪诊手记", "陪爸妈看病", "看病清单"),
+    "3D_sports_injury_emergency_rehab": ("护膝笔记", "运动防伤", "久坐养护"),
+    "3E_real_lived_care_recovery": ("陪护手记", "调理日记", "过来人手记"),
+    "4A_ingredient_worker_bridge": ("看配料", "扒成分", "选品笔记"),
+    "4B_warm_meal_budget_ledger": ("家常菜", "买菜账单", "暖胃食记"),
+}
+
+USER_JARGON_REPLACEMENTS: tuple[tuple[str, str], ...] = (
+    ("8:2软桥接", "日常顺带提醒"),
+    ("软桥接", "顺带提醒"),
+    ("桥接", "衔接"),
+    ("获客母盘", "话题方向"),
+    ("母盘", "话题方向"),
+    ("大盘", "热门话题"),
+    ("医疗底盘", "医疗保障"),
+    ("全家底盘", "全家保障"),
+    ("底盘", "基础保障"),
+    ("二阶隐藏成本", "容易忽略的隐藏花销"),
+    ("二阶成本", "隐藏花销"),
+    ("二阶", ""),
+    ("买方立场", "自家人省钱角度"),
+    ("掏钱买方", "自家人"),
+    ("买方", "自家人"),
+    ("防撞裂变", "专属定制"),
+    ("裂变", "定制"),
+    ("城市锚点", "所在城市"),
+    ("锚点", "定位"),
+    ("口吻骨架", "说话风格"),
+    ("句式骨架", "简介风格"),
+    ("骨架", "结构"),
+    ("透镜", "经历"),
+    ("五维基因", "个人特点"),
+    ("基因", "特点"),
+    ("实证", "真实"),
+    ("3-gram", ""),
+    ("SOP", "步骤清单"),
+    ("三明治顶梁柱", "上有老下有小"),
+    ("消箭头", "调理指标"),
+)
+
+
+def scrub_user_jargon(text: str) -> str:
+    s = clean_env_labels(text or "")
+    for old, new in USER_JARGON_REPLACEMENTS:
+        s = s.replace(old, new)
+    return s.strip()
+
+
+PERSONA_LLM_POLISH_SYSTEM_PROMPT = """你是资深小红书与视频号个人IP主编。请严格基于给定的【用户真实情况】与各方案绑定的【细分话题方向 + 真实高收藏参考博主范本】，一次性写出 3 套自然鲜活、完全像活人自己手写、零机器拼接感、零运营黑话的个人账号人设方案。
+
+【铁律要求】
+1. 严禁跨话题串台：
+   - 若该方案话题是「配料表/买菜做饭/上班族保养」，简介与人设只能围绕超市外卖配料成分、一家老小日常饮食和体检健康备忘展开，严禁出现“交了多年社保”“经办窗口口径”等政务套话！
+   - 若话题是「医保/退税/养老/家庭配险」，就聚焦省钱算账、少跑冤枉路与看清条款小字。
+   - 若话题是「体检小箭头/三高饮食/陪爸妈看病」，就用非医生普通人或家属过来人口吻聊日常复查归档、控糖三餐与陪诊省心清单。
+2. 真实城市生活气息（拒绝死板贴城市前缀）：
+   - 如果给了具体城市（如上海、深圳、西安、北京、广州、杭州、成都等），请在简介或人设里自然带出 1 处符合该城市与该话题的真实生活细节（例如：上海逛超市/白领便利店外卖/随申办共济、深圳一二档医保绑社康、西安面食碳水党控糖、北京社区医院与个税、广州街坊汤水与定点门诊等），绝不要生硬拼出“上海脆皮打工人”这类怪词。
+3. 推荐账号名字（`nickname_suggestions`，每套 4 个）：
+   - 4~9 个字，完整通顺、好记有活人感（如 `梁煜看配料`、`上海梁煜扒成分`、`梁煜家的选品本`、`林姐算明白账`），严禁出现半截截断词！
+4. 小红书/视频号四行主页简介（`bio_suggestion`）：
+   - 严格 4 行，用 `\\n` 换行，每行 14~26 个字，可适度带清爽 emoji（或纯干货风），上下文四行一气呵成，读起来像真正在小红书受欢迎的个人博主主页。
+   - 3 套方案的主页简介句式节奏、开头切入方式必须明显不同，且必须避开传入的 `avoid_existing_colleague_bios` 同城同事已用写法。
+5. 账号人设说明（`positioning`）：
+   - 1 句自然流畅的大白话（55~95 字），主谓宾清晰通顺，讲清“在哪个城市 + 是什么生活角色与过往经历 + 平时帮大家解决什么具体问题 + 说话什么风格”，严禁多个长短语生硬堆砌成病句。
+6. 热门话题标题示范（`hotspot_demos`，每套 2 个）：
+   - 给 2 个贴合该人设的具体日常热门话题与小红书爆款感标题（`demo_title` 16~26 字，有具体痛点或反差），`angle_note` 用一句大白话讲清这篇怎么写。
+7. 严守合规与零黑话红线：
+   - 严禁出现硬广导流词（禁写：保险代理人、保险经纪人、保单整理师、理赔专家、私信我、加我微、加V、包赔、稳赚）；
+   - 严禁冒充医护或诱导违规（禁写：三甲坐诊、主治/副主任医师、开处方、药方、包治、隐瞒病史、别用医保卡看病）；
+   - 严禁出现任何内部运营黑话（禁写：母盘、大盘、底盘、实证、裂变、锚点、骨架、透镜、五维基因、软桥接、8:2、二阶、买方立场、SOP、消箭头、三明治顶梁柱）。
+
+【严格输出 JSON 格式（不要输出任何额外解释）】
+{
+  "items": [
+    {
+      "index": 0,
+      "nickname_suggestions": ["名字1", "名字2", "名字3", "名字4"],
+      "bio_suggestion": "第一行\\n第二行\\n第三行\\n第四行",
+      "positioning": "一句通顺自然的账号人设说明",
+      "hotspot_demos": [
+        {"hotspot": "具体日常热门话题", "demo_title": "抓人的小红书标题", "angle_note": "一句大白话讲清写法"},
+        {"hotspot": "具体日常热门话题2", "demo_title": "抓人的小红书标题2", "angle_note": "一句大白话讲清写法2"}
+      ]
+    }
+  ]
+}"""
 
 COVER_LAYOUT_LABELS: dict[str, str] = {
     "alert_closeup": "纯色大字重点卡",
@@ -500,15 +630,17 @@ def _render_bio_from_structure(
     pillars = list(mother.get("topic_pillars") or ["医保省钱盲区", "体检复查归档", "看诊留单避坑"])
     while len(pillars) < 3:
         pillars.append("看诊办事一页核对卡")
-    # Rotate pillar order and micro-phrasing by variant_step to break n-gram collisions
-    rot = variant_step % len(pillars)
+    # Rotate pillar order only on higher collision rounds so first-choice topic stays front and center
+    rot = (variant_step // 5) % len(pillars)
     p_rot = pillars[rot:] + pillars[:rot]
     p1, p2, p3 = p_rot[0], p_rot[1], p_rot[2]
-    if is_city and variant_step % 2 == 1 and city not in p1:
-        p1 = f"{city}{p1}"
 
     stage_base = stage["phrase_f"] if gender == "female" else stage["phrase_m"]
-    stage_short = stage.get("short") or "家庭主理人"
+    raw_stage_short = stage.get("short") or "顾家明白人"
+    if "宝妈奶爸" in raw_stage_short:
+        stage_short = raw_stage_short.replace("宝妈奶爸", "宝妈" if gender == "female" else "奶爸")
+    else:
+        stage_short = raw_stage_short
     scene_pick = MICRO_SCENE_ANCHORS[(variant_step * 7 + 2) % len(MICRO_SCENE_ANCHORS)]
     stage_variants = (
         stage_base,
@@ -541,19 +673,44 @@ def _render_bio_from_structure(
         "p3": p3,
         "voice_motto": motto,
     }
+    quad = str(mother.get("quadrant") or "")
+    if quad.startswith("Q4_"):
+        closing_pool = CLOSING_LINES_LIFESTYLE
+    elif quad.startswith("Q3_"):
+        closing_pool = CLOSING_LINES_CARE
+    else:
+        closing_pool = CLOSING_LINES_POLICY
+
     rendered_lines = [line.format(**slots).strip() for line in (bio_struct.get("lines") or [])]
     if variant_step % 3 != 0 and rendered_lines:
-        rendered_lines[-1] = CLOSING_LINES[(variant_step * 11 + 3) % len(CLOSING_LINES)]
-    if (variant_step // 20) >= 1 and len(rendered_lines) >= 3:
-        alt_line3_templates = (
-            f"📌 常给身边人理顺{p3}，{scene_pick}",
-            f"🗂️ 置顶持续攒：{city_must}{p1} + {p3}速查清单",
-            f"🧾 重点抠清{p3}里的隐藏小字，帮家里省下冤枉钱",
-            f"🔍 把{p1}和{p3}做成红绿灯对照图，随查随用",
-            f"💡 结合{cred_short}经历，专拆{p3}易漏细节",
-        )
+        rendered_lines[-1] = closing_pool[(variant_step * 11 + 3) % len(closing_pool)]
+    if variant_step >= 1000 and len(rendered_lines) >= 3:
+        if quad.startswith("Q4_"):
+            alt_line3_templates = (
+                f"🥗 平时也随手记{p3}，全家吃得明白又踏实",
+                f"🗂️ 置顶持续更新：{p1} + {p3}红黑榜",
+                f"💡 少买高价噱头货，把心思花在{p2}和{p3}上",
+                f"🔍 用大白话对比{p1}，逛超市前翻一眼不踩雷",
+                f"❤️ 结合自家经验整理{p3}，轻松好坚持",
+            )
+        elif quad.startswith("Q3_"):
+            alt_line3_templates = (
+                f"📌 平时帮家里人理顺{p3}，{scene_pick}",
+                f"🗂️ 置顶持续整理：{p1} + {p3}备忘卡",
+                f"💡 不吓唬人，把{p2}和{p3}说成家里老人也能懂的大白话",
+                f"🔍 把{p1}和{p3}整理成一页重点图，复查前翻一眼",
+                f"❤️ 结合{cred_short}经验，记下{p3}省心细节",
+            )
+        else:
+            alt_line3_templates = (
+                f"📌 常给身边人理顺{p3}，{scene_pick}",
+                f"🗂️ 置顶持续攒：{city_must}{p1} + {p3}速查清单",
+                f"🧾 重点看清{p3}里的限制小字，帮家里省下冤枉钱",
+                f"🔍 把{p1}和{p3}整理成一页对比图，随查随用",
+                f"💡 结合{cred_short}经历，专拆{p3}易漏步骤",
+            )
         rendered_lines[-2] = alt_line3_templates[(variant_step * 13) % len(alt_line3_templates)]
-    return clean_env_labels("\n".join(rendered_lines))
+    return scrub_user_jargon("\n".join(rendered_lines))
 
 
 def _build_differentiated_positioning(
@@ -570,53 +727,50 @@ def _build_differentiated_positioning(
     is_city = bool(city and city != "全国通用")
     city_word = city if is_city else "本地"
     stage_phrase = stage["phrase_f"] if gender == "female" else stage["phrase_m"]
-    stage_short = stage.get("short") or "顾家明白人"
+    raw_stage_short = stage.get("short") or "顾家明白人"
+    stage_short = raw_stage_short.replace("宝妈奶爸", "宝妈" if gender == "female" else "奶爸")
     badge = career.get("badge") or "细心过来人"
     cred_parts = [p.strip() for p in (career.get("cred") or badge).split("、") if p.strip()]
     cred_pick = cred_parts[variant_step % len(cred_parts)]
     voice_human = VOICE_HUMAN_PHRASES.get(voice["id"], f"说话{voice['tone_style']}")
 
-    promises = list(mother.get("core_promises") or [mother.get("label", "")])
-    promise = promises[(variant_step * 3) % len(promises)]
-    if is_city:
-        promise = promise.replace("本市", city).replace("本城", city)
-
     pillars = list(mother.get("topic_pillars") or [mother.get("short_label", "明白账")])
     while len(pillars) < 3:
-        pillars.append("看病留单实用清单")
+        pillars.append("日常健康小备忘")
     p_a = pillars[(variant_step * 2) % len(pillars)]
     p_b = pillars[(variant_step * 2 + 1) % len(pillars)]
+    p_c = pillars[(variant_step * 2 + 2) % len(pillars)]
     motto = VOICE_MOTTOS[(variant_step * 5 + 1) % len(VOICE_MOTTOS)]
     scene_hook = MICRO_SCENE_ANCHORS[(variant_step * 7 + 3) % len(MICRO_SCENE_ANCHORS)]
 
-    # 23 prime-length syntactic frames x 19 prime mottos x 17 prime micro-scenes = 7,429 non-colliding combinations
+    # 23 prime-length clean, natural spoken Chinese frames (zero long-clause nesting!)
     skeletons = (
-        f"{'生活在' + city + '、' if is_city else ''}{cred_pick}的{stage_phrase}（{name_short}）；{scene_hook}，{voice_human}，专门{promise}",
-        f"在{city_word}生活的{badge}·{name_short}（{stage_short}），平时用{voice['tone_style']}的方式聊透{p_a}，{motto}",
-        f"{city_word}普通家庭视角｜{scene_hook}的{stage_phrase}（{name_short}），带着{badge}的细心劲儿专聊{p_b}与{p_a}",
-        f"{name_short}在{city_word}：{cred_pick}，站在{stage_short}角度把{p_a}说成一页大白话，{motto}",
-        f"常住{city_word}的{stage_short}（{name_short}·{badge}），{scene_hook}，用{voice['tone_style']}口气讲清楚{p_b}",
-        f"给{city_word}街坊分享经验的{badge}（{name_short}），结合{stage_phrase}日常需要聊透{p_a}与{p_b}，{motto}",
-        f"{city_word}{stage_short}·{name_short}｜{scene_hook}，靠着{cred_pick}的经验，{voice_human}，帮家里人{promise}",
-        f"不吓唬人只讲实在话的{city_word}{badge}（{name_short}），平时主聊{p_b}：{motto}",
-        f"在{city_word}过日子、{scene_hook}的{name_short}（{stage_short}），发挥{badge}特长帮大家{promise}",
-        f"{cred_pick}，家在{city_word}的{name_short}；平时{voice_human}，专门整理{p_a}防踩坑清单",
-        f"常给{city_word}身边朋友出主意的{stage_phrase}（{name_short}），{scene_hook}，重点讲清{p_b}和{p_a}",
-        f"熟悉{city_word}日常办事的{badge}·{name_short}，身为{stage_short}把{p_a}整理成老人也能看懂的大字卡，{motto}",
-        f"从{city_word}{stage_short}自家账本出发，{name_short}（{cred_pick}）{voice_human}，帮大家理顺{p_b}：{scene_hook}",
-        f"{name_short}的{city_word}生活笔记｜{badge}+{stage_phrase}，{motto}，平时主聊{p_a}",
-        f"在{city_word}打拼顾家的{name_short}（{stage_short}），{scene_hook}，凭{cred_pick}经验把{p_b}算成明白账",
-        f"凡事爱看清白纸黑字的{city_word}{stage_short}·{name_short}，从{badge}角度聊透{p_a}：{motto}",
-        f"{scene_hook}｜{city_word}的{name_short}（{badge}），围绕{stage_phrase}最关心的{p_b}做一页对比图",
-        f"家住{city_word}的生活明白人{name_short}，{cred_pick}，用{voice['tone_style']}风格帮{stage_short}把{p_a}弄清楚",
-        f"专聊{city_word}普通家庭省钱避坑经验，{name_short}（{stage_phrase}·{badge}）{motto}",
-        f"{city_word}热心老友{name_short}：{scene_hook}，结合{cred_pick}把{p_b}和{p_a}拆成三步清单",
-        f"帮{city_word}小家庭把钱花在刀刃上的{stage_short}（{name_short}），{voice_human}，结合{badge}经验{promise}",
-        f"少听套路多看规定｜{city_word}{name_short}（{cred_pick}），面向{stage_short}持续整理{p_a}，{scene_hook}",
-        f"{badge}背景的{city_word}{stage_phrase}·{name_short}，{motto}，重点整理{p_b}实用步骤",
+        f"{'生活在' + city + '、' if is_city else ''}{cred_pick}的{stage_phrase}{name_short}，{voice_human}，平时主要帮大家理清{p_a}与{p_b}",
+        f"家在{city_word}的{badge}{name_short}（{stage_short}），平时用{voice['tone_style']}的方式分享{p_a}和{p_c}，{motto}",
+        f"在{city_word}过日子的{stage_phrase}{name_short}，{scene_hook}，带着{badge}的细心劲儿专聊{p_b}与{p_a}",
+        f"{name_short}（坐标{city_word}·{stage_short}），{cred_pick}，擅长把{p_a}和{p_b}讲成一页好懂的大白话，{motto}",
+        f"常住{city_word}的{stage_short}{name_short}（{badge}），{scene_hook}，平时按{voice['tone_style']}口气聊透{p_b}与{p_c}",
+        f"给{city_word}同龄人分享实用经验的{badge}{name_short}，结合{stage_phrase}日常需要主聊{p_a}、{p_b}，{motto}",
+        f"{city_word}{stage_short}{name_short}，{cred_pick}，平时{scene_hook}，{voice_human}，重点分享{p_a}与{p_c}",
+        f"不吓唬人、只讲实在经验的{city_word}{badge}{name_short}（{stage_short}），平时主更{p_b}和{p_a}：{motto}",
+        f"生活在{city_word}、{scene_hook}的{name_short}（{stage_short}·{badge}），专门帮身边朋友把{p_a}和{p_b}弄明白",
+        f"{cred_pick}，在{city_word}生活的{name_short}（{stage_short}）；{voice_human}，持续整理{p_a}与{p_c}防踩坑清单",
+        f"常给{city_word}亲友出主意的{stage_phrase}{name_short}，{scene_hook}，用大白话讲透{p_b}、{p_a}和{p_c}",
+        f"在{city_word}顾家的{badge}{name_short}，身为{stage_short}习惯把{p_a}与{p_b}做成家人一眼能懂的重点卡，{motto}",
+        f"从{city_word}{stage_short}自家日常出发，{name_short}（{cred_pick}）{voice_human}，持续记录{p_b}与{p_c}",
+        f"{name_short}的{city_word}生活实用笔记：{badge}出身的{stage_phrase}，平时主聊{p_a}与{p_b}，{motto}",
+        f"在{city_word}打拼顾家的{name_short}（{stage_short}），{scene_hook}，结合{cred_pick}经验把{p_b}和{p_a}讲得明明白白",
+        f"做事细心爱较真的{city_word}{stage_short}{name_short}，从{badge}视角拆解{p_a}与{p_c}：{motto}",
+        f"家住{city_word}、{scene_hook}的{name_short}（{badge}），围绕{stage_phrase}关心的{p_b}与{p_a}做一页清爽对比图",
+        f"坐标{city_word}的生活明白人{name_short}，{cred_pick}，用{voice['tone_style']}风格帮同龄家庭理顺{p_a}和{p_b}",
+        f"专聊{city_word}普通家庭省钱省心经验的{name_short}（{stage_phrase}·{badge}），主更{p_a}与{p_c}，{motto}",
+        f"{city_word}热心老友{name_short}：{scene_hook}，结合{cred_pick}把{p_b}和{p_a}拆成好照着做的三步清单",
+        f"帮{city_word}小家庭少花冤枉钱的{stage_short}{name_short}（{badge}），{voice_human}，长期整理{p_a}与{p_b}",
+        f"少听套路多看实情｜在{city_word}生活的{name_short}（{cred_pick}），面向{stage_short}持续分享{p_a}与{p_c}，{scene_hook}",
+        f"{badge}背景的{city_word}{stage_phrase}{name_short}，重点整理{p_b}与{p_a}日常实用细节，{motto}",
     )
     raw = skeletons[variant_step % len(skeletons)]
-    cleaned = soften_open_lifestyle_terms(clean_env_labels(raw))
+    cleaned = soften_open_lifestyle_terms(scrub_user_jargon(raw))
     return cleaned[:240]
 
 
@@ -634,24 +788,30 @@ def _build_nicknames(
     if is_city and clean_short.startswith(city) and len(clean_short) > len(city):
         clean_short = clean_short[len(city):]
     role_tail = "姐" if gender == "female" else "哥"
+    t1, t2, t3 = MOTHER_NICK_TAGS.get(mother.get("id", ""), ("明白账", "实用笔记", "防坑本"))
     cands: list[str] = []
+    if is_city:
+        cands.append(f"{city}{clean_short}{t1}")
+    else:
+        cands.append(f"{clean_short}{t1}")
     if ref_card:
         for tpl in ref_card.get("nickname_templates") or []:
-            n = tpl.replace("{名}", clean_short)
-            if is_city and "本地" in n:
+            base_nm = clean_short
+            if base_nm.endswith(("姐", "哥")) and (f"姐{{名}}" in tpl or f"{{名}}姐" in tpl or f"哥{{名}}" in tpl or f"{{名}}哥" in tpl):
+                if len(base_nm) >= 2:
+                    base_nm = base_nm[:-1]
+            n = tpl.replace("{名}", base_nm)
+            if is_city and ("本地" in n or "本城" in n):
                 n = n.replace("本地", city).replace("本城", city)
             cands.append(n)
-    short_m = (mother.get("short_label") or "明白账")[:4]
-    badge_m = (career.get("badge") or "实操")[:4]
-    if is_city:
-        cands.insert(0, f"{city}{clean_short}聊{short_m}")
+    tail_nm = clean_short[:-1] if (clean_short.endswith(("姐", "哥")) and len(clean_short) >= 2) else clean_short
     cands.extend([
-        f"{clean_short}的{short_m}本",
-        f"{badge_m}{clean_short}{role_tail}",
+        f"{clean_short}的{t2}",
+        f"{tail_nm}{role_tail}{t3}",
     ])
     deduped: list[str] = []
     for item in cands:
-        clean_item = clean_env_labels(item).strip()[:24]
+        clean_item = scrub_user_jargon(item)[:20]
         if clean_item and clean_item not in deduped:
             deduped.append(clean_item)
     return deduped[:4]
@@ -751,7 +911,12 @@ def _assemble_single_candidate(
     salt: int,
     similarity_ceiling: float = 0.30,
 ) -> dict[str, Any]:
-    bio_structs = list(cat["bio_structures"])
+    quad = str(mother.get("quadrant") or "")
+    all_bio_structs = list(cat["bio_structures"])
+    bio_structs = [
+        bs for bs in all_bio_structs
+        if not bs.get("allowed_quadrants") or quad in bs["allowed_quadrants"]
+    ] or all_bio_structs
     bio_counts = pop_stats["city_bio_counts"]
     # Rank bio templates: prefer unused in this batch & least used in same city/org
     ranked_structs = sorted(
@@ -774,7 +939,7 @@ def _assemble_single_candidate(
     found_bio = False
     for step_round in range(10):
         for idx_s, bs in enumerate(ranked_structs):
-            v_step = len(all_compare_bios) * 3 + salt + step_round * 20 + idx_s
+            v_step = (1000 if step_round >= 1 else 0) + (salt % 19) + step_round * 23 + idx_s
             cand_bio = _render_bio_from_structure(
                 bs,
                 name_short=name_short,
@@ -848,6 +1013,11 @@ def _assemble_single_candidate(
         "quadrant": mother["quadrant"],
         "sample_card_id": (ref_card or {}).get("id", ""),
         "sample_style_tag": (ref_card or {}).get("style_tag", mother["short_label"]),
+        "_ref_bio_example": "\n".join((ref_card or {}).get("bio_lines") or []),
+        "_ref_pos_example": str((ref_card or {}).get("positioning") or ""),
+        "_career_cred": str(career.get("cred") or career.get("label") or ""),
+        "_voice_label": str(voice.get("label") or voice["id"]),
+        "_topic_pillars": list(mother.get("topic_pillars") or []),
         "gender": gender,
         "life_stage_id": stage["id"],
         "life_stage_label": stage["short"],
@@ -883,6 +1053,152 @@ def _assemble_single_candidate(
         "max_similarity_pct": round(best_sim * 100.0, 1),
         "org_mother_usage_count": pop_stats["org_mother_counts"].get(mother["id"], 0),
     }
+
+
+def _strip_internal_cand_keys(candidates: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    for c in candidates:
+        for k in list(c.keys()):
+            if k.startswith("_"):
+                c.pop(k, None)
+    return candidates
+
+
+def _polish_candidates_with_llm(
+    candidates: list[dict[str, Any]],
+    *,
+    city: str,
+    name_short: str,
+    gender: str,
+    pop_stats: dict[str, Any],
+) -> list[dict[str, Any]]:
+    """Anchor on real benchmark blogger exemplars and use GLM to write fluent, vivid, non-colliding human copy."""
+    if not candidates or not llm_enabled_for_desk():
+        return _strip_internal_cand_keys(candidates)
+
+    style_angles = (
+        "第1套（直给本色风）：最贴合用户本人的过往经历与家庭阶段，实在亲切、一眼建立信任",
+        "第2套（同城烟火风）：自然带出所在城市的真实日常场景与同城人关心的具体痛点，像身边的本地老友",
+        "第3套（清爽干货清单风）：节奏明快利落，突出帮读者省时间、避开冤枉钱的实用感",
+    )
+    blueprint_items = []
+    for idx, c in enumerate(candidates):
+        blueprint_items.append({
+            "index": idx,
+            "style_direction": style_angles[idx % len(style_angles)],
+            "topic_domain": c["mother_track_label"],
+            "core_subtopics": c.get("_topic_pillars") or [],
+            "gender": "女" if gender == "female" else "男",
+            "life_stage": c["life_stage_label"],
+            "personal_experience": f"{c['career_badge']}（{c.get('_career_cred') or ''}）",
+            "speaking_style": c.get("_voice_label") or c["tone_style"],
+            "city": city,
+            "user_call_name": name_short,
+            "real_blogger_reference": {
+                "style_tag": c["sample_style_tag"],
+                "benchmark_bloggers": (c.get("benchmark_refs") or [])[:2],
+                "example_4line_bio": c.get("_ref_bio_example") or c["bio_suggestion"],
+                "example_positioning": c.get("_ref_pos_example") or c["positioning"],
+                "example_hotspot_demos": c.get("hotspot_demos") or [],
+            },
+        })
+
+    llm_input = {
+        "city": city,
+        "user_call_name": name_short,
+        "avoid_existing_colleague_bios": (pop_stats.get("existing_bios") or [])[-6:],
+        "candidates_to_write": blueprint_items,
+    }
+
+    try:
+        parsed, _model = call_llm_json(
+            PERSONA_LLM_POLISH_SYSTEM_PROMPT,
+            llm_input,
+            max_tokens=2200,
+            timeout=22,
+            thinking=False,
+            reasoning_effort="low",
+            purpose="persona_onboarding_assemble",
+            required_keys=("items",),
+        )
+    except LLMError as exc:
+        LOGGER.warning("Persona LLM polish fell back to clean deterministic templates: %s", exc)
+        return _strip_internal_cand_keys(candidates)
+
+    raw_items = parsed.get("items")
+    if not isinstance(raw_items, list):
+        return _strip_internal_cand_keys(candidates)
+
+    by_idx: dict[int, dict[str, Any]] = {}
+    for pos_i, item in enumerate(raw_items):
+        if isinstance(item, dict):
+            item_idx = item.get("index", pos_i)
+            if isinstance(item_idx, int):
+                by_idx[item_idx] = item
+
+    accepted_bios: list[str] = list(pop_stats.get("existing_bios") or [])
+    accepted_positions: list[str] = list(pop_stats.get("existing_positions") or [])
+
+    for idx, cand in enumerate(candidates):
+        gen = by_idx.get(idx)
+        if not gen:
+            accepted_bios.append(cand["bio_suggestion"])
+            accepted_positions.append(cand["positioning"])
+            continue
+
+        raw_bio = scrub_user_jargon(str(gen.get("bio_suggestion") or ""))
+        bio_lines = [ln.strip() for ln in raw_bio.splitlines() if ln.strip()]
+        clean_bio = "\n".join(bio_lines[:4])
+
+        clean_pos = soften_open_lifestyle_terms(scrub_user_jargon(str(gen.get("positioning") or "")))[:240]
+
+        raw_nicks = gen.get("nickname_suggestions")
+        clean_nicks: list[str] = []
+        if isinstance(raw_nicks, list):
+            for nk in raw_nicks:
+                s_nk = scrub_user_jargon(str(nk or ""))[:16]
+                if 3 <= len(s_nk) <= 14 and s_nk not in clean_nicks:
+                    try:
+                        validate_persona_compliance({"昵称": s_nk})
+                        clean_nicks.append(s_nk)
+                    except DeskError:
+                        continue
+
+        raw_demos = gen.get("hotspot_demos")
+        clean_demos: list[dict[str, str]] = []
+        if isinstance(raw_demos, list):
+            for dm in raw_demos[:2]:
+                if not isinstance(dm, dict):
+                    continue
+                hs = scrub_user_jargon(str(dm.get("hotspot") or ""))[:40]
+                dt = scrub_user_jargon(str(dm.get("demo_title") or "")).strip("《》")[:42]
+                an = scrub_user_jargon(str(dm.get("angle_note") or ""))[:90]
+                if hs and dt and an:
+                    try:
+                        validate_persona_compliance({"示范标题": f"{hs} {dt} {an}"})
+                        clean_demos.append({"hotspot": hs, "demo_title": dt, "angle_note": an})
+                    except DeskError:
+                        continue
+
+        if len(bio_lines) >= 3 and len(clean_bio) >= 32 and len(clean_pos) >= 24:
+            try:
+                validate_persona_compliance({"主页简介": clean_bio, "人设说明": clean_pos})
+                bio_sim = max((char_ngram_jaccard(clean_bio, prev) for prev in accepted_bios), default=0.0)
+                pos_sim = max((char_ngram_jaccard(clean_pos, prev) for prev in accepted_positions), default=0.0)
+                if bio_sim <= 0.34 and pos_sim <= 0.45:
+                    cand["bio_suggestion"] = clean_bio
+                    cand["positioning"] = clean_pos
+                    cand["max_similarity_pct"] = round(bio_sim * 100.0, 1)
+                    if len(clean_nicks) >= 3:
+                        cand["nickname_suggestions"] = clean_nicks[:4]
+                    if len(clean_demos) >= 2:
+                        cand["hotspot_demos"] = clean_demos
+            except DeskError:
+                pass
+
+        accepted_bios.append(cand["bio_suggestion"])
+        accepted_positions.append(cand["positioning"])
+
+    return _strip_internal_cand_keys(candidates)
 
 
 # -------------------- Pydantic API Contracts --------------------
@@ -1125,6 +1441,13 @@ def persona_onboarding_router(desk: EditorialDesk, current_account) -> APIRouter
                 used_pals.add(cand["palette_seed_id"])
                 used_skins.add(cand["visual_skin_id"])
                 variants.append(cand)
+            variants = _polish_candidates_with_llm(
+                variants,
+                city=city,
+                name_short=name_short,
+                gender=gender,
+                pop_stats=pop,
+            )
             return {"mode": "card_fission", "city_anchor": city, "candidates": variants}
 
         # Mode A: Dynamic Branching Questionnaire -> Top 3 Orthogonal Candidates
@@ -1229,6 +1552,13 @@ def persona_onboarding_router(desk: EditorialDesk, current_account) -> APIRouter
             used_skins.add(cand["visual_skin_id"])
             candidates.append(cand)
 
+        candidates = _polish_candidates_with_llm(
+            candidates,
+            city=city,
+            name_short=name_short,
+            gender=gender,
+            pop_stats=pop,
+        )
         return {"mode": "questionnaire", "city_anchor": city, "candidates": candidates}
 
     @router.post("/apply")

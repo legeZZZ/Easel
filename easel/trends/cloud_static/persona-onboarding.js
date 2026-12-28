@@ -179,7 +179,7 @@ const personaOnboarding = (() => {
       }
       uiState.busy = true;
       statusLine.className = 'publishing-hint';
-      statusLine.textContent = '✨ 正在按你的情况生成专属人设（自动和同事账号错开不重样）…';
+      statusLine.textContent = '✨ 正在结合你的城市和经历撰写 3 套不重样人设（约 3~5 秒）…';
       renderAll();
       try {
         const res = await api(`${baseEndpoint}/assemble`, 'POST', {
