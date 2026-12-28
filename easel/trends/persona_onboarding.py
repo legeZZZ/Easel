@@ -770,7 +770,9 @@ def _build_differentiated_positioning(
         f"{badge}背景的{city_word}{stage_phrase}{name_short}，重点整理{p_b}与{p_a}日常实用细节，{motto}",
     )
     raw = skeletons[variant_step % len(skeletons)]
-    cleaned = soften_open_lifestyle_terms(scrub_user_jargon(raw))
+    cleaned = scrub_user_jargon(raw)
+    if str(mother.get("quadrant") or "").startswith("Q4_"):
+        cleaned = soften_open_lifestyle_terms(cleaned)
     return cleaned[:240]
 
 
@@ -1113,8 +1115,8 @@ def _polish_candidates_with_llm(
         parsed, _model = call_llm_json(
             PERSONA_LLM_POLISH_SYSTEM_PROMPT,
             llm_input,
-            max_tokens=2200,
-            timeout=22,
+            max_tokens=2400,
+            timeout=28,
             thinking=False,
             reasoning_effort="low",
             purpose="persona_onboarding_assemble",
@@ -1149,7 +1151,10 @@ def _polish_candidates_with_llm(
         bio_lines = [ln.strip() for ln in raw_bio.splitlines() if ln.strip()]
         clean_bio = "\n".join(bio_lines[:4])
 
-        clean_pos = soften_open_lifestyle_terms(scrub_user_jargon(str(gen.get("positioning") or "")))[:240]
+        clean_pos = scrub_user_jargon(str(gen.get("positioning") or ""))
+        if str(cand.get("quadrant") or "").startswith("Q4_"):
+            clean_pos = soften_open_lifestyle_terms(clean_pos)
+        clean_pos = clean_pos[:240]
 
         raw_nicks = gen.get("nickname_suggestions")
         clean_nicks: list[str] = []
@@ -1567,7 +1572,9 @@ def persona_onboarding_router(desk: EditorialDesk, current_account) -> APIRouter
         actor: dict = Depends(current_account),
     ):
         ensure_persona_onboarding_schema(desk)
-        clean_pos = soften_open_lifestyle_terms(clean_env_labels(data.positioning)).strip()
+        clean_pos = scrub_user_jargon(data.positioning)
+        if str(data.mother_track_id or "").startswith("4"):
+            clean_pos = soften_open_lifestyle_terms(clean_pos).strip()
         clean_bio = clean_env_labels(data.bio_text).strip()
         clean_name = clean_env_labels(data.update_account_name).strip()
         clean_city = clean_env_labels(data.city_anchor).strip()[:24]
