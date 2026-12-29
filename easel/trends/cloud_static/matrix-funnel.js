@@ -318,7 +318,7 @@ function createMatrixFunnel({ h, svg, openSpark, api, state, query, reload, show
         sub(`最近同步 ${stamp(row.last_sync_at)} · 超 24 小时未更新 ${row.stale_accounts} 个 · 从未同步 ${row.account_count - row.synced_accounts} 个`),
         sub(`账号快照净增粉 ${fmt(row.account_net_fans)}（${row.snapshot_accounts} 个账号有可比快照）`)),
       h('details', { className: 'mf-notes' }, h('summary', null, '指标口径与数据说明'),
-        h('p', null, '抖音和视频号插件缺少曝光与涨粉时，可导入包含相同作品 ID 的创作者报表补全。快手请使用创作者报表。'),
+        h('p', null, '抖音和视频号插件缺少曝光与涨粉时，可导入包含相同作品 ID 的创作者报表补全。快手插件可同步公开作品和涨粉，缺少分享或曝光时可用同账号、同发布分钟且文案完整一致的唯一报表记录补充。'),
         h('p', null, '按北京时间筛选发布作品，排除私密作品。各层展示可见作品累计量。每一段单独配对，不能将相邻比例直接连乘。互动到涨粉是数量比，无法推算真实互动用户转粉率。'),
         h('p', null, '观看曝光比 = 观看 ÷ 曝光。共同互动率 =（点赞 + 评论 + 分享）÷ 观看。千次观看涨粉 = 作品涨粉 ÷ 观看 × 1,000。各比率只使用分子、分母均有记录的作品，先求和再计算。'),
         h('p', null, '覆盖率为有效作品占比。— 表示缺少数据或分母为零。账号净增粉取期内首末两次日快照差，不按作品类型拆分。完播率和观看时长按有效视频取均值，封面点击率优先按曝光加权。')));
@@ -330,7 +330,7 @@ function createMatrixFunnel({ h, svg, openSpark, api, state, query, reload, show
       h('div', { className: 'mf-platforms' }, ...rows.map(p => {
         const sources = [];
         if (p.sources.some(v => v.endsWith('_plugin'))) sources.push('插件');
-        if (p.sources.includes('report_import') || p.platform === 'kuaishou') sources.push('创作者报表');
+        if (p.sources.includes('report_import')) sources.push('创作者报表');
         const pairs = [
           ['观看', fmt(p.views)], ['观看曝光比', pct(p.rates.view_exposure_pct.value)],
           ['共同互动率', pct(p.rates.interaction_pct.value)], ['涨粉互动数量比', pct(p.diagnosis?.steps.interaction_follow.value)],
@@ -458,7 +458,7 @@ function createMatrixFunnel({ h, svg, openSpark, api, state, query, reload, show
           const p = by_platform.find(item => item.account_count);
           if (p) nodes.push(h('div', { className: 'mf-native' }, h('b', null, p.label),
             ...Object.entries(p.native).map(([k, v]) => sub(native[k][0] + ' ' + fmt(v, native[k][1]))),
-            sub(p.platform === 'kuaishou' ? '创作者报表' : p.sources.map(v => v === 'report_import' ? '创作者报表' : '插件').join(' + '))));
+            sub(p.sources.map(v => v === 'report_import' ? '创作者报表' : '插件').join(' + '))));
           nodes.push(details(qs, single, token));
         }
         root.replaceChildren(...nodes);

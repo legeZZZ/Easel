@@ -156,6 +156,14 @@ const enterpriseHub = (() => {
     return Math.round(val).toLocaleString('zh-CN');
   }
 
+  function followerChange(account) {
+    if (account.platform === 'kuaishou' && account.follower_snapshot_delta == null)
+      return account.total_posts ? '作品 ' + fmtSigned(account.followers_gained) : '暂无对比';
+    if (account.platform === 'wechat_channels' && account.follower_snapshot_delta == null && !account.followers_gained)
+      return '暂无对比';
+    return fmtSigned(account.net_fans);
+  }
+
   function fmtSigned(n) {
     if (n === null || n === undefined) return '-';
     const val = Number(n);
@@ -517,7 +525,7 @@ const enterpriseHub = (() => {
       root.replaceChildren(filterCard, renderMatrixMainTabs(by_platform, by_account, by_content, scope, wechat_mcn_coverage));
       return;
     }
-    const kpiSection = renderMatrixMacroKpis(scope, macro);
+    const kpiSection = renderMatrixMacroKpis(scope, macro, by_account);
     const mcnBanner = (mState.platform === 'all' || mState.platform === 'wechat_channels')
       ? renderWechatMcnCoverageBanner(scope, wechat_mcn_coverage)
       : null;
@@ -753,7 +761,11 @@ const enterpriseHub = (() => {
     );
   }
 
-  function renderMatrixMacroKpis(scope, macro) {
+  function renderMatrixMacroKpis(scope, macro, accounts) {
+    const worksOnly = accounts.length > 0 && accounts.every(a =>
+      a.platform === 'kuaishou' && a.follower_snapshot_delta == null);
+    const noChannelComparison = accounts.length > 0 && accounts.every(a =>
+      a.platform === 'wechat_channels' && a.follower_snapshot_delta == null && !a.followers_gained);
     const cards = [
       {
         title: '矩阵接入账号',
@@ -784,9 +796,9 @@ const enterpriseHub = (() => {
         cls: 'accent-indigo',
       },
       {
-        title: '周期净增粉丝',
-        val: fmtSigned(macro.net_fans),
-        sub: macro.ctr_pct !== null ? `有曝光样本加权 CTR ${fmtPct(macro.ctr_pct, 1)}` : '优先采用粉丝快照差值，无快照汇总单篇涨粉',
+        title: worksOnly ? '作品涨粉' : '周期净增粉丝',
+        val: noChannelComparison ? '暂无对比' : fmtSigned(macro.net_fans),
+        sub: worksOnly ? '尚无两天的粉丝总数可供对比' : macro.ctr_pct !== null ? `有曝光样本加权 CTR ${fmtPct(macro.ctr_pct, 1)}` : '优先采用粉丝快照差值，无快照汇总单篇涨粉',
         tip: '优先计算各账号在统计周期首尾登记的粉丝快照净增量；未登记快照的账号按已同步作品直接涨粉数汇总。',
         cls: 'accent-emerald',
       },
@@ -992,6 +1004,7 @@ const enterpriseHub = (() => {
               h('th', { className: 'num' }, '平台内互动率'),
               h('th', { className: 'num' }, '视频完播均值'),
               h('th', { className: 'num' }, '加权封面 CTR'),
+              h('th', { className: 'num', title: '按账号相加，同一人关注多个账号会分别计入' }, '当前粉丝合计'),
               h('th', { className: 'num' }, '周期净增粉'),
               h('th', null, '原生算法侧重说明'),
             ),
@@ -1019,7 +1032,13 @@ const enterpriseHub = (() => {
               h('td', { className: 'num', style: { color: '#2563eb', fontWeight: '600' } }, fmtPct(p.interaction_rate_pct, 2)),
               h('td', { className: 'num' }, fmtPct(p.completion_rate_pct, 1)),
               h('td', { className: 'num' }, fmtPct(p.ctr_pct, 1)),
-              h('td', { className: 'num', style: { color: '#059669', fontWeight: '700' } }, fmtSigned(p.net_fans)),
+              h('td', { className: 'num' },
+                h('strong', null, p.followers_count == null ? '—' : p.followers_count.toLocaleString('zh-CN')),
+                h('div', { style: { fontSize: '11px', color: '#64748b' } }, `已记录 ${p.followers_known_accounts}/${p.account_count} 个账号`)),
+              h('td', { className: 'num', style: { color: '#059669', fontWeight: '700' } },
+                p.platform === 'kuaishou' && !p.followers_compared_accounts
+                  ? (p.total_posts ? '作品 ' + fmtSigned(p.net_fans) : '暂无对比')
+                  : p.platform === 'wechat_channels' && !p.followers_compared_accounts && !p.net_fans ? '暂无对比' : fmtSigned(p.net_fans)),
               h('td', { style: { fontSize: '11.5px', color: '#64748b' } }, p.note),
             )),
           ),
@@ -1899,7 +1918,7 @@ const enterpriseHub = (() => {
               h('td', { className: 'num' }, fmtNum(a.max_views)),
               h('td', { className: 'num' }, fmtNum(a.interactions)),
               h('td', { className: 'num', style: { color: '#2563eb' } }, fmtPct(a.interaction_rate_pct, 2)),
-              h('td', { className: 'num', style: { color: '#059669', fontWeight: '700' } }, fmtSigned(a.net_fans)),
+              h('td', { className: 'num', style: { color: '#059669', fontWeight: '700' } }, followerChange(a)),
               h('td', { className: 'num', onclick: e => e.stopPropagation() },
                 h('div', { style: { display: 'inline-flex', alignItems: 'center', gap: '6px' } },
                   h('span', { style: { fontSize: '11px', color: a.sync_stale ? '#e11d48' : '#64748b' } }, a.last_sync_at ? a.last_sync_at.slice(5, 16) : '未同步'),
@@ -2132,7 +2151,7 @@ const enterpriseHub = (() => {
         ),
         h('div', null,
           h('div', { className: 'eh-diag-stat-lbl' }, '周期净增粉丝'),
-          h('div', { className: 'eh-diag-stat-val eh-num', style: { color: '#34d399' } }, fmtSigned(acc.net_fans)),
+          h('div', { className: 'eh-diag-stat-val eh-num', style: { color: '#34d399' } }, followerChange(acc)),
         ),
         h('div', null,
           h('div', { className: 'eh-diag-stat-lbl' }, '周期总流量'),
@@ -2282,7 +2301,7 @@ const enterpriseHub = (() => {
           h('strong', null, '1. 四大平台数据接入方式'),
           h('p', { style: { margin: '6px 0 0' } },
             '• 小红书：支持 Chrome 扩展插件自动采集（曝光、观看、封面 CTR、点赞、评论、收藏、分享、直接涨粉），同时也支持导入后台作品表并自动按笔记 ID / 分钟级标题去重。\n' +
-            '• 抖音 / 微信视频号 / 快手：直接从各平台创作者中心导出原生 `.xlsx / .csv` 作品报表，点击右上角「📥 导入后台报表」即可流式去重入库。'),
+            '• 快手可在作品分析页筛选公开作品后点击插件，翻页后须再次点击。抖音、视频号和快手也可从创作者中心导出原生 `.xlsx / .csv` 作品报表，点击右上角「📥 导入后台报表」即可流式去重入库。'),
         ),
         h('div', { className: 'eh-spark-box' },
           h('strong', null, '2. 跨平台原生指标差异治理'),

@@ -5,7 +5,7 @@ const titleSegments = typeof Intl.Segmenter === 'function'
   ? new Intl.Segmenter('zh-CN', {granularity: 'grapheme'}) : null;
 
 function creatorWorkTitle(title, platform) {
-  if (!title || platform !== 'wechat_channels') return title || '';
+  if (!title || !['wechat_channels','kuaishou'].includes(platform)) return title || '';
   const chars = titleSegments
     ? Array.from(titleSegments.segment(title), part => part.segment) : Array.from(title);
   const label = el('span', chars.length > 20 ? chars.slice(0, 20).join('') + '…' : title);
@@ -37,6 +37,7 @@ const xhsNotes = (() => {
 
   function metricValue(key, value) {
     if (value == null) return '—';
+    if (key === 'completion_rate_pct') return number.format(value) + '%';
     if (key === 'cover_click_rate') return percent.format(value);
     return number.format(value) + (key === 'average_view_seconds' ? ' 秒' : '');
   }
@@ -231,11 +232,15 @@ const xhsNotes = (() => {
     next.disabled = true;
     status('douyin-summary', '正在读取同步作品…');
     try {
-      const data = await api(active.path + (active.platform === 'wechat_channels' ? '/channels-works' : '/douyin-works') + '?offset=' + offset);
+      const ks = active.platform === 'kuaishou';
+      const endpoint = {wechat_channels:'/channels-works',douyin:'/douyin-works',kuaishou:'/kuaishou-works'};
+      const data = await api(active.path + endpoint[active.platform] + '?offset=' + offset);
       if (context !== active) return;
-      const keys = active.platform === 'wechat_channels' ? ['views', 'likes', 'recommends', 'comments', 'shares']
+      const labels = ks ? {...metrics, views:'播放', completion_rate_pct:'完播率',boost_views:'助推播放'} : {...metrics,recommends:'推荐'};
+      const keys = ks ? ['views','completion_rate_pct','comments','likes','favorites','followers_gained','boost_views']
+        : active.platform === 'wechat_channels' ? ['views', 'likes', 'recommends', 'comments', 'shares']
         : ['views', 'likes', 'comments', 'favorites', 'shares', 'average_view_seconds', 'cover_click_rate', 'danmaku'];
-      if (!offset) active.works = table($('douyin-works'), ['作品', '发布时间', '同步时间', ...keys.map(k => k === 'recommends' ? '推荐' : metrics[k])]);
+      if (!offset) active.works = table($('douyin-works'), ['作品', '发布时间', '同步时间', ...keys.map(k => labels[k])]);
       for (const item of data.items) {
         const row = el('tr');
         const name = el('td');
@@ -245,7 +250,21 @@ const xhsNotes = (() => {
           ...keys.map(k => el('td', metricValue(k, item.metrics[k]))));
         active.works.append(row);
       }
-      status('douyin-summary', data.total ? '共 ' + data.total + ' 条可见作品，按同步时间排列，不限发布日期。' : '暂无可见的同步作品。请核对工作台登录人和发布账号。');
+      if (ks) {
+        if (!offset && data.total) {
+          const summary = $('kuaishou-summary');
+          const captions = {views:'总播放',completion_rate_pct:'平均完播率',likes:'点赞',comments:'评论',favorites:'收藏',followers_gained:'作品涨粉'};
+          for (const [key, caption] of Object.entries(captions)) {
+            const cell = el('div');
+            cell.append(el('dt',caption),el('dd',metricValue(key,data.summary[key])));
+            summary.append(cell);
+          }
+          summary.hidden = false;
+        }
+        const fans = data.followers_count == null ? '粉丝总数暂无记录' : '当前粉丝 ' + number.format(data.followers_count);
+        status('douyin-summary', fans + ' · ' + data.total + ' 条已同步公开作品 · 按发布时间排列，助推播放不重复计入总播放。' +
+          (data.total ? '' : '请打开快手「作品分析」，筛选公开作品后点击插件。'));
+      } else status('douyin-summary', data.total ? '共 ' + data.total + ' 条可见作品，按同步时间排列，不限发布日期。' : '暂无可见的同步作品。请核对工作台登录人和发布账号。');
       next.hidden = data.next_offset == null;
       next.textContent = '加载更多作品';
       next.onclick = () => void loadCreatorWorks(active, data.next_offset);
@@ -260,11 +279,179 @@ const xhsNotes = (() => {
     }
   }
 
+  async function loadFans(active) {
+    const periods = $('xhs-fans-periods'), metrics = $('xhs-fans-metrics');
+    const portrait = $('xhs-fans-portrait'), history = $('xhs-fans-history');
+    periods.replaceChildren();
+    metrics.replaceChildren();
+    portrait.replaceChildren();
+    history.hidden = true;
+    history.open = false;
+    $('xhs-fans-list').replaceChildren();
+    status('xhs-fans-status', '正在读取粉丝数据…');
+    try {
+      const {items} = await api(active.path + '/fans');
+      if (context !== active) return;
+      if (!items.length) {
+        status('xhs-fans-status', '暂无记录。打开小红书创作服务平台的「粉丝数据」，选好近 7 日或近 30 日后点击采集插件。');
+        return;
+      }
+      const signed = value => (value > 0 ? '+' : '') + number.format(value);
+      const show = item => {
+        for (const button of periods.children) button.setAttribute('aria-pressed', String(button.value === String(item.period_days)));
+        status('xhs-fans-status', time(item.captured_at) + ' 采集 · 近 ' + item.period_days + ' 日，按账号统计');
+        metrics.replaceChildren();
+        for (const [name, value] of [['总粉丝', number.format(item.followers_count)], ['新增粉丝', number.format(item.gained)],
+          ['流失粉丝', number.format(item.lost)], ['净增粉丝', signed(item.net)]]) {
+          const cell = el('div');
+          cell.append(el('dt', name), el('dd', value));
+          metrics.append(cell);
+        }
+        portrait.replaceChildren();
+        const sources = Object.entries(item.sources);
+        if (sources.length) {
+          const group = el('div', undefined, 'fans-distribution');
+          group.append(el('h3', '粉丝来源'));
+          for (const [name, share] of sources.sort((a, b) => b[1] - a[1])) {
+            const row = el('div', undefined, 'fans-share');
+            const rail = el('i'), bar = el('i');
+            bar.style.width = share + '%';
+            rail.append(bar);
+            row.append(el('span', name), rail, el('span', share + '%'));
+            group.append(row);
+          }
+          portrait.append(group);
+        }
+        for (const [name, values] of [['性别分布', Object.entries(item.gender).map(([label, share]) => label + ' ' + share + '%')],
+          ['兴趣分布', item.interests]]) {
+          if (!values.length) continue;
+          const group = el('div');
+          group.append(el('h3', name), el('p', values.join(' · ')));
+          portrait.append(group);
+        }
+      };
+      for (const days of [7, 30]) {
+        const item = items.find(row => row.period_days === days);
+        const button = el('button', '近 ' + days + ' 日', 'quiet');
+        button.type = 'button';
+        button.value = String(days);
+        button.disabled = !item;
+        if (item) button.onclick = () => show(item);
+        else button.title = '请先在小红书粉丝数据页选择这个周期并上传';
+        periods.append(button);
+      }
+      show(items[0]);
+      const body = table($('xhs-fans-list'), ['采集时间', '统计周期', '总粉丝', '新增', '流失', '净增']);
+      for (const item of items) {
+        const row = el('tr');
+        row.append(...[time(item.captured_at), '近 ' + item.period_days + ' 日', number.format(item.followers_count),
+          number.format(item.gained), number.format(item.lost), signed(item.net)].map(value => el('td', value)));
+        body.append(row);
+      }
+      history.hidden = false;
+    } catch (error) {
+      if (context === active) status('xhs-fans-status', error.message, true);
+    }
+  }
+
+  function drawFollowers(container, points, start, days) {
+    container.replaceChildren();
+    if (points.length < 2) return;
+    const counts = points.map(p => p.followers_count);
+    const low = Math.min(...counts), high = Math.max(...counts);
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('viewBox', '0 0 800 116');
+    svg.setAttribute('preserveAspectRatio', 'none');
+    svg.setAttribute('role', 'img');
+    svg.setAttribute('aria-label', '关注者总数变化，具体数字见下方采集记录');
+    function add(tag, props) {
+      const element = document.createElementNS(svg.namespaceURI, tag);
+      for (const [k, v] of Object.entries(props)) element.setAttribute(k, v);
+      svg.append(element);
+      return element;
+    }
+    for (const y of [10,58,106]) add('line', {x1:6, x2:794, y1:y, y2:y, stroke:'#dce7ef'});
+    let last;
+    for (const point of points) {
+      const day = Date.parse(point.observed_day);
+      const x = 6 + 788 * (day - start) / ((days-1) * 86400000);
+      const y = high === low ? 58 : 106 - 96 * (point.followers_count-low)/(high-low);
+      if (last) add('line', {x1:last.x, y1:last.y, x2:x, y2:y, stroke:'#007875', 'stroke-width':2.4,
+        'vector-effect':'non-scaling-stroke', 'stroke-dasharray':day-last.day > 86400000 ? '4 5' : 'none'});
+      const dot = add('circle', {cx:x, cy:y, r:days===90 ? 2.6 : 4, fill:'#007875'});
+      const label = document.createElementNS(svg.namespaceURI, 'title');
+      label.textContent = point.observed_day + ' · ' + number.format(point.followers_count);
+      dot.append(label);
+      last = {x,y,day};
+    }
+    const info = el('div', undefined, 'followers-axis');
+    info.append(el('span', new Date(start).toISOString().slice(5,10)),
+      el('span', '最低 ' + number.format(low) + ' · 最高 ' + number.format(high)), el('span', '今天'));
+    container.append(svg, info);
+  }
+
+  async function loadChannelFollowers(active) {
+    const buttons = $('channel-followers-range'), metrics = $('channel-followers-metrics');
+    const chart = $('channel-followers-chart'), history = $('channel-followers-history');
+    const list = $('channel-followers-list');
+    for (const node of [buttons, metrics, chart, list]) node.replaceChildren();
+    history.open = false;
+    history.hidden = true;
+    $('channel-followers').hidden = false;
+    status('channel-followers-status', '正在读取关注者数据…');
+    try {
+      const {today, items} = await api(active.path + '/channels-followers');
+      if (context !== active) return;
+      if (!items.length) {
+        status('channel-followers-status', '还没有采集记录。请打开视频号助手首页，等关注者人数显示后点击插件。');
+        return;
+      }
+      const signed = value => value == null ? '暂无对比' : (value > 0 ? '+' : '') + number.format(value);
+      const latest = items[0];
+      function show(days) {
+        const end = Date.parse(today), start = end - (days-1)*86400000;
+        const rows = items.filter(r => Date.parse(r.observed_day) >= start && Date.parse(r.observed_day) <= end);
+        for (const b of buttons.children) b.setAttribute('aria-pressed', String(+b.value === days));
+        const delta = rows.length > 1 ? rows[0].followers_count - rows.at(-1).followers_count : null;
+        status('channel-followers-status', '最近采集于 ' + time(latest.captured_at) +
+          (rows.length > 1 ? ' · 净增按 ' + rows.at(-1).observed_day.slice(5) + ' 至 ' + rows[0].observed_day.slice(5) + ' 两次总数之差计算' : ' · 至少需要两天的记录才能计算周期净增'));
+        metrics.replaceChildren();
+        for (const [name, value] of [['最近关注者总数', number.format(latest.followers_count)],
+          ['较上个记录日', signed(latest.change)], ['近 ' + days + ' 日净增', signed(delta)], ['有记录的天数', rows.length + ' 天']]) {
+          const cell = el('div');
+          cell.append(el('dt', name), el('dd', value));
+          metrics.append(cell);
+        }
+        drawFollowers(chart, rows.slice().reverse(), start, days);
+      }
+      for (const days of [7,30,90]) {
+        const b = el('button', '近 ' + days + ' 日', 'quiet');
+        b.type = 'button';
+        b.value = days;
+        b.onclick = () => show(days);
+        buttons.append(b);
+      }
+      show(7);
+      const body = table(list, ['采集时间', '关注者总数', '较上个记录日']);
+      for (const item of items) {
+        const row = el('tr');
+        row.append(el('td',time(item.captured_at)), el('td',number.format(item.followers_count)), el('td',signed(item.change)));
+        body.append(row);
+      }
+      history.hidden = false;
+    } catch (error) {
+      if (context === active) status('channel-followers-status', error.message, true);
+    }
+  }
+
   async function loadDetail(active) {
     $('publishing-detail-refresh').disabled = true;
     $('publishing-detail-profile').hidden = true;
     $('xhs-account-data').hidden = true;
     $('douyin-account-data').hidden = true;
+    $('channel-followers').hidden = true;
+    $('kuaishou-summary').hidden = true;
+    $('kuaishou-summary').replaceChildren();
     $('douyin-works').replaceChildren();
     $('douyin-more').hidden = true;
     status('publishing-detail-status', '正在读取账号…');
@@ -283,11 +470,15 @@ const xhsNotes = (() => {
       if (account.profile_url) profile.href = account.profile_url;
       else profile.removeAttribute('href');
       $('publishing-detail-profile').hidden = false;
-      if (['douyin', 'wechat_channels'].includes(account.platform)) {
+      if (['douyin', 'wechat_channels', 'kuaishou'].includes(account.platform)) {
         active.platform = account.platform;
         $('douyin-account-data').querySelector('h2').textContent = platforms[account.platform] + '同步作品';
         status('publishing-detail-status', '');
         $('douyin-account-data').hidden = false;
+        if (active.platform === 'wechat_channels') {
+          await Promise.all([loadCreatorWorks(active), loadChannelFollowers(active)]);
+          return;
+        }
         return await loadCreatorWorks(active);
       }
       status('publishing-detail-status', account.platform === 'xiaohongshu' ? '' : '该平台尚未接入作品同步。');
@@ -301,6 +492,7 @@ const xhsNotes = (() => {
       $('xhs-account-data').hidden = false;
       renderTrend(active, 'views');
       status('xhs-trend-status', '正在读取同步记录…');
+      const fans = loadFans(active);
       const notes = loadNotes(active);
       try {
         const trend = await api(active.path + '/sync-trend');
@@ -311,7 +503,7 @@ const xhsNotes = (() => {
       } catch (error) {
         if (context === active && !active.note) status('xhs-trend-status', error.message, true);
       } finally {
-        await notes;
+        await Promise.all([notes, fans]);
       }
     } catch (error) {
       if (context === active) status('publishing-detail-status', error.message, true);

@@ -5,6 +5,7 @@ import csv
 import io
 import json
 import time
+from collections import Counter
 from datetime import date, datetime, timedelta, timezone
 from typing import Annotated, Literal
 
@@ -416,10 +417,32 @@ def load_visible_matrix_data(
             }
             plugin_pairs = {(shanghai_minute_key(row["published_at"]), normalize_title_for_key(row["title"]))
                             for row in plugin_rows} | private_pairs
+
+            # Kuaishou analysis cards expose no public work ID. Only reconcile a
+            # unique full title + publication minute within the same account.
+            if platform == "kuaishou":
+                def ks_pair(row):
+                    return (shanghai_minute_key(row["published_at"]), " ".join(row["title"].split()))
+                plugin_counts = Counter(ks_pair(w) for w in plugin_rows)
+                report_counts = Counter(ks_pair(w) for w in imp_rows)
+                unique = {ks_pair(w): w for w in plugin_rows if w["title"] and plugin_counts[ks_pair(w)] == 1}
+
             def duplicate_import(row):
                 key = row["content_key"]
                 pair = (shanghai_minute_key(row["published_at"]), normalize_title_for_key(display_title(row["title"], platform)))
                 if key in plugin_ids or pair in private_pairs:
+                    return True
+                if platform == "kuaishou":
+                    match = unique.get(ks_pair(row))
+                    if match is None or report_counts[ks_pair(row)] != 1:
+                        return False
+                    if funnel:
+                        reports[match["content_key"]] = row
+                    else:
+                        available = set(json.loads(row["available_fields"] or "[]"))
+                        for field in ("shares", "impressions", "ctr_pct", "avg_watch_sec", "completion_rate_pct"):
+                            if field in available and match[field] is None:
+                                match[field] = row[field]
                     return True
                 return key.startswith("auto:") and pair in plugin_pairs
 
@@ -447,7 +470,7 @@ def load_visible_matrix_data(
             collects = int(ir["collects"] or 0)
             shares = int(ir["shares"] or 0)
             recommends = int(ir["recommends"]) if (acc["platform"] == "wechat_channels" and ir["recommends"] is not None) else None
-            work_prefix = {"douyin_plugin": "dy", "wechat_channels_plugin": "wx"}.get(ir["source"], "imp")
+            work_prefix = {"douyin_plugin": "dy", "wechat_channels_plugin": "wx", "kuaishou_plugin": "ks"}.get(ir["source"], "imp")
             work_uid = f"{work_prefix}:{ckey}"
             attr = attributions.get((aid, work_uid), {})
             work_obj = {
@@ -482,6 +505,8 @@ def load_visible_matrix_data(
                 "choice_id": attr.get("choice_id"),
                 "spark_id": attr.get("spark_id"),
             }
+            if ir["source"] == "kuaishou_plugin" and ir["shares"] is None:
+                work_obj["shares"] = None
             if funnel:
                 for field in ("views", "likes", "comments", "shares", "collects", "followers_gained"):
                     work_obj[field] = ir[field]
@@ -578,6 +603,10 @@ def build_single_account_diagnosis(
             {"label": "评论互动总量", "weight": "高权重", "value": sum_f("comments") if has_w else None, "sub": "社区高粘性核心风向标", "tip": "该账号周期内获得的累计评论数。"},
             {"label": "收藏 + 分享总量", "weight": "中高权重", "value": sum_f("collects") + sum_f("shares") if has_w else None, "sub": f"收藏 {sum_f('collects')} · 分享 {sum_f('shares')}", "tip": "周期内作品收藏与分享总数之和。"},
         ]
+
+        if any(w["shares"] is None for w in acc_window_works):
+            focus_metrics[-1] = {"label": "收藏总量", "weight": "中高权重", "value": sum_f("collects"),
+                                 "sub": "公开作品列表未提供分享量", "tip": "周期内作品收藏量合计。"}
 
     # Daily series across [start_day, end_day] (bucketed cleanly if > 60 days)
     span_days = (end_day - start_day).days + 1
@@ -698,7 +727,9 @@ def matrix_dashboard_router(desk: EditorialDesk, account_dep, hq_admin_dep=None)
             likes = sum(w["likes"] for w in aw_win)
             comments = sum(w["comments"] for w in aw_win)
             collects = sum(w["collects"] for w in aw_win)
-            shares = sum(w["shares"] for w in aw_win)
+            shares = sum(w["shares"] or 0 for w in aw_win)
+            if aw_win and all(w["shares"] is None for w in aw_win):
+                shares = None
             recommends = (
                 sum(int(w["recommends"] or 0) for w in aw_win)
                 if acc["platform"] == "wechat_channels" else None
@@ -760,12 +791,16 @@ def matrix_dashboard_router(desk: EditorialDesk, account_dep, hq_admin_dep=None)
             p_views = sum(w["views"] for w in p_works)
             p_inter = sum(w["interactions"] for w in p_works)
             p_fans = sum(a["net_fans"] for a in p_accs)
+            counts = [a["followers_count"] for a in p_accs if a["followers_count"] is not None]
             p_meta = PLATFORM_META[p_code]
             platform_rows.append({
                 "platform": p_code,
                 "platform_label": p_meta["label"],
                 "color": p_meta["color"],
                 "account_count": len(p_accs),
+                "followers_count": sum(counts) if counts else None,
+                "followers_known_accounts": len(counts),
+                "followers_compared_accounts": sum(a["follower_snapshot_delta"] is not None for a in p_accs),
                 "video_posts": v_cnt,
                 "image_posts": i_cnt,
                 "total_posts": v_cnt + i_cnt,
@@ -1077,6 +1112,9 @@ def matrix_dashboard_router(desk: EditorialDesk, account_dep, hq_admin_dep=None)
                 return f"{val / 1e4:.1f}w"
             return f"{int(round(val)):,}"
 
+        def fmt_gain(n):
+            return ("+" if n >= 0 else "") + fmt_n(n)
+
         scope_name = scope["effective_org"] if scope["effective_org"] != "all" else "全国矩阵"
         lines = [
             "【MCN 矩阵经营数据简报】",
@@ -1098,7 +1136,7 @@ def matrix_dashboard_router(desk: EditorialDesk, account_dep, hq_admin_dep=None)
                 f"• 接入账号：{macro['total_accounts']} 个（正常活跃 {macro['active_accounts']} 个）",
                 *mcn_lines,
                 f"• 周期发布：{macro['total_posts']} 篇（视频 {macro['video_posts']} 条 / 图文 {macro['image_posts']} 篇）",
-                f"• 总流量：{fmt_n(macro['views'])} | 总互动：{fmt_n(macro['interactions'])} | 净增粉：+{fmt_n(macro['net_fans'])}",
+                f"• 总流量：{fmt_n(macro['views'])} | 总互动：{fmt_n(macro['interactions'])} | 净增粉：{fmt_gain(macro['net_fans'])}",
                 "",
             ])
 
@@ -1112,7 +1150,7 @@ def matrix_dashboard_router(desk: EditorialDesk, account_dep, hq_admin_dep=None)
                 o["inter"] += a["interactions"]
                 o["fans"] += a["net_fans"]
             for idx, o in enumerate(sorted(org_agg.values(), key=lambda x: -x["views"]), start=1):
-                lines.append(f"  {idx}. {o['org']}（{o['accs']}号）：流量 {fmt_n(o['views'])} | 互动 {fmt_n(o['inter'])} | 净增粉 +{fmt_n(o['fans'])}")
+                lines.append(f"  {idx}. {o['org']}（{o['accs']}号）：流量 {fmt_n(o['views'])} | 互动 {fmt_n(o['inter'])} | 净增粉 {fmt_gain(o['fans'])}")
             lines.append("")
 
         if "platform" in selected_dims:
@@ -1128,7 +1166,7 @@ def matrix_dashboard_router(desk: EditorialDesk, account_dep, hq_admin_dep=None)
             lines.append("④ 头部标杆账号 TOP3 & 异常预警")
             ranked_accs = sorted(acc_rows, key=lambda x: -x["views"])
             for idx, a in enumerate(ranked_accs[:3], start=1):
-                lines.append(f"  TOP{idx} {a['name']}（{a['org']}·{a['platform_label']}）：流量 {fmt_n(a['views'])} | 净增粉 +{fmt_n(a['net_fans'])}")
+                lines.append(f"  TOP{idx} {a['name']}（{a['org']}·{a['platform_label']}）：流量 {fmt_n(a['views'])} | 净增粉 {fmt_gain(a['net_fans'])}")
             alerts = [a for a in acc_rows if a["alert"]]
             if alerts:
                 alert_desc = "、".join(f"{a['name']}({a['org']}/{a['status']})" for a in alerts)

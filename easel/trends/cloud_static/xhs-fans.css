@@ -1,0 +1,33 @@
+:is(#xhs-fans-status, #channel-followers-status) { font-size: .84rem; line-height: 1.6; }
+:is(#xhs-fans-periods, #channel-followers-range) { display: flex; gap: 5px; }
+:is(#xhs-fans-periods, #channel-followers-range) button[aria-pressed="true"] { background: var(--accent); color: white; border-color: var(--accent); }
+:is(#xhs-fans-metrics, #channel-followers-metrics) { grid-template-columns: repeat(4, minmax(0,1fr)); font-variant-numeric: tabular-nums; }
+:is(#xhs-fans-metrics, #channel-followers-metrics, #kuaishou-summary) > div { background: #f2f7fa; border-radius: 10px; }
+:is(#xhs-fans-metrics, #channel-followers-metrics, #kuaishou-summary) > div:first-child { background: #e2f5f1; color: #005d62; }
+:is(#xhs-fans-metrics, #channel-followers-metrics) dd { font-size: clamp(.98rem, 2vw, 1.32rem); overflow-wrap: anywhere; }
+#xhs-fans-portrait { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 30px; }
+#xhs-fans-portrait h3 { font-size: .9rem; margin-bottom: 8px; }
+#xhs-fans-portrait p { font-size: .86rem; line-height: 1.65; }
+#xhs-fans-portrait .fans-distribution { grid-row: span 2; }
+.fans-share { display: grid; align-items: center; grid-template-columns: minmax(5em, auto) 1fr 4em; gap: 10px; margin: 6px 0; font-size: .84rem; }
+.fans-share > span:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+.fans-share > span:first-child { overflow-wrap: anywhere; }
+.fans-share > i { height: 7px; border-radius: 6px; background: #edf3f7; }
+.fans-share > i > i { display: block; height: 100%; border-radius: inherit; background: #258989; }
+:is(#xhs-fans-history, #channel-followers-history) { border-top: 1px solid var(--line); padding-top: 12px; margin-top: 16px; font-size: .88rem; }
+:is(#xhs-fans-history, #channel-followers-history) summary { cursor: pointer; color: var(--accent); }
+@media (max-width: 660px) {
+  :is(#xhs-fans-metrics, #channel-followers-metrics) { grid-template-columns: repeat(2, minmax(0,1fr)); }
+  #xhs-fans-portrait { grid-template-columns: 1fr; }
+}
+
+#channel-followers-chart svg { display: block; width: 100%; height: 116px; }
+.followers-axis { display: flex; justify-content: space-between; gap: 8px; color: var(--muted); font-size: .82rem; }
+
+#kuaishou-summary:not([hidden]) { grid-template-columns: repeat(6, minmax(0,1fr)); font-variant-numeric: tabular-nums; }
+#kuaishou-summary dd { overflow-wrap: anywhere; }
+@media (max-width: 940px) {
+  #kuaishou-summary:not([hidden]) { grid-template-columns: repeat(3, minmax(0,1fr)); }
+  #kuaishou-summary > div { padding: 10px 8px; }
+  #kuaishou-summary dt { font-size: .78rem; }
+}

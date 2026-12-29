@@ -29,7 +29,10 @@ from .hotspot_trends_api import hotspot_trends_api_router, parse_trends_api_toke
 from .llm_client import llm_config
 from .monitor import TrendMonitor, monitor_sources
 from .note_ingest import collector_router
+from .xhs_fans import collector_router as xhs_fans_collector_router
+from .kuaishou_ingest import collector_router as kuaishou_collector_router
 from .channels_ingest import collector_router as channels_collector_router
+from .channels_followers import collector_router as channels_followers_router
 from .douyin_ingest import collector_router as douyin_collector_router
 from .wechat_mcn_ingest import wechat_mcn_collector_router
 from .report import render_archived_markdown
@@ -320,7 +323,10 @@ def create_app(settings: CloudSettings | None = None, *, schedule: bool = True) 
     app.include_router(hotspot_trends_api_router(desk, settings.trends_api_token))
     app.include_router(desk_router(desk, read_machine, settings.team_owner_username))
     app.include_router(collector_router(desk, SESSION_COOKIE))
+    app.include_router(xhs_fans_collector_router(desk, SESSION_COOKIE))
+    app.include_router(kuaishou_collector_router(desk, SESSION_COOKIE))
     app.include_router(channels_collector_router(desk, SESSION_COOKIE))
+    app.include_router(channels_followers_router(desk, SESSION_COOKIE))
     app.include_router(douyin_collector_router(desk, SESSION_COOKIE))
     app.include_router(
         wechat_mcn_collector_router(

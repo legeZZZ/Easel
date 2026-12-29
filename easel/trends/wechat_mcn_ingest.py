@@ -1407,7 +1407,7 @@ def reconcile_wechat_mcn_matches(db: sqlite3.Connection, now_ts: float | None = 
         dict(r)
         for r in db.execute("""
             SELECT author_id, author_name, in_latest_roster, matched_account_id, match_method,
-                   match_conflict, latest_batch_id, followers_count, period_end_date
+                   match_conflict, latest_batch_id, followers_count, period_end_date, captured_at
             FROM desk_wechat_mcn_authors
             ORDER BY in_latest_roster DESC, author_id ASC
         """).fetchall()
@@ -1543,13 +1543,23 @@ def reconcile_wechat_mcn_matches(db: sqlite3.Connection, now_ts: float | None = 
         if next_acc_id is not None and m["in_latest_roster"] == 1 and has_real_stat_snapshot:
             fol_val = int(m["followers_count"])
             if has_follower_logs:
-                db.execute("""
+                # Re-matching a roster must not make an older report newer than a
+                # same-day homepage snapshot. Legacy undated reports only fill gaps.
+                try:
+                    sampled_at = datetime.fromisoformat((m["captured_at"] or "").replace("Z", "+00:00"))
+                    observed_at = sampled_at.timestamp() if sampled_at.tzinfo else 0
+                except ValueError:
+                    observed_at = 0
+                saved = db.execute("""
                     INSERT INTO desk_account_follower_logs(publishing_account_id, observed_day, followers_count, updated_at)
                     VALUES (?, ?, ?, ?)
                     ON CONFLICT(publishing_account_id, observed_day) DO UPDATE SET
                         followers_count = excluded.followers_count,
                         updated_at = excluded.updated_at
-                """, (next_acc_id, obs_day, fol_val, now))
+                    WHERE excluded.updated_at > desk_account_follower_logs.updated_at
+                """, (next_acc_id, obs_day, fol_val, observed_at)).rowcount
+                if not saved:
+                    continue
             prev_max_day = max_obs_by_acc.get(next_acc_id)
             cur_acc = acc_by_id.get(next_acc_id)
             if cur_acc is not None and (prev_max_day is None or obs_day >= prev_max_day or cur_acc["followers_count"] is None):
