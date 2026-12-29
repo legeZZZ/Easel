@@ -227,6 +227,67 @@ const xhsNotes = (() => {
     }
   }
 
+  async function loadOverview(active) {
+    const ks = active.platform === 'kuaishou';
+    $('profile-overview-title').textContent = ks ? '快手数据概览' : '抖音账号总览';
+    const periods = $('dy-periods'), cards = $('dy-metrics'), history = $('dy-history');
+    periods.replaceChildren();
+    cards.replaceChildren();
+    history.open = false;
+    history.hidden = true;
+    $('dy-overview').hidden = false;
+    status('dy-status', '正在读取账号总览…');
+    try {
+      const {items} = await api(active.path + '/' + active.platform + '-overviews');
+      if (active !== context) return;
+      if (!items.length) return status('dy-status', ks ? '在快手首页选择「数据概览」，再点击插件。' : '在抖音创作者首页选择「账号总览」，再点击插件。');
+      const keys = ['views','likes','net_fans','completion_pct','comments','shares'];
+      const labels = ks ? ['总粉丝','播放量','点赞量','净增粉丝','完播率','评论量','分享量'] : ['粉丝指数','总粉丝','播放量','主页访问量','作品点赞','作品分享','作品评论','净增粉丝'];
+      const names = ks ? {7:'近7天',30:'近30天',90:'近90天'} : {1:'昨日',7:'近7日',30:'近30日'};
+      const range = r => ks ? names[r.period_days] : r.start_date === r.end_date ? r.end_date : r.start_date + ' 至 ' + r.end_date;
+      const format = n => n == null ? '—' : typeof n === 'string' ? n : number.format(n);
+      const yesterday = (r,k) => {
+        const n = r.yesterday[k];
+        return n == null ? '' : '昨日 ' + (typeof n === 'number' && n >= 0 ? '+' : '') + format(n);
+      };
+      const values = r => ks ? [format(r.followers_count ?? r.followers_display), ...keys.map(k =>
+        format(r.metrics[k]) + (k === 'completion_pct' && r.metrics[k] != null ? '%' : ''))] : [r.fan_index,r.followers_count,r.metrics?.views,r.metrics?.profile_views,
+        r.metrics?.likes,r.metrics?.shares,r.metrics?.comments,r.metrics?.net_fans].map(n=>n == null ? '—' : number.format(n));
+      function show(days) {
+        const r = items.find(x=>x.period_days === days);
+        for (const b of periods.children) b.setAttribute('aria-pressed',String(+b.value === days));
+        status('dy-status', range(r) + ' · 采集于 ' + time(r.captured_at) +
+          (ks ? ' · 昨日数据单列，万、亿按快手原样展示。' :
+            (r.metrics ? '' : ' · 该周期暂无数据') + ' · 粉丝指数反映传播力，实际粉丝人数以平台明确显示的总数为准。'));
+        cards.replaceChildren();
+        values(r).forEach((v,i)=>{
+          const cell = el('div');
+          cell.append(el('dt',labels[i]),el('dd',v));
+          if (ks && i && yesterday(r,keys[i-1])) cell.append(el('small',yesterday(r,keys[i-1])));
+          cards.append(cell);
+        });
+      }
+      for (const days of Object.keys(names).map(Number)) {
+        const b = el('button',names[days],'quiet');
+        b.type = 'button';
+        b.value = days;
+        b.disabled = !items.some(x=>x.period_days === days);
+        b.onclick = ()=>show(days);
+        periods.append(b);
+      }
+      show(items[0].period_days);
+      const body = table($('dy-table'),['统计周期','采集时间',...labels]);
+      for (const r of items) {
+        const row = el('tr');
+        row.append(...[range(r),time(r.captured_at),...values(r).map((v,i)=>ks && i ? (v+' '+yesterday(r,keys[i-1])).trim() : v)].map(v=>el('td',v)));
+        body.append(row);
+      }
+      history.hidden = false;
+    } catch (err) {
+      if (active === context) status('dy-status',err.message,true);
+    }
+  }
+
   async function loadCreatorWorks(active, offset = 0) {
     const next = $('douyin-more');
     next.disabled = true;
@@ -449,6 +510,7 @@ const xhsNotes = (() => {
     $('publishing-detail-profile').hidden = true;
     $('xhs-account-data').hidden = true;
     $('douyin-account-data').hidden = true;
+    $('dy-overview').hidden = true;
     $('channel-followers').hidden = true;
     $('kuaishou-summary').hidden = true;
     $('kuaishou-summary').replaceChildren();
@@ -479,7 +541,7 @@ const xhsNotes = (() => {
           await Promise.all([loadCreatorWorks(active), loadChannelFollowers(active)]);
           return;
         }
-        return await loadCreatorWorks(active);
+        return await Promise.all([loadCreatorWorks(active), loadOverview(active)]);
       }
       status('publishing-detail-status', account.platform === 'xiaohongshu' ? '' : '该平台尚未接入作品同步。');
       if (account.platform !== 'xiaohongshu') return;

@@ -311,6 +311,24 @@ def publishing_accounts_router(desk: EditorialDesk, account) -> APIRouter:
             raise DeskError("找不到这个发布账号", 404)
         return {"account": serialize(row), "audience_tree": AUDIENCE_TREE, "is_owner": row["owner_id"] == actor["id"]}
 
+    @router.get("/{account_id}/kuaishou-overviews")
+    def kuaishou_overviews(account_id: PositiveId, actor: dict = Depends(account)):
+        detail = get_account(account_id, actor)
+        if detail["account"]["platform"] != "kuaishou":
+            raise DeskError("找不到这个快手账号", 404)
+        from .kuaishou_overview import history
+        with desk.archive.connect() as db:
+            return history(db, account_id)
+
+    @router.get("/{account_id}/douyin-overviews")
+    def douyin_overviews(account_id: PositiveId, actor: dict = Depends(account)):
+        detail = get_account(account_id, actor)
+        if detail["account"]["platform"] != "douyin":
+            raise DeskError("找不到这个抖音账号", 404)
+        from .douyin_overview import history
+        with desk.archive.connect() as db:
+            return history(db, account_id)
+
     @router.get("/{account_id}/douyin-works")
     def douyin_works(account_id: PositiveId, offset: Annotated[int, Field(ge=0, le=9223372036854775807)] = 0,
                      actor: dict = Depends(account)):

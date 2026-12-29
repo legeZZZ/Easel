@@ -139,3 +139,35 @@ def test_kuaishou_summary_counts_all_pages(team):
     last = hq.get(url+"?offset=30").json()
     assert last["next_offset"] is None
     assert len({w["note_id"] for w in first["items"]+last["items"]}) == 33
+
+
+def test_profile_overview(team):
+    from easel.trends.kuaishou_overview import UPLOAD_PATH as profile_path
+    _, hq, sh = team
+    data = batch()
+    aid = register(hq,"kuaishou","演示快手",platform_account=data["account_id"])
+    payload = {k:data[k] for k in ("schema_version","platform","batch_id","account_id","followers_count")}
+    payload.update(source="kuaishou_profile",captured_at=data["finished_at"],period_days=7,followers_display=None,
+                   metrics=dict(views="1万",likes=49,net_fans=12,completion_pct=15.6,comments=14,shares=1),
+                   yesterday=dict(views=8,likes=4,net_fans=-2,comments=1,shares=0))
+
+    def post(client, **change):
+        return client.post(profile_path,json={**payload,**change},headers={
+            "Origin":EXTENSION_ORIGIN,"Idempotency-Key":payload["batch_id"]})
+
+    assert post(sh).status_code == 409
+    assert post(hq,period_days=1).status_code == 422
+    assert post(hq,metrics={**payload["metrics"],"views":"坏数据"}).status_code == 422
+    assert post(hq).status_code == 201
+    assert post(hq).json()["duplicate"]
+    assert post(hq,followers_count=10).status_code == 409
+    for days in (30,90):
+        payload.update(batch_id=str(uuid4()),period_days=days,followers_count=None,followers_display="1.2万")
+        assert post(hq).status_code == 201
+    path = f"{BASE}/publishing-accounts/{aid}/kuaishou-overviews"
+    assert sh.get(path).status_code == 404
+    items = hq.get(path).json()["items"]
+    assert {r["period_days"] for r in items} == {7,30,90}
+    assert items[0]["metrics"]["views"] == "1万" and items[0]["yesterday"]["net_fans"] == -2
+    account = hq.get(BOARD).json()["by_account"][0]
+    assert account["followers_count"] == 13 and account["views"] == 0 and account["total_posts"] == 0
