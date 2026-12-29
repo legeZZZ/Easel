@@ -51,12 +51,12 @@ def snapshot_router(desk, session_cookie, path, model, save_snapshot):
         raw = bytearray()
         async for chunk in request.stream():
             if len(raw) + len(chunk) > 16384:
-                raise DeskError("关注人数超出大小限制", 413)
+                raise DeskError("上报内容超出大小限制", 413)
             raw.extend(chunk)
         try:
             data = model.model_validate_json(bytes(raw))
         except ValidationError:
-            raise DeskError("关注人数格式不正确，请刷新后重试", 422) from None
+            raise DeskError("上报数据格式不正确，请刷新后重试", 422) from None
         if key != str(data.batch_id):
             raise DeskError("提交编号与采集记录不一致", 422)
         result, created = await run_in_threadpool(save_snapshot, desk, actor, data)

@@ -18,8 +18,8 @@
   <script defer src="/static/hotspot-briefing.js?v=briefing-10"></script>
   <script defer src="/static/curated-topics.js?v=curated-1"></script>
   <script defer src="/static/matrix.js?v=rbac-1"></script>
-  <link rel="stylesheet" href="/static/xhs-fans.css?v=3">
-  <script defer src="/static/xhs-notes.js?v=ks-1"></script>
+  <link rel="stylesheet" href="/static/xhs-fans.css?v=4">
+  <script defer src="/static/xhs-notes.js?v=dy-1"></script>
   <script defer src="/static/lingxi-report.js?v=1"></script>
   <script defer src="/static/overview-boards.js?v=overview-boards-4"></script>
   <script defer src="/static/matrix-funnel.js?v=5"></script>
@@ -540,6 +540,14 @@
             <summary>查看采集记录</summary>
             <p>每天显示最后一次采集的总数。变化按上一个有记录的日期计算。</p>
             <div id="channel-followers-list" class="account-data-table" tabindex="0" aria-label="关注者历史记录"></div>
+          </details>
+        </section>
+        <section id="dy-overview" class="surface account-data-section" hidden>
+          <div class="account-section-head"><h2>抖音账号总览</h2><div id="dy-periods"></div></div>
+          <p id="dy-status" role="status"></p>
+          <dl class="account-summary" id="dy-metrics"></dl>
+          <details id="dy-history"><summary>查看历史周期</summary>
+            <div id="dy-table" class="account-data-table"></div>
           </details>
         </section>
         <section id="douyin-account-data" class="surface account-data-section" hidden>

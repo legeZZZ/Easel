@@ -33,6 +33,7 @@ from .xhs_fans import collector_router as xhs_fans_collector_router
 from .kuaishou_ingest import collector_router as kuaishou_collector_router
 from .channels_ingest import collector_router as channels_collector_router
 from .channels_followers import collector_router as channels_followers_router
+from .douyin_overview import collector_router as douyin_overview_router
 from .douyin_ingest import collector_router as douyin_collector_router
 from .wechat_mcn_ingest import wechat_mcn_collector_router
 from .report import render_archived_markdown
@@ -328,6 +329,7 @@ def create_app(settings: CloudSettings | None = None, *, schedule: bool = True) 
     app.include_router(channels_collector_router(desk, SESSION_COOKIE))
     app.include_router(channels_followers_router(desk, SESSION_COOKIE))
     app.include_router(douyin_collector_router(desk, SESSION_COOKIE))
+    app.include_router(douyin_overview_router(desk, SESSION_COOKIE))
     app.include_router(
         wechat_mcn_collector_router(
             desk,

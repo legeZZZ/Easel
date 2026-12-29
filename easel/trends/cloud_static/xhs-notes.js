@@ -227,6 +227,56 @@ const xhsNotes = (() => {
     }
   }
 
+  async function loadDouyin(active) {
+    const periods = $('dy-periods'), cards = $('dy-metrics'), history = $('dy-history');
+    periods.replaceChildren();
+    cards.replaceChildren();
+    history.open = false;
+    history.hidden = true;
+    $('dy-overview').hidden = false;
+    status('dy-status', '正在读取账号总览…');
+    try {
+      const {items} = await api(active.path + '/douyin-overviews');
+      if (active !== context) return;
+      if (!items.length) return status('dy-status', '在抖音创作者首页选择「账号总览」，再点击插件。');
+      const labels = ['粉丝指数','总粉丝','播放量','主页访问量','作品点赞','作品分享','作品评论','净增粉丝'];
+      const names = {1:'昨日',7:'近7日',30:'近30日'};
+      const range = r => r.start_date === r.end_date ? r.end_date : r.start_date + ' 至 ' + r.end_date;
+      const values = r => [r.fan_index,r.followers_count,r.metrics?.views,r.metrics?.profile_views,
+        r.metrics?.likes,r.metrics?.shares,r.metrics?.comments,r.metrics?.net_fans].map(n=>n == null ? '—' : number.format(n));
+      function show(days) {
+        const r = items.find(x=>x.period_days === days);
+        for (const b of periods.children) b.setAttribute('aria-pressed',String(+b.value === days));
+        status('dy-status', range(r) + ' · 采集于 ' + time(r.captured_at) +
+          (r.metrics ? '' : ' · 该周期暂无数据') + ' · 粉丝指数反映传播力，实际粉丝人数以平台明确显示的总数为准。');
+        cards.replaceChildren();
+        values(r).forEach((v,i)=>{
+          const cell = el('div');
+          cell.append(el('dt',labels[i]),el('dd',v));
+          cards.append(cell);
+        });
+      }
+      for (const days of [1,7,30]) {
+        const b = el('button',names[days],'quiet');
+        b.type = 'button';
+        b.value = days;
+        b.disabled = !items.some(x=>x.period_days === days);
+        b.onclick = ()=>show(days);
+        periods.append(b);
+      }
+      show(items[0].period_days);
+      const body = table($('dy-table'),['统计周期','采集时间',...labels]);
+      for (const r of items) {
+        const row = el('tr');
+        row.append(...[range(r),time(r.captured_at),...values(r)].map(v=>el('td',v)));
+        body.append(row);
+      }
+      history.hidden = false;
+    } catch (err) {
+      if (active === context) status('dy-status',err.message,true);
+    }
+  }
+
   async function loadCreatorWorks(active, offset = 0) {
     const next = $('douyin-more');
     next.disabled = true;
@@ -449,6 +499,7 @@ const xhsNotes = (() => {
     $('publishing-detail-profile').hidden = true;
     $('xhs-account-data').hidden = true;
     $('douyin-account-data').hidden = true;
+    $('dy-overview').hidden = true;
     $('channel-followers').hidden = true;
     $('kuaishou-summary').hidden = true;
     $('kuaishou-summary').replaceChildren();
@@ -479,6 +530,7 @@ const xhsNotes = (() => {
           await Promise.all([loadCreatorWorks(active), loadChannelFollowers(active)]);
           return;
         }
+        if (active.platform === 'douyin') return await Promise.all([loadCreatorWorks(active), loadDouyin(active)]);
         return await loadCreatorWorks(active);
       }
       status('publishing-detail-status', account.platform === 'xiaohongshu' ? '' : '该平台尚未接入作品同步。');
