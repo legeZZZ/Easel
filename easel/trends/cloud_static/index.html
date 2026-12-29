@@ -18,11 +18,12 @@
   <script defer src="/static/hotspot-briefing.js?v=briefing-10"></script>
   <script defer src="/static/curated-topics.js?v=curated-1"></script>
   <script defer src="/static/matrix.js?v=rbac-1"></script>
-  <script defer src="/static/xhs-notes.js?v=channels-2"></script>
+  <link rel="stylesheet" href="/static/xhs-fans.css?v=3">
+  <script defer src="/static/xhs-notes.js?v=ks-1"></script>
   <script defer src="/static/lingxi-report.js?v=1"></script>
   <script defer src="/static/overview-boards.js?v=overview-boards-4"></script>
-  <script defer src="/static/matrix-funnel.js?v=4"></script>
-  <script defer src="/static/enterprise-hub.js?v=enterprise-hub-9"></script>
+  <script defer src="/static/matrix-funnel.js?v=5"></script>
+  <script defer src="/static/enterprise-hub.js?v=enterprise-hub-11"></script>
   <script defer src="/static/persona-onboarding.js?v=3"></script>
   <script defer src="/static/agent-studio.js?v=agent-studio-17"></script>
   <script defer src="/static/publishing-accounts.js?v=persona-5"></script>
@@ -444,7 +445,7 @@
               </select>
             </label>
             <label>账号名称<input name="name" required maxlength="100" placeholder="平台上显示的昵称"></label>
-            <label>平台账号标识<input name="platform_account" maxlength="120" placeholder="抖音号、小红书号或视频号 ID"></label>
+            <label>平台账号标识<input name="platform_account" maxlength="120" placeholder="抖音号、小红书号、视频号 ID 或快手插件标识"></label>
             <label>主页分享链接<input name="profile_url" inputmode="url" maxlength="2400" placeholder="可直接粘贴 App 复制的分享内容"></label>
           </div>
           <p class="publishing-hint">平台账号标识和主页分享链接至少填一项，可同时填写。</p>
@@ -527,13 +528,42 @@
           <ul id="publishing-detail-audience" class="publishing-audience-tags" aria-label="目标人群" hidden></ul>
           <a id="publishing-detail-link" target="_blank" rel="noopener noreferrer" hidden>打开平台主页</a>
         </div>
+        <section id="channel-followers" class="surface account-data-section" hidden aria-labelledby="channel-followers-title">
+          <div class="account-section-head">
+            <h2 id="channel-followers-title">关注者数据</h2>
+            <div id="channel-followers-range" role="group" aria-label="关注者统计周期"></div>
+          </div>
+          <p id="channel-followers-status" role="status"></p>
+          <dl id="channel-followers-metrics" class="account-summary"></dl>
+          <div id="channel-followers-chart"></div>
+          <details id="channel-followers-history" hidden>
+            <summary>查看采集记录</summary>
+            <p>每天显示最后一次采集的总数。变化按上一个有记录的日期计算。</p>
+            <div id="channel-followers-list" class="account-data-table" tabindex="0" aria-label="关注者历史记录"></div>
+          </details>
+        </section>
         <section id="douyin-account-data" class="surface account-data-section" hidden>
           <h2>抖音同步作品</h2>
           <p id="douyin-summary" role="status"></p>
-          <div id="douyin-works" class="account-data-table"></div>
+          <dl id="kuaishou-summary" class="account-summary" aria-label="快手已同步公开作品汇总" hidden></dl>
+          <div id="douyin-works" class="account-data-table" tabindex="0" aria-label="同步作品明细"></div>
           <button id="douyin-more" type="button" class="quiet" hidden>加载更多作品</button>
         </section>
         <div id="xhs-account-data" hidden>
+          <section class="surface account-data-section" aria-labelledby="xhs-fans-title">
+            <div class="account-section-head">
+              <h2 id="xhs-fans-title">粉丝数据</h2>
+              <div id="xhs-fans-periods" role="group" aria-label="粉丝统计周期"></div>
+            </div>
+            <p id="xhs-fans-status" role="status"></p>
+            <dl id="xhs-fans-metrics" class="account-summary"></dl>
+            <div id="xhs-fans-portrait"></div>
+            <details id="xhs-fans-history" hidden>
+              <summary>查看历史记录</summary>
+              <p>每天各周期保留最后一次采集结果，最多显示 60 条。不同周期的数据有重叠，不能直接相加。</p>
+              <div id="xhs-fans-list" class="account-data-table" tabindex="0" aria-label="粉丝数据历史记录"></div>
+            </details>
+          </section>
           <dl id="xhs-account-summary" class="account-summary" aria-label="同步概览"></dl>
           <section id="xhs-account-trend" class="surface account-data-section" aria-labelledby="xhs-trend-title">
             <div class="account-section-head">

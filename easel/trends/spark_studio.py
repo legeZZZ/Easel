@@ -405,8 +405,8 @@ def spark_studio_router(desk: EditorialDesk, account_dep) -> APIRouter:
                 raise DeskError("找不到指定的小红书已同步笔记", 404)
             if int(nrow["owner_only"]) == 1:
                 raise DeskError("私密笔记不可关联至团队共享火种卡片", 403)
-        elif linked_work_uid.startswith(("dy:", "wx:")):
-            table = "desk_channels_notes" if linked_work_uid.startswith("wx:") else "desk_douyin_notes"
+        elif linked_work_uid.startswith(("dy:", "wx:", "ks:")):
+            table = {"dy": "desk_douyin_notes", "wx": "desk_channels_notes", "ks": "desk_kuaishou_notes"}[linked_work_uid[:2]]
             nrow = db.execute(
                 f"SELECT owner_only FROM {table} WHERE account_id=? AND note_id=?",
                 (linked_account_id, linked_work_uid[3:]),

@@ -29,6 +29,7 @@ from .matrix import AccountMatrix, matrix_router
 from .matrix_dashboard import matrix_dashboard_router
 from .matrix_funnel import matrix_funnel_router
 from .note_ingest import note_router
+from .xhs_fans import fans_router
 from .orgs import is_hq_actor, validate_org
 from .persona_onboarding import persona_onboarding_router
 from .platform_insights import platform_insights_router
@@ -471,6 +472,7 @@ def desk_router(desk: EditorialDesk, read_machine, team_owner_username: str = ""
     router.include_router(matrix_router(matrix, admin_actor, hq_admin_actor, read_machine))
     router.include_router(publishing_accounts_router(desk, account))
     router.include_router(note_router(desk, account))
+    router.include_router(fans_router(desk, account))
     router.include_router(accounts_overview_router(desk, admin_actor))
     router.include_router(hotspot_briefing_router(desk, admin_actor))
     router.include_router(curated_topics_router(desk, admin_actor, team_owner))

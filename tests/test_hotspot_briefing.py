@@ -385,7 +385,7 @@ class HotspotBriefingTests(unittest.TestCase):
         self.assertIn("hotspot-briefing.css?v=briefing-10", html_text)
         self.assertIn("curated-topics.js?v=curated-1", html_text)
         self.assertIn("curated-topics.css?v=curated-1", html_text)
-        self.assertIn("dashboard.js?v=briefing-9", html_text)
+        self.assertIn("dashboard.js?v=briefing-10", html_text)
         self.assertIn('id="briefing-kind-switch"', html_text)
         self.assertIn('id="briefing-mini-chart"', html_text)
         self.assertNotIn('id="trend-disclosure"', html_text)

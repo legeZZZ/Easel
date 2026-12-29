@@ -1,4 +1,4 @@
-"""Current-page collection shared by the Douyin and Channels adapters."""
+"""Current-page collection shared by the Douyin, Kuaishou and Channels adapters."""
 from __future__ import annotations
 
 import hashlib
@@ -14,7 +14,7 @@ from .desk import DeskError
 from .note_ingest import EXTENSION_ORIGIN, json_text, receipts, utc
 
 # Only these fixed table names are interpolated into SQL.
-TABLES = {"douyin": "desk_douyin", "wechat_channels": "desk_channels"}
+TABLES = {"douyin": "desk_douyin", "wechat_channels": "desk_channels", "kuaishou": "desk_kuaishou"}
 MAX_BYTES = 2 * 1024 * 1024
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS {prefix}_bindings (
@@ -45,7 +45,7 @@ def display_title(title, platform):
     return title[:20] if platform == "douyin" else title
 
 
-def store_batch(desk, owner_id, batch, request_hash, match_account):
+def store_batch(desk, owner_id, batch, request_hash, match_account, on_store=None):
     prefix = TABLES[batch.platform]
     batch_id = str(batch.batch_id)
     now = time.time()
@@ -56,6 +56,8 @@ def store_batch(desk, owner_id, batch, request_hash, match_account):
             if prior["account_id"] != account_id or prior["payload_hash"] != request_hash:
                 raise DeskError("同一批次已对应另一份采集数据", 409)
             return receipts(batch_id, prior["accepted_count"]), False
+        if on_store:
+            on_store(db, account_id, batch, now)
         db.execute(f"INSERT INTO {prefix}_bindings VALUES (?,?,?,?) ON CONFLICT(account_id) DO NOTHING",
                    (account_id, batch.account_id, batch.account_profile_id, now))
         db.execute(f"INSERT INTO {prefix}_batches VALUES (?,?,?,?,?,?)",
@@ -80,19 +82,22 @@ def store_batch(desk, owner_id, batch, request_hash, match_account):
 def visible_works(db, account_id, is_owner, offset, platform):
     prefix = TABLES[platform]
     from .note_ingest import sync_time
+    order = "julianday(json_extract(o.payload,'$.published_at'))" if platform == "kuaishou" else "b.received_at"
     rows = db.execute(f"""
         SELECT n.note_id,n.owner_only,o.payload,b.received_at,COUNT(*) OVER() AS total
         FROM {prefix}_notes n
         JOIN {prefix}_observations o ON o.batch_id=n.latest_batch_id AND o.note_id=n.note_id
         JOIN {prefix}_batches b ON b.batch_id=o.batch_id
         WHERE n.account_id=? AND (? OR n.owner_only=0)
-        ORDER BY b.received_at DESC,n.note_id DESC LIMIT 31 OFFSET ?
+        ORDER BY {order} DESC,n.note_id DESC LIMIT 31 OFFSET ?
     """, (account_id, is_owner, offset)).fetchall()
     items = []
     for row in rows[:30]:
         note = json.loads(row["payload"])
         if platform == "wechat_channels":
             note["metrics"]["recommends"] = note.get("recommends")
+        if platform == "kuaishou":
+            note["metrics"].update(completion_rate_pct=note["completion_rate_pct"], boost_views=note["boost_views"])
         items.append({"note_id": row["note_id"], "title": display_title(note["title"], platform), "metrics": note["metrics"],
                       "published_at": note["published_at"], "received_at": sync_time(row["received_at"]),
                       "owner_only": bool(row["owner_only"])})
@@ -123,11 +128,11 @@ def matrix_rows(db, account_id, is_owner, platform):
                        "shares": m["shares"], "followers_gained": m["followers_gained"],
                        "avg_watch_sec": m["average_view_seconds"],
                        "ctr_pct": m["cover_click_rate"] * 100 if m["cover_click_rate"] is not None else None,
-                       "completion_rate_pct": None, "five_sec_rate_pct": None, "recommends": note.get("recommends")})
+                       "completion_rate_pct": note.get("completion_rate_pct"), "five_sec_rate_pct": None, "recommends": note.get("recommends")})
     return result, known
 
 
-def collector_router(desk, session_cookie, path, platform, label, model, match_account):
+def collector_router(desk, session_cookie, path, platform, label, model, match_account, on_store=None):
     with desk.archive.connect() as db:
         db.executescript(SCHEMA.format(prefix=TABLES[platform]))
     router = APIRouter()
@@ -152,7 +157,9 @@ def collector_router(desk, session_cookie, path, platform, label, model, match_a
         if key != str(batch.batch_id):
             raise DeskError("幂等键与采集批次编号不一致", 422)
         digest = hashlib.sha256(json_text(batch.model_dump(mode="json")).encode()).hexdigest()
-        receipt, created = await run_in_threadpool(store_batch, desk, actor["id"], batch, digest, match_account)
+        receipt, created = await run_in_threadpool(store_batch, desk, actor["id"], batch, digest, match_account, on_store)
+        if platform == "kuaishou":
+            receipt["followers_count"] = batch.followers_count
         if not created:
             response.status_code = 200
         return receipt

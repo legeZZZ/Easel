@@ -321,6 +321,30 @@ def publishing_accounts_router(desk: EditorialDesk, account) -> APIRouter:
         with desk.archive.connect() as db:
             return visible_works(db, account_id, detail["is_owner"], offset)
 
+    @router.get("/{account_id}/kuaishou-works")
+    def kuaishou_works(account_id: PositiveId, offset: Annotated[int, Field(ge=0, le=9223372036854775807)] = 0,
+                       actor: dict = Depends(account)):
+        detail = get_account(account_id, actor)
+        if detail["account"]["platform"] != "kuaishou":
+            raise DeskError("找不到这个快手账号", 404)
+        from .creator_ingest import visible_works
+        from .kuaishou_ingest import summary
+        with desk.archive.connect() as db:
+            result = visible_works(db, account_id, detail["is_owner"], offset, "kuaishou")
+            if not offset:
+                result["summary"] = summary(db, account_id)
+            result["followers_count"] = detail["account"]["followers_count"]
+            return result
+
+    @router.get("/{account_id}/channels-followers")
+    def channels_followers(account_id: PositiveId, actor: dict = Depends(account)):
+        detail = get_account(account_id, actor)
+        if detail["account"]["platform"] != "wechat_channels":
+            raise DeskError("找不到这个视频号账号", 404)
+        from .channels_followers import history
+        with desk.archive.connect() as db:
+            return history(db, account_id)
+
     @router.get("/{account_id}/channels-works")
     def channels_works(account_id: PositiveId, offset: Annotated[int, Field(ge=0, le=9223372036854775807)] = 0,
                      actor: dict = Depends(account)):
@@ -375,6 +399,13 @@ def publishing_accounts_router(desk: EditorialDesk, account) -> APIRouter:
                         followers_count=?,updated_at=?,revision=revision+1
                         WHERE id=? AND owner_id=?
                 """, (*data.values(), audience, new_org, new_fol, edit_now, account_id, actor["id"]))
+                if data.platform == current["platform"] == "kuaishou" and data.platform_account:
+                    # A changed nickname/avatar can require the owner to explicitly
+                    # replace a generated registration code on the same desk record.
+                    db.execute("""
+                        UPDATE desk_kuaishou_bindings SET source_account_id=?,bound_at=?
+                        WHERE account_id=? AND source_account_id GLOB 'ks_*' AND source_account_id<>?
+                    """, (data.platform_account, edit_now, account_id, data.platform_account))
                 if new_org and new_org != (current["org"] or "总部"):
                     tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
                     if "desk_agent_posts" in tables:
