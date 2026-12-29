@@ -81,23 +81,23 @@ class PersonaOnboardingSingularityTests(unittest.TestCase):
 
         self.assertEqual(cat["actor_org"], "深圳")
         self.assertIn("深圳", cat["recommended_cities"])
-        self.assertEqual(len(cat["mother_tracks"]), 16)
-        self.assertEqual(len(cat["sample_cards"]), 52)
+        self.assertEqual(len(cat["doors"]), 6)
+        self.assertEqual(len(cat["mother_tracks"]), 27)
+        self.assertEqual(len(cat["sample_cards"]), 90)
         self.assertGreaterEqual(len(cat["career_lenses"]), 25)
         self.assertEqual(len(cat["voice_skeletons"]), 8)
         self.assertGreaterEqual(len(cat["question_tree"]), 4)
 
         female_cards = [c for c in cat["sample_cards"] if c["gender"] == "female"]
         male_cards = [c for c in cat["sample_cards"] if c["gender"] == "male"]
-        self.assertEqual(len(female_cards), 30)
+        self.assertEqual(len(female_cards), 68)
         self.assertEqual(len(male_cards), 22)
 
-        # Verify business conversion focus: >=80% near-insurance or near-disease/checkup/care
-        high_conv_cards = [
-            c for c in cat["sample_cards"]
-            if not c["quadrant"].startswith("Q4_")
-        ]
-        self.assertGreaterEqual(len(high_conv_cards) / len(cat["sample_cards"]), 0.80)
+        # Verify full 15-sector Big Health coverage & >=550 search keywords across the 90 cards
+        unique_sectors = {c.get("sector_label") for c in cat["sample_cards"] if c.get("sector_label")}
+        self.assertEqual(len(unique_sectors), 15)
+        unique_search_kws = {kw for c in cat["sample_cards"] for kw in (c.get("search_keywords") or [])}
+        self.assertGreaterEqual(len(unique_search_kws), 550)
 
         # Bind q2_f_tax_pension_calculator in Shenzhen and verify org_usage_count increments in Shenzhen but NOT in Shanghai
         target_card_id = "q2_f_tax_pension_calculator"
@@ -565,9 +565,9 @@ class PersonaOnboardingSingularityTests(unittest.TestCase):
         self.assertEqual(hot_import_resp.status_code, 200, hot_import_resp.text)
         self.assertEqual(hot_import_resp.json()["imported_count"], 1)
 
-        # Catalog immediately reflects 53 active sample cards without restart!
+        # Catalog immediately reflects 91 active sample cards without restart!
         cat_53 = sz_owner.get("/api/v1/desk/persona-onboarding/catalog").json()
-        self.assertEqual(cat_53["evidence_stats"]["active_sample_cards_count"], 53)
+        self.assertEqual(cat_53["evidence_stats"]["active_sample_cards_count"], 91)
 
         # Bind an account to ip_53_hot_huiminbao, then archive it, and verify existing account snapshot is unbroken!
         pub2 = self._create_pub_account(sz_owner, "深圳阿哲测评", "sz_hot_53")
@@ -605,7 +605,7 @@ class PersonaOnboardingSingularityTests(unittest.TestCase):
         self.assertEqual(arch_resp.status_code, 200, arch_resp.text)
 
         cat_after_arch = sz_owner.get("/api/v1/desk/persona-onboarding/catalog").json()
-        self.assertEqual(cat_after_arch["evidence_stats"]["active_sample_cards_count"], 52)
+        self.assertEqual(cat_after_arch["evidence_stats"]["active_sample_cards_count"], 90)
 
         # Existing bound account still resolves full gene creative overrides!
         ov2 = resolve_account_gene_creative_overrides(self.desk, pub2["id"])
@@ -725,10 +725,37 @@ class PersonaOnboardingSingularityTests(unittest.TestCase):
             for fld in ("short_label", "label", "evidence_summary"):
                 self.assertIsNone(jargon_re.search(mt.get(fld, "")), mt)
 
+        for dr in cat.get("doors") or []:
+            for fld in ("label", "badge", "exposed_keywords"):
+                blob = json.dumps(dr.get(fld), ensure_ascii=False)
+                self.assertIsNone(jargon_re.search(blob), f"door.{fld}: {blob}")
+
         for sc in cat["sample_cards"]:
-            for fld in ("style_tag", "voice_tag", "positioning", "bio_lines", "hotspot_demos", "benchmark_refs"):
+            for fld in ("style_tag", "one_liner", "voice_tag", "positioning", "bio_lines", "hotspot_demos", "benchmark_refs"):
                 blob = json.dumps(sc.get(fld), ensure_ascii=False)
                 self.assertIsNone(jargon_re.search(blob), f"{sc['id']}.{fld}: {blob}")
+
+        # Scan frontend persona-onboarding.js user-facing literals as well
+        fe_js_path = Path(__file__).resolve().parents[1] / "easel" / "trends" / "cloud_static" / "persona-onboarding.js"
+        fe_js = fe_js_path.read_text(encoding="utf-8")
+        self.assertIsNone(jargon_re.search(fe_js), "Forbidden internal jargon leaked into persona-onboarding.js")
+
+        # Verify custom_experience weaves into card_fission assembly cleanly without jargon
+        asm_custom = agent.post(
+            "/api/v1/desk/persona-onboarding/assemble",
+            json={
+                "mode": "card_fission",
+                "sample_card_id": "bh08_f_diabetes_full_meal",
+                "gender": "female",
+                "voice_skeleton_id": "温和定心派",
+                "city_anchor": "广州",
+                "nickname_seed": "陈姐",
+                "custom_experience": "陪老爸吃饱控糖5年",
+                "confirmed_real_experience": True,
+            },
+        ).json()
+        self.assertEqual(len(asm_custom["candidates"]), 3)
+        self.assertIn("陪老爸吃饱控糖5年", asm_custom["candidates"][0]["positioning"])
 
         asm = agent.post(
             "/api/v1/desk/persona-onboarding/assemble",

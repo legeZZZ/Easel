@@ -2,9 +2,78 @@
 
 const personaOnboarding = (() => {
   const baseEndpoint = '/desk/persona-onboarding';
+  const pubEndpoint = '/desk/publishing-accounts';
+  const platformNames = {
+    xiaohongshu: '小红书',
+    wechat_channels: '微信视频号',
+    douyin: '抖音',
+    kuaishou: '快手',
+  };
+
+  const LIFE_CHOICES = [
+    { key: '年轻上班族', label: '💼 年轻上班族（20-32岁打拼）' },
+    { key: '宝妈奶爸', label: '👶 宝妈 / 奶爸（重心在孩子）' },
+    { key: '上有老下有小', label: '🏠 上有老下有小（全家都要顾）' },
+    { key: '常操心爸妈', label: '🧓 常操心退休爸妈健康' },
+    { key: '熟龄', label: '🌷 45岁+ 自在熟龄生活' },
+  ];
+
+  const SKILL_CHOICES = [
+    { key: '爱做饭研究吃', label: '🍳 爱买菜做饭研究吃' },
+    { key: '调理过小毛病', label: '🌿 自己或家人调理过小毛病' },
+    { key: '爱算账', label: '🧮 爱算账 / 做过财务人事懂政策' },
+    { key: '医疗药店健康', label: '🩺 干过医院药店或健康保障服务' },
+    { key: '理科较真', label: '🔬 买东西爱看配料成分与细则' },
+    { key: '零基础好开口', label: '✨ 零基础，想找最简单好开口的' },
+  ];
+
+  const TONE_CHOICES = [
+    { label: '📝 直接给步骤清单', desc: '一步二步列清楚，大家照着抄就行', voiceId: '红圈保姆派', match: '直接给清单' },
+    { label: '🌿 温和像自家人', desc: '不吓唬人不制造焦虑，像自家姐弟慢慢聊', voiceId: '温和定心派', match: '温和像家人' },
+    { label: '📊 帮人算账省钱', desc: '不划算的先劝别花冤枉钱，只挑实在的', voiceId: '劝退算账派', match: '算账帮省钱' },
+    { label: '🔍 较真帮人避坑', desc: '专扒网上传言和容易踩的小坑，只留真管用的', voiceId: '较真辟谣派', match: '较真拆套路' },
+  ];
+
+  const AD_TRAP_WORDS = ['益生菌', '鱼油', '辅酶', '蛋白粉', '保健品', '氨糖', '意外险', '宝宝保险', '百万医疗', '重疾险'];
+
   let catalogCache = null;
   let pendingAccountBindPayload = null;
-  let modalEl = null;
+  let activePageOpened = false;
+  let studioReturnCallback = null;
+
+  const ws = {
+    step: 1,
+    entryMode: 'topic', // 'topic' | 'role'
+    queryText: '',
+    roleLife: '上有老下有小',
+    roleSkill: '爱做饭研究吃',
+    matchedCards: [],
+    matchSummary: '',
+    trapNotice: '',
+    batchIdx: 0,
+    selectedCard: null,
+    voiceId: '温和定心派',
+    gender: 'female',
+    city: '',
+    callName: '',
+    customExp: '',
+    saltOffset: 0,
+    candidates: [],
+    selectedCandIdx: 0,
+    editedBio: '',
+    editedPos: '',
+    pickedNick: '',
+    newPlatform: 'xiaohongshu',
+    newPlatformAccount: '',
+    targetAccountId: '', // '' means create a brand-new account!
+    myAccounts: [],
+    busy: false,
+    statusText: '',
+    statusErr: false,
+    catalogModalOpen: false,
+    catalogDoorFilter: 'ALL',
+    importModalOpen: false,
+  };
 
   async function copyTextSafe(text, btn, okLabel = '✅ 已复制') {
     const orig = btn.textContent;
@@ -29,12 +98,19 @@ const personaOnboarding = (() => {
     }
   }
 
-  async function fetchCatalog(accountId = null, force = false) {
-    if (!force && catalogCache && !accountId) return catalogCache;
-    const qs = accountId ? `?account_id=${encodeURIComponent(accountId)}` : '';
-    const data = await api(`${baseEndpoint}/catalog${qs}`);
-    if (!accountId) catalogCache = data;
-    return data;
+  async function fetchCatalog(force = false) {
+    if (!force && catalogCache) return catalogCache;
+    catalogCache = await api(`${baseEndpoint}/catalog`);
+    return catalogCache;
+  }
+
+  async function fetchWritableAccounts() {
+    try {
+      const res = await api(`${pubEndpoint}?scope=mine`);
+      ws.myAccounts = Array.isArray(res.items) ? res.items : [];
+    } catch {
+      ws.myAccounts = [];
+    }
   }
 
   function clearPendingBind() {
@@ -55,805 +131,979 @@ const personaOnboarding = (() => {
     return res;
   }
 
-  function mountWorkshop(container, options = {}) {
-    const {
-      accountId = null,
-      initialName = '',
-      modeContext = 'embedded_form', // 'embedded_form' | 'standalone_modal'
-      onSelectIntoForm = null,
-      onAppliedImmediate = null,
-    } = options;
+  function scoreCard(card, rawQuery, preferDoorId = '') {
+    const q = (rawQuery || '').trim().toLowerCase();
+    if (!q) return 0;
+    const kws = Array.isArray(card.search_keywords) ? card.search_keywords : [];
+    const demos = (card.hotspot_demos || []).map(d => `${d.hotspot || ''} ${d.demo_title || ''}`);
+    const hay = [
+      card.style_tag || '',
+      card.one_liner || '',
+      card.positioning || '',
+      card.sector_label || '',
+      card.life_stage_tag || '',
+      card.skill_tag || '',
+      ...kws,
+      ...demos,
+    ].join(' ').toLowerCase();
 
-    container.replaceChildren();
-    const root = el('div', undefined, 'po-workshop-box');
-    const statusLine = el('p', '正在加载人设选项…', 'publishing-hint');
-    root.append(statusLine);
-    container.append(root);
+    let s = preferDoorId && card.door_id === preferDoorId ? 5 : 0;
+    if (hay.includes(q)) s += 30;
+    for (const kw of kws) {
+      const kl = String(kw || '').toLowerCase();
+      if (kl && (q.includes(kl) || kl.includes(q))) s += 22;
+    }
+    const cleanChars = q.replace(/[\s，。！？、,.!?]/g, '');
+    const stopBigrams = new Set(['我是', '我想', '平时', '可以', '怎么', '什么', '想聊', '顺便', '做个', '账号']);
+    for (let i = 0; i < cleanChars.length - 1; i++) {
+      const bg = cleanChars.slice(i, i + 2);
+      if (!stopBigrams.has(bg) && hay.includes(bg)) s += 4;
+    }
+    if (/宝妈|带娃|孩子|二胎|宝宝/.test(q) && /宝妈|孩子|娃|辅食|少儿/.test(hay)) s += 8;
+    if (/老爸|爸妈|父母|老人|奶奶|爷爷/.test(q) && /爸妈|父母|老人|长辈|慢病/.test(hay)) s += 8;
+    if (/护士|医院|药店|药房/.test(q) && /药|医院|陪诊|护理/.test(hay)) s += 12;
+    if (/财务|会计|算账|人事|hr/.test(q) && /财务|算账|人事|退税|社保/.test(hay)) s += 12;
+    return s;
+  }
 
-    const uiState = {
-      tab: 'questionnaire', // 'questionnaire' | 'card_fission'
-      gender: 'female',
-      lifeStageId: 'sandwich_pillar_32_46',
-      quadrantId: 'Q2_医保个税养老算账',
-      motherTrackId: '2A_tax_pension',
-      careerLensId: 'finance_acc',
-      showAllCareers: false,
-      voiceSkeletonId: '劝退算账派',
-      cityAnchor: '',
-      nicknameSeed: (initialName || '').slice(0, 6),
-      confirmedRealExp: false,
-      cardFilterGender: 'all',
-      cardFilterQuadrant: 'all',
-      selectedCardId: '',
-      candidates: [],
-      selectedCandIdx: 0,
-      editedBio: '',
-      editedPos: '',
-      pickedNick: '',
-      busy: false,
-      showAdminImport: false,
-    };
+  function applyCardDefaults(card) {
+    ws.selectedCard = card;
+    ws.gender = card.gender === 'male' ? 'male' : 'female';
+    const matchedTone = TONE_CHOICES.find(t => t.match === card.voice_tag || t.voiceId === card.default_voice_skeleton_id);
+    ws.voiceId = matchedTone ? matchedTone.voiceId : (card.default_voice_skeleton_id || '温和定心派');
+  }
 
-    let cat = null;
+  function runSearchMatch(queryStr, preferDoorId = '') {
+    if (!catalogCache) return;
+    const q = (queryStr || '').trim();
+    if (!q) return;
+    ws.queryText = q;
+    const allCards = catalogCache.sample_cards || [];
+    const scored = allCards
+      .map(c => ({ c, s: scoreCard(c, q, preferDoorId) }))
+      .sort((a, b) => b.s - a.s || (a.c.org_usage_count || 0) - (b.c.org_usage_count || 0));
 
-    function currentRequiresRealExp() {
-      if (!cat) return false;
-      if (uiState.tab === 'card_fission') {
-        const sc = (cat.sample_cards || []).find(c => c.id === uiState.selectedCardId);
-        const st = (cat.life_stages || []).find(s => s.id === uiState.lifeStageId);
-        const cr = (cat.career_lenses || []).find(c => c.id === uiState.careerLensId);
-        return Boolean(sc?.requires_real_experience || st?.requires_real_experience || cr?.requires_real_experience);
-      }
-      const st = (cat.life_stages || []).find(s => s.id === uiState.lifeStageId);
-      const mt = (cat.mother_tracks || []).find(m => m.id === uiState.motherTrackId);
-      const cr = (cat.career_lenses || []).find(c => c.id === uiState.careerLensId);
-      return Boolean(st?.requires_real_experience || mt?.requires_real_experience || cr?.requires_real_experience);
+    let hits = scored.filter(x => x.s >= 8).map(x => x.c);
+    if (hits.length < 4) {
+      const fallbackDoor = (scored[0] && scored[0].c.door_id) || 'D1_meal_gut_metabolic';
+      const extra = allCards.filter(c => c.door_id === fallbackDoor && !hits.some(h => h.id === c.id));
+      hits = hits.concat(extra);
+    }
+    ws.matchedCards = hits.slice(0, 16);
+    ws.batchIdx = 0;
+    ws.matchSummary = `按「${q}」为你挑出最贴近的参考人设（每次看 4 张，点选一张直接下一步）`;
+    if (q.length >= 6 && /我|以前|当过|干过|自家|老公|老爸|老妈|孩子/.test(q) && !ws.customExp) {
+      ws.customExp = q;
+    }
+    const trap = AD_TRAP_WORDS.find(w => q.includes(w));
+    ws.trapNotice = trap
+      ? `💡 温馨提示：直接发「${trap}」单品推销，前排大多是品牌花钱投的商业广告，新号很难拿流量。下面已帮你匹配更容易涨粉的【成分避坑 / 日常调养 / 替自家人省钱算账】方向！`
+      : '';
+    ws.step = 2;
+    ws.statusText = '';
+    renderStandalonePage();
+  }
+
+  function runDoorMatch(door) {
+    if (!catalogCache) return;
+    const allCards = catalogCache.sample_cards || [];
+    const pool = allCards
+      .filter(c => c.door_id === door.id)
+      .sort((a, b) => (a.org_usage_count || 0) - (b.org_usage_count || 0));
+    ws.matchedCards = pool.length ? pool : allCards.slice(0, 12);
+    ws.batchIdx = 0;
+    ws.trapNotice = '';
+    ws.matchSummary = `已选「${door.label}」，优先把同城同事较少选过的人设排在前面`;
+    ws.step = 2;
+    ws.statusText = '';
+    renderStandalonePage();
+  }
+
+  function runIdentityMatch() {
+    if (!catalogCache) return;
+    const allCards = catalogCache.sample_cards || [];
+    const scored = allCards.map(c => {
+      let s = 0;
+      const lifeBlob = `${c.life_stage_tag || ''} ${c.life_stage || ''}`;
+      const skillBlob = `${c.skill_tag || ''} ${c.voice_tag || ''}`;
+      if (lifeBlob.includes(ws.roleLife)) s += 16;
+      if (ws.roleSkill === '爱算账' && /算账|财务|人事|政策|做表/.test(skillBlob)) s += 16;
+      else if (ws.roleSkill === '医疗药店健康' && /医疗|药店|健康|护理|保障/.test(skillBlob)) s += 16;
+      else if (skillBlob.includes(ws.roleSkill.slice(0, 3))) s += 16;
+      s -= Math.min(6, (c.org_usage_count || 0) * 2);
+      return { c, s };
+    }).sort((a, b) => b.s - a.s);
+
+    ws.matchedCards = scored.slice(0, 12).map(x => x.c);
+    ws.batchIdx = 0;
+    ws.trapNotice = '';
+    ws.matchSummary = '按你的生活状态与顺手特长，跨 15 个健康领域挑出最容易起步的人设';
+    ws.step = 2;
+    ws.statusText = '';
+    renderStandalonePage();
+  }
+
+  async function requestGenerateCandidates() {
+    if (!ws.selectedCard || ws.busy) return;
+    ws.busy = true;
+    ws.statusErr = false;
+    ws.statusText = '⏳ 正在结合你的情况写 3 套不重样的人设（约 6 秒）…';
+    renderStandalonePage();
+    try {
+      const payload = {
+        mode: 'card_fission',
+        account_id: ws.targetAccountId ? Number(ws.targetAccountId) : null,
+        sample_card_id: ws.selectedCard.id,
+        gender: ws.gender,
+        life_stage_id: ws.selectedCard.default_life_stage_id || 'sandwich_pillar_32_46',
+        career_lens_id: ws.selectedCard.default_career_lens_id || 'family_steward',
+        voice_skeleton_id: ws.voiceId || '温和定心派',
+        city_anchor: (ws.city || '').trim(),
+        nickname_seed: (ws.callName || '').trim(),
+        custom_experience: (ws.customExp || '').trim(),
+        salt_offset: ws.saltOffset,
+        confirmed_real_experience: true,
+      };
+      const res = await api(`${baseEndpoint}/assemble`, 'POST', payload);
+      ws.candidates = Array.isArray(res.candidates) ? res.candidates : [];
+      if (!ws.candidates.length) throw new Error('未能生成候选方案，请重试');
+      pickSchemeIndex(0);
+      ws.step = 4;
+      ws.statusText = '';
+    } catch (err) {
+      ws.statusErr = true;
+      ws.statusText = err.message || '生成失败，请稍后重试';
+    } finally {
+      ws.busy = false;
+      renderStandalonePage();
+    }
+  }
+
+  function pickSchemeIndex(idx) {
+    ws.selectedCandIdx = idx;
+    const cand = ws.candidates[idx];
+    if (!cand) return;
+    ws.editedBio = cand.bio_suggestion || '';
+    ws.editedPos = cand.positioning || '';
+    const existingAcc = ws.myAccounts.find(a => String(a.id) === String(ws.targetAccountId));
+    ws.pickedNick = (cand.nickname_suggestions && cand.nickname_suggestions[0]) || (existingAcc ? existingAcc.name : '');
+  }
+
+  async function saveAndGoCreatePost() {
+    const cand = ws.candidates[ws.selectedCandIdx];
+    if (!cand || ws.busy) return;
+    const finalName = (ws.pickedNick || '').trim();
+    const finalPos = (ws.editedPos || cand.positioning || '').trim();
+    const finalBio = (ws.editedBio || cand.bio_suggestion || '').trim();
+    if (!finalName) {
+      ws.statusErr = true;
+      ws.statusText = '请先填一个账号名字（也可以直接点上面的推荐名字）';
+      renderStandalonePage();
+      return;
+    }
+    if (finalPos.length < 12) {
+      ws.statusErr = true;
+      ws.statusText = '写稿人设说明至少需要写一句 12 字以上的完整介绍';
+      renderStandalonePage();
+      return;
     }
 
-    function selectCandidate(idx) {
-      uiState.selectedCandIdx = idx;
-      const cand = uiState.candidates[idx];
-      if (!cand) return;
-      uiState.editedBio = cand.bio_suggestion || '';
-      uiState.editedPos = cand.positioning || '';
-      uiState.pickedNick = (cand.nickname_suggestions && cand.nickname_suggestions[0]) || '';
-      if (modeContext === 'embedded_form') {
-        syncEmbeddedSelection(cand, false);
-      }
-    }
+    ws.busy = true;
+    ws.statusErr = false;
+    ws.statusText = '⏳ 正在保存账号与专属人设…';
+    renderStandalonePage();
 
-    function buildApplyPayloadFromCurrent(cand) {
-      return {
-        source_mode: uiState.tab,
+    try {
+      let pubAccId = ws.targetAccountId ? Number(ws.targetAccountId) : null;
+      if (!pubAccId) {
+        const platCode = (ws.newPlatformAccount || '').trim() ||
+          `待填号_${(state.user && state.user.id) || 'u'}_${Date.now().toString(36).slice(-5)}`;
+        const created = await api(pubEndpoint, 'POST', {
+          platform: ws.newPlatform || 'xiaohongshu',
+          name: finalName,
+          platform_account: platCode,
+          profile_url: '',
+          positioning: finalPos,
+          active: true,
+          audience_ids: [],
+        });
+        pubAccId = Number(created.id);
+        ws.targetAccountId = String(pubAccId);
+      }
+
+      const applied = await api(`${baseEndpoint}/apply`, 'POST', {
+        publishing_account_id: pubAccId,
+        source_mode: 'card_fission',
         mother_track_id: cand.mother_track_id,
-        sample_card_id: cand.sample_card_id || '',
-        gender: cand.gender || uiState.gender,
-        life_stage_id: cand.life_stage_id || uiState.lifeStageId,
-        career_lens_id: cand.career_lens_id || uiState.careerLensId,
-        voice_skeleton_id: cand.voice_skeleton_id || uiState.voiceSkeletonId,
-        city_anchor: cand.city_anchor || uiState.cityAnchor,
+        sample_card_id: cand.sample_card_id || (ws.selectedCard ? ws.selectedCard.id : ''),
+        gender: cand.gender || ws.gender,
+        life_stage_id: cand.life_stage_id || 'sandwich_pillar_32_46',
+        career_lens_id: cand.career_lens_id || 'family_steward',
+        voice_skeleton_id: cand.voice_skeleton_id || ws.voiceId,
+        city_anchor: cand.city_anchor || ws.city,
         bio_structure_id: cand.bio_structure_id || '',
         visual_skin_id: cand.visual_skin_id || '',
         palette_seed_id: cand.palette_seed_id || 'amber_oat',
         cover_layout_id: cand.cover_layout_id || 'alert_closeup',
-        positioning: (uiState.editedPos || cand.positioning || '').trim(),
-        bio_text: (uiState.editedBio || cand.bio_suggestion || '').trim(),
-        confirmed_real_experience: Boolean(uiState.confirmedRealExp),
+        positioning: finalPos,
+        bio_text: finalBio,
+        update_account_name: finalName,
+        confirmed_real_experience: true,
         answers_snapshot: {
-          tab: uiState.tab,
-          gender: uiState.gender,
-          life_stage_id: uiState.lifeStageId,
-          mother_track_id: uiState.motherTrackId,
-          sample_card_id: uiState.selectedCardId,
-          career_lens_id: uiState.careerLensId,
-          voice_skeleton_id: uiState.voiceSkeletonId,
-          city_anchor: uiState.cityAnchor,
+          custom_experience: ws.customExp,
+          selected_card_id: ws.selectedCard ? ws.selectedCard.id : '',
+          city: ws.city,
         },
-      };
-    }
+      });
 
-    function syncEmbeddedSelection(cand, notifyUser = true) {
-      const payload = buildApplyPayloadFromCurrent(cand);
-      pendingAccountBindPayload = payload;
-      if (typeof onSelectIntoForm === 'function') {
-        onSelectIntoForm({
-          positioning: payload.positioning,
-          bioText: payload.bio_text,
-          nickname: uiState.pickedNick,
-          notifyUser,
-        });
-      }
-    }
-
-    async function runAssemble() {
-      if (uiState.busy || !cat) return;
-      if (currentRequiresRealExp() && !uiState.confirmedRealExp) {
-        statusLine.className = 'error';
-        statusLine.textContent = '⚠️ 你选的话题需要本人或家人真有这段经历，请先勾选下方的真实经历确认框';
-        return;
-      }
-      if (uiState.tab === 'card_fission' && !uiState.selectedCardId) {
-        statusLine.className = 'error';
-        statusLine.textContent = '请先从下方点选一张你喜欢的参考人设卡';
-        return;
-      }
-      uiState.busy = true;
-      statusLine.className = 'publishing-hint';
-      statusLine.textContent = '✨ 正在结合你的城市和经历撰写 3 套不重样人设（约 3~5 秒）…';
-      renderAll();
+      catalogCache = null;
+      await fetchWritableAccounts();
       try {
-        const res = await api(`${baseEndpoint}/assemble`, 'POST', {
-          mode: uiState.tab,
-          account_id: accountId ? Number(accountId) : null,
-          gender: uiState.gender,
-          life_stage_id: uiState.lifeStageId,
-          quadrant_id: uiState.quadrantId,
-          mother_track_id: uiState.motherTrackId,
-          sample_card_id: uiState.selectedCardId,
-          career_lens_id: uiState.careerLensId,
-          voice_skeleton_id: uiState.voiceSkeletonId,
-          city_anchor: uiState.cityAnchor,
-          nickname_seed: uiState.nicknameSeed,
-          confirmed_real_experience: uiState.confirmedRealExp,
-        });
-        uiState.candidates = res.candidates || [];
-        selectCandidate(0);
-        statusLine.className = 'publishing-hint';
-        statusLine.textContent = `🎉 已为你生成 ${uiState.candidates.length} 套不重样的人设方案，挑一套最顺眼的即可！`;
-      } catch (err) {
-        statusLine.className = 'error';
-        statusLine.textContent = err.message || '生成失败，请稍后重试';
-      } finally {
-        uiState.busy = false;
-        renderAll();
+        sessionStorage.setItem('as_select_pub_id', String(pubAccId));
+      } catch {}
+
+      if (typeof studioReturnCallback === 'function') {
+        const cb = studioReturnCallback;
+        studioReturnCallback = null;
+        cb(applied);
       }
+      ws.statusErr = false;
+      ws.statusText = `✅ 已保存账号「${finalName}」！正在打开图文创作…`;
+      renderStandalonePage();
+      setTimeout(() => {
+        location.hash = '#agent-studio';
+      }, 450);
+    } catch (err) {
+      ws.statusErr = true;
+      ws.statusText = err.message || '保存失败，请检查填写内容后重试';
+      renderStandalonePage();
+    } finally {
+      ws.busy = false;
     }
-
-    async function handleImmediateApply() {
-      const cand = uiState.candidates[uiState.selectedCandIdx];
-      if (!cand || !accountId || uiState.busy) return;
-      uiState.busy = true;
-      statusLine.className = 'publishing-hint';
-      statusLine.textContent = '正在保存你的人设…';
-      renderAll();
-      try {
-        const payload = {
-          ...buildApplyPayloadFromCurrent(cand),
-          publishing_account_id: Number(accountId),
-          update_account_name: uiState.pickedNick || '',
-        };
-        const saved = await api(`${baseEndpoint}/apply`, 'POST', payload);
-        catalogCache = null;
-        statusLine.className = 'publishing-hint';
-        statusLine.textContent = '✅ 新人设已保存生效！';
-        if (typeof onAppliedImmediate === 'function') {
-          onAppliedImmediate(saved);
-        }
-      } catch (err) {
-        statusLine.className = 'error';
-        statusLine.textContent = err.message || '保存人设失败';
-      } finally {
-        uiState.busy = false;
-        renderAll();
-      }
-    }
-
-    function renderQuestionnaireBody() {
-      const wrap = el('div', undefined, 'po-step-grid');
-
-      // Step 1: Gender & Life Stage
-      const s1 = el('div', undefined, 'po-step-card');
-      s1.append(
-        el('div', '1. 你想用谁的口吻来写？', 'po-step-title'),
-        el('div', '选一个最贴近你现在生活状态的角色（带 🔒 的选项仅限本人或家里真有这段经历时选）', 'po-step-sub')
-      );
-      const gRow = el('div', undefined, 'po-chip-row');
-      gRow.style.marginBottom = '8px';
-      for (const [gid, glabel] of [['female', '👩 女生口吻'], ['male', '👨 男生口吻']]) {
-        const b = el('button', glabel, `po-chip${uiState.gender === gid ? ' is-active' : ''}`);
-        b.type = 'button';
-        b.addEventListener('click', () => { uiState.gender = gid; renderAll(); });
-        gRow.append(b);
-      }
-      s1.append(gRow);
-
-      const stRow = el('div', undefined, 'po-chip-row');
-      for (const st of cat.life_stages || []) {
-        const prefix = st.requires_real_experience ? '🔒 ' : '';
-        const b = el('button', `${prefix}${st.label}`, `po-chip${uiState.lifeStageId === st.id ? ' is-active' : ''}`);
-        b.type = 'button';
-        b.addEventListener('click', () => {
-          uiState.lifeStageId = st.id;
-          if (st.requires_real_experience) {
-            uiState.quadrantId = 'Q3_贴近疾病体检就医与照护';
-            uiState.motherTrackId = '3E_real_lived_care_recovery';
-          }
-          renderAll();
-        });
-        stRow.append(b);
-      }
-      s1.append(stRow);
-      wrap.append(s1);
-
-      // Step 2: Topic Category & Sub-topic
-      const s2 = el('div', undefined, 'po-step-card');
-      s2.append(
-        el('div', '2. 你平时最想聊哪类内容？', 'po-step-title'),
-        el('div', '先点上方大方向，再点下面一个具体话题', 'po-step-sub')
-      );
-      const qTreeStep2 = (cat.question_tree || []).find(q => q.id === 'q2_quadrant_mother');
-      const qGrid = el('div', undefined, 'po-quad-grid');
-      for (const grp of qTreeStep2?.groups || []) {
-        const qCard = el('button', undefined, `po-quad-card${uiState.quadrantId === grp.id ? ' is-active' : ''}`);
-        qCard.type = 'button';
-        qCard.append(
-          el('span', grp.badge, 'po-quad-badge'),
-          el('div', grp.label, 'po-quad-title'),
-          el('div', grp.desc, 'po-quad-desc')
-        );
-        qCard.addEventListener('click', () => {
-          uiState.quadrantId = grp.id;
-          const firstMt = (grp.mother_track_ids || [])[0];
-          if (firstMt) {
-            uiState.motherTrackId = firstMt;
-            const mtObj = (cat.mother_tracks || []).find(m => m.id === firstMt);
-            if (mtObj?.recommended_careers?.length) {
-              uiState.careerLensId = mtObj.recommended_careers[0];
-            }
-          }
-          renderAll();
-        });
-        qGrid.append(qCard);
-      }
-      s2.append(qGrid);
-
-      const subMothers = (cat.mother_tracks || []).filter(m => m.quadrant === uiState.quadrantId);
-      const mtRow = el('div', undefined, 'po-chip-row');
-      for (const m of subMothers) {
-        const lockIcon = m.requires_real_experience ? '🔒 ' : '';
-        const b = el('button', `${lockIcon}${m.short_label}`, `po-chip${uiState.motherTrackId === m.id ? ' is-active' : ''}`);
-        b.type = 'button';
-        b.addEventListener('click', () => {
-          uiState.motherTrackId = m.id;
-          if (m.recommended_careers?.length && !m.recommended_careers.includes(uiState.careerLensId)) {
-            uiState.careerLensId = m.recommended_careers[0];
-          }
-          renderAll();
-        });
-        mtRow.append(b);
-      }
-      s2.append(mtRow);
-      const activeMother = (cat.mother_tracks || []).find(m => m.id === uiState.motherTrackId);
-      if (activeMother?.evidence_summary) {
-        const ev = el('div', activeMother.evidence_summary, 'po-step-sub');
-        ev.style.marginTop = '7px';
-        ev.style.marginBottom = '0';
-        ev.style.color = '#0f6259';
-        s2.append(ev);
-      }
-      wrap.append(s2);
-
-      // Step 3: Experience & City
-      const s3 = el('div', undefined, 'po-step-card');
-      s3.append(
-        el('div', '3. 你做过什么工作或有什么特长？平时在哪个城市？', 'po-step-title'),
-        el('div', '选一个最像你的经历，加上所在城市，大家写出来就不会重样', 'po-step-sub')
-      );
-      const recCareerSet = new Set(activeMother?.recommended_careers || []);
-      const allCareers = cat.career_lenses || [];
-      const visibleCareers = uiState.showAllCareers
-        ? allCareers
-        : allCareers.filter(c => recCareerSet.has(c.id) || c.id === uiState.careerLensId);
-      const crRow = el('div', undefined, 'po-chip-row');
-      for (const c of visibleCareers) {
-        const cls = [
-          'po-chip',
-          uiState.careerLensId === c.id ? 'is-active' : '',
-          recCareerSet.has(c.id) ? 'is-recommended' : '',
-        ].filter(Boolean).join(' ');
-        const b = el('button', `${c.requires_real_experience ? '🔒 ' : ''}${c.label}`, cls);
-        b.type = 'button';
-        b.addEventListener('click', () => { uiState.careerLensId = c.id; renderAll(); });
-        crRow.append(b);
-      }
-      const toggleMoreBtn = el(
-        'button',
-        uiState.showAllCareers ? '收起更多选项' : `＋ 看看其他全部 ${allCareers.length} 种经历`,
-        'po-chip'
-      );
-      toggleMoreBtn.type = 'button';
-      toggleMoreBtn.addEventListener('click', () => { uiState.showAllCareers = !uiState.showAllCareers; renderAll(); });
-      crRow.append(toggleMoreBtn);
-      s3.append(crRow);
-
-      const cityWrap = el('div', undefined, 'po-inline-inputs');
-      const cityChips = el('div', undefined, 'po-chip-row');
-      const recCities = [...new Set([...(cat.recommended_cities || []), '全国通用'])];
-      for (const ct of recCities) {
-        const cb = el('button', `📍 ${ct}`, `po-chip${uiState.cityAnchor === ct ? ' is-active' : ''}`);
-        cb.type = 'button';
-        cb.addEventListener('click', () => { uiState.cityAnchor = ct; renderAll(); });
-        cityChips.append(cb);
-      }
-      const customCityInput = el('input');
-      customCityInput.type = 'text';
-      customCityInput.maxLength = 16;
-      customCityInput.placeholder = '也可填其他城市，如 宁波';
-      customCityInput.value = uiState.cityAnchor;
-      customCityInput.addEventListener('input', () => { uiState.cityAnchor = customCityInput.value.trim(); });
-
-      const nickSeedInput = el('input');
-      nickSeedInput.type = 'text';
-      nickSeedInput.maxLength = 10;
-      nickSeedInput.placeholder = '如 林姐 / 大鹏';
-      nickSeedInput.value = uiState.nicknameSeed;
-      nickSeedInput.addEventListener('input', () => { uiState.nicknameSeed = nickSeedInput.value.trim(); });
-
-      const cityLabel = el('label', '所在城市：');
-      cityLabel.append(customCityInput);
-      const nickLabel = el('label', '大家怎么称呼你（选填）：');
-      nickLabel.append(nickSeedInput);
-      cityWrap.append(cityChips, cityLabel, nickLabel);
-      s3.append(cityWrap);
-      wrap.append(s3);
-
-      // Step 4: Speaking Style
-      const s4 = el('div', undefined, 'po-step-card');
-      s4.append(
-        el('div', '4. 平时朋友问你事，你习惯怎么说话？', 'po-step-title'),
-        el('div', '选你平时最顺嘴的说话方式，以后 AI 写稿就按这个口气来写', 'po-step-sub')
-      );
-      const vRow = el('div', undefined, 'po-chip-row');
-      for (const v of cat.voice_skeletons || []) {
-        const b = el('button', v.label, `po-chip${uiState.voiceSkeletonId === v.id ? ' is-active' : ''}`);
-        b.type = 'button';
-        b.addEventListener('click', () => { uiState.voiceSkeletonId = v.id; renderAll(); });
-        vRow.append(b);
-      }
-      s4.append(vRow);
-
-      if (currentRequiresRealExp()) {
-        const lockBox = el('label', undefined, 'po-real-exp-lock');
-        const chk = el('input');
-        chk.type = 'checkbox';
-        chk.checked = uiState.confirmedRealExp;
-        chk.addEventListener('change', () => { uiState.confirmedRealExp = chk.checked; });
-        lockBox.append(chk, el('span', '🔒 我确认：本人或家里人真有上面选的生娃/陪护/调理经历（没有真实经历请勿虚构看病住院故事）'));
-        s4.append(lockBox);
-      }
-
-      const actBar = el('div', undefined, 'po-action-bar');
-      const genBtn = el(
-        'button',
-        uiState.busy ? '✨ 正在生成你的人设…' : '✨ 生成我的人设（给 3 套挑选）',
-        'po-primary-btn'
-      );
-      genBtn.type = 'button';
-      genBtn.disabled = uiState.busy;
-      genBtn.addEventListener('click', () => { void runAssemble(); });
-      actBar.append(
-        el('span', '💡 会同时帮你写好推荐账号名、小红书主页简介和写稿口吻，并自动和同事错开配色与写法', 'publishing-hint'),
-        genBtn
-      );
-      s4.append(actBar);
-      wrap.append(s4);
-      return wrap;
-    }
-
-    function renderCardFissionBody() {
-      const wrap = el('div');
-      const fBar = el('div', undefined, 'po-filter-bar');
-      for (const [gf, gl] of [['all', '全部'], ['female', '👩 女生'], ['male', '👨 男生']]) {
-        const b = el('button', gl, `po-chip${uiState.cardFilterGender === gf ? ' is-active' : ''}`);
-        b.type = 'button';
-        b.addEventListener('click', () => { uiState.cardFilterGender = gf; renderAll(); });
-        fBar.append(b);
-      }
-      for (const [qf, ql] of [
-        ['all', '全部话题'],
-        ['Q2_医保个税养老算账', '医保·退税·养老'],
-        ['Q1_家庭保障与理赔买方参谋', '家人买保险·理赔'],
-        ['Q3_贴近疾病体检就医与照护', '体检·陪看病·照顾家人'],
-        ['Q4_大健康宽口8:2软桥接', '吃喝配料·家常做饭'],
-      ]) {
-        const b = el('button', ql, `po-chip${uiState.cardFilterQuadrant === qf ? ' is-active' : ''}`);
-        b.type = 'button';
-        b.addEventListener('click', () => { uiState.cardFilterQuadrant = qf; renderAll(); });
-        fBar.append(b);
-      }
-      wrap.append(fBar);
-
-      const cards = (cat.sample_cards || []).filter(c => {
-        if (c._status === 'archived') return false;
-        if (uiState.cardFilterGender !== 'all' && c.gender !== uiState.cardFilterGender) return false;
-        if (uiState.cardFilterQuadrant !== 'all' && c.quadrant !== uiState.cardFilterQuadrant) return false;
-        return true;
-      });
-
-      const wall = el('div', undefined, 'po-cards-wall');
-      for (const sc of cards) {
-        const cardBtn = el('button', undefined, `po-sample-card${uiState.selectedCardId === sc.id ? ' is-selected' : ''}`);
-        cardBtn.type = 'button';
-        const head = el('div', undefined, 'po-sc-head');
-        const gIcon = sc.gender === 'male' ? '👨' : '👩';
-        const lockIcon = sc.requires_real_experience ? '🔒' : '';
-        head.append(el('span', `${gIcon}${lockIcon} ${sc.style_tag}`, 'po-sc-name'));
-        const cnt = Number(sc.org_usage_count || 0);
-        head.append(
-          el('span', cnt === 0 ? '本机构还没人选' : `本机构 ${cnt} 人参考`, `po-sc-usage${cnt === 0 ? ' is-zero' : ''}`)
-        );
-        const refs = (sc.benchmark_refs || []).slice(0, 2).join('、');
-        cardBtn.append(
-          head,
-          el('div', sc.positioning, 'po-sc-pos'),
-          el('div', refs ? `参考风格博主：${refs}` : '', 'po-sc-bench')
-        );
-        cardBtn.addEventListener('click', () => {
-          uiState.selectedCardId = sc.id;
-          uiState.gender = sc.gender || 'female';
-          uiState.motherTrackId = sc.mother_track_id || uiState.motherTrackId;
-          uiState.lifeStageId = sc.default_life_stage_id || uiState.lifeStageId;
-          uiState.careerLensId = sc.default_career_lens_id || uiState.careerLensId;
-          uiState.voiceSkeletonId = sc.default_voice_skeleton_id || uiState.voiceSkeletonId;
-          renderAll();
-        });
-        wall.append(cardBtn);
-      }
-      wrap.append(wall);
-
-      const picked = (cat.sample_cards || []).find(c => c.id === uiState.selectedCardId);
-      if (picked) {
-        const fis = el('div', undefined, 'po-fission-panel');
-        fis.append(
-          el('div', `👍 已选参考模板「${picked.style_tag}」→ 填上你的城市和个人经历，改成你自己的专属版`, 'po-step-title')
-        );
-        const rowInputs = el('div', undefined, 'po-inline-inputs');
-
-        const cityInput = el('input');
-        cityInput.type = 'text';
-        cityInput.maxLength = 16;
-        cityInput.value = uiState.cityAnchor;
-        cityInput.placeholder = '如 深圳 / 西安';
-        cityInput.addEventListener('input', () => { uiState.cityAnchor = cityInput.value.trim(); });
-        const lbCity = el('label', '📍 所在城市：');
-        lbCity.append(cityInput);
-
-        const nickIn = el('input');
-        nickIn.type = 'text';
-        nickIn.maxLength = 10;
-        nickIn.value = uiState.nicknameSeed;
-        nickIn.placeholder = '如 林姐 / 大鹏';
-        nickIn.addEventListener('input', () => { uiState.nicknameSeed = nickIn.value.trim(); });
-        const lbNick = el('label', '🪪 称呼（选填）：');
-        lbNick.append(nickIn);
-
-        const careerSel = el('select');
-        for (const cr of cat.career_lenses || []) {
-          const opt = el('option', cr.label);
-          opt.value = cr.id;
-          opt.selected = cr.id === uiState.careerLensId;
-          careerSel.append(opt);
-        }
-        careerSel.addEventListener('change', () => { uiState.careerLensId = careerSel.value; renderAll(); });
-        const lbCareer = el('label', '💼 你的真实经历：');
-        lbCareer.append(careerSel);
-
-        rowInputs.append(lbCity, lbNick, lbCareer);
-        fis.append(rowInputs);
-
-        if (currentRequiresRealExp()) {
-          const lockBox = el('label', undefined, 'po-real-exp-lock');
-          const chk = el('input');
-          chk.type = 'checkbox';
-          chk.checked = uiState.confirmedRealExp;
-          chk.addEventListener('change', () => { uiState.confirmedRealExp = chk.checked; });
-          lockBox.append(chk, el('span', '🔒 我确认：本人或家里人真有这段生娃/陪护/调理经历（无真实经历请勿虚构看病住院故事）'));
-          fis.append(lockBox);
-        }
-
-        const act = el('div', undefined, 'po-action-bar');
-        const fisBtn = el('button', uiState.busy ? '✨ 正在生成你的专属版…' : '✨ 按我的情况生成专属人设', 'po-primary-btn');
-        fisBtn.type = 'button';
-        fisBtn.disabled = uiState.busy;
-        fisBtn.addEventListener('click', () => { void runAssemble(); });
-        act.append(el('span', '会自动结合你的城市和经历改写简介与配图颜色，不会跟同事重样', 'publishing-hint'), fisBtn);
-        fis.append(act);
-        wrap.append(fis);
-      }
-      return wrap;
-    }
-
-    function renderCandidatesResult() {
-      if (!uiState.candidates.length) return null;
-      const box = el('div', undefined, 'po-results-wrap');
-
-      const tabRow = el('div', undefined, 'po-cand-tabs');
-      uiState.candidates.forEach((c, idx) => {
-        const tb = el(
-          'button',
-          `${c.recommend_badge || `方案 ${idx + 1}`} · ${c.career_badge}`,
-          `po-cand-tab${uiState.selectedCandIdx === idx ? ' is-active' : ''}`
-        );
-        tb.type = 'button';
-        tb.addEventListener('click', () => {
-          selectCandidate(idx);
-          renderAll();
-        });
-        tabRow.append(tb);
-      });
-      box.append(tabRow);
-
-      const cand = uiState.candidates[uiState.selectedCandIdx];
-      if (!cand) return box;
-
-      const badges = el('div', undefined, 'po-meta-badges');
-      badges.append(
-        el('span', '✅ 已和同事账号错开，不重样', 'po-badge is-safe'),
-        el('span', `🎨 配套图片风格：${cand.palette_name} · ${cand.cover_layout_label}`, 'po-badge is-skin')
-      );
-      if (Array.isArray(cand.benchmark_refs) && cand.benchmark_refs.length) {
-        badges.append(el('span', `📌 参考风格博主：${cand.benchmark_refs.slice(0, 2).join('、')}`, 'po-badge'));
-      }
-      box.append(badges);
-
-      // Nicknames
-      if (Array.isArray(cand.nickname_suggestions) && cand.nickname_suggestions.length) {
-        const nBlock = el('div', undefined, 'po-field-block');
-        nBlock.append(el('div', '🪪 推荐账号名字（点一下可直接填入账号名称）：', 'po-field-head'));
-        const nRow = el('div', undefined, 'po-chip-row');
-        for (const nk of cand.nickname_suggestions) {
-          const nb = el('button', `＋ ${nk}`, `po-chip${uiState.pickedNick === nk ? ' is-active' : ''}`);
-          nb.type = 'button';
-          nb.addEventListener('click', () => {
-            uiState.pickedNick = nk;
-            if (modeContext === 'embedded_form') syncEmbeddedSelection(cand, true);
-            renderAll();
-          });
-          nRow.append(nb);
-        }
-        nBlock.append(nRow);
-        box.append(nBlock);
-      }
-
-      // 4-line XHS Bio
-      const bioBlock = el('div', undefined, 'po-field-block');
-      const bioHead = el('div', undefined, 'po-field-head');
-      bioHead.append(el('span', '📱 小红书 / 视频号主页简介（点右边一键复制，直接贴到 App 个人主页，也可改字）：'));
-      const copyBioBtn = el('button', '📋 复制主页简介', 'as-btn sm');
-      copyBioBtn.type = 'button';
-      copyBioBtn.addEventListener('click', () => { void copyTextSafe(uiState.editedBio, copyBioBtn); });
-      bioHead.append(copyBioBtn);
-      const bioTa = el('textarea', undefined, 'po-textarea');
-      bioTa.rows = 4;
-      bioTa.value = uiState.editedBio;
-      bioTa.addEventListener('input', () => {
-        uiState.editedBio = bioTa.value;
-        if (modeContext === 'embedded_form') syncEmbeddedSelection(cand, false);
-      });
-      bioBlock.append(bioHead, bioTa);
-      box.append(bioBlock);
-
-      // Positioning
-      const posBlock = el('div', undefined, 'po-field-block');
-      posBlock.append(el('div', '🎯 你的账号人设说明（以后 AI 写稿就按这个感觉写，想调整细节可直接在框里改）：', 'po-field-head'));
-      const posTa = el('textarea', undefined, 'po-textarea');
-      posTa.rows = 2;
-      posTa.value = uiState.editedPos;
-      posTa.addEventListener('input', () => {
-        uiState.editedPos = posTa.value;
-        if (modeContext === 'embedded_form') syncEmbeddedSelection(cand, false);
-      });
-      posBlock.append(posTa);
-      box.append(posBlock);
-
-      // Hotspot Demos
-      if (Array.isArray(cand.hotspot_demos) && cand.hotspot_demos.length) {
-        const dBlock = el('div', undefined, 'po-field-block');
-        dBlock.append(el('div', '👀 以后遇到热门话题，你的账号写出来大概长这样：', 'po-field-head'));
-        const dGrid = el('div', undefined, 'po-demo-row');
-        for (const dm of cand.hotspot_demos) {
-          const dItem = el('div', undefined, 'po-demo-item');
-          dItem.append(
-            el('div', `热门话题：${dm.hotspot}`, 'po-demo-tag'),
-            el('div', `《${dm.demo_title}》`, 'po-demo-title'),
-            el('div', dm.angle_note, 'po-demo-note')
-          );
-          dGrid.append(dItem);
-        }
-        dBlock.append(dGrid);
-        box.append(dBlock);
-      }
-
-      const confirmBar = el('div', undefined, 'po-action-bar');
-      if (modeContext === 'standalone_modal' && accountId) {
-        const applyBtn = el('button', uiState.busy ? '正在保存…' : '✅ 就用这套人设（立即生效）', 'po-primary-btn');
-        applyBtn.type = 'button';
-        applyBtn.disabled = uiState.busy;
-        applyBtn.addEventListener('click', () => { void handleImmediateApply(); });
-        confirmBar.append(
-          el('span', '💡 换人设不会改动你以前写好的稿子，之后新写的稿子按新人设来写', 'publishing-hint'),
-          applyBtn
-        );
-      } else {
-        const useBtn = el('button', '✅ 已填入下方表单（再点页面最底下「保存账号」就完成了）', 'po-primary-btn');
-        useBtn.type = 'button';
-        useBtn.addEventListener('click', () => { syncEmbeddedSelection(cand, true); });
-        if (accountId) {
-          const directBtn = el('button', '⚡ 直接保存并更新人设', 'as-btn primary');
-          directBtn.type = 'button';
-          directBtn.addEventListener('click', () => { void handleImmediateApply(); });
-          confirmBar.append(useBtn, directBtn);
-        } else {
-          confirmBar.append(el('span', '💡 上面填好发布平台和账号名后，点页面最底下「保存账号」就完成了', 'publishing-hint'), useBtn);
-        }
-      }
-      box.append(confirmBar);
-      return box;
-    }
-
-    function renderSuperAdminDrawer() {
-      if (!state.user?.is_super_admin) return null;
-      const box = el('div', undefined, 'po-admin-drawer');
-      const head = el('div', undefined, 'po-field-head');
-      head.append(el('span', '🛠️ 管理员 · 导入新的参考人设包（上传 JSON 文件即可上线生效，无需重启服务）'));
-      box.append(head);
-
-      const fileIn = el('input');
-      fileIn.type = 'file';
-      fileIn.accept = '.json,application/json';
-      const importStatus = el('span', '', 'publishing-hint');
-
-      fileIn.addEventListener('change', async () => {
-        const f = fileIn.files?.[0];
-        if (!f) return;
-        importStatus.className = 'publishing-hint';
-        importStatus.textContent = '正在检查并导入…';
-        try {
-          const txt = await f.text();
-          const parsed = JSON.parse(txt);
-          const payload = Array.isArray(parsed)
-            ? { source_tag: f.name.replace(/\.json$/i, ''), sample_cards: parsed }
-            : parsed;
-          const res = await api(`${baseEndpoint}/admin/import-pack`, 'POST', payload);
-          catalogCache = null;
-          cat = await fetchCatalog(accountId, true);
-          importStatus.textContent = `✅ 成功导入 ${res.imported_count} 条人设模板！当前共 ${cat.evidence_stats.active_sample_cards_count} 款可选`;
-          renderAll();
-        } catch (err) {
-          importStatus.className = 'error';
-          importStatus.textContent = err.message || '导入失败，请检查文件内容格式';
-        }
-      });
-      box.append(fileIn, importStatus);
-      return box;
-    }
-
-    function renderAll() {
-      root.replaceChildren();
-      if (!cat) {
-        root.append(statusLine);
-        return;
-      }
-
-      const topBar = el('div', undefined, 'po-top-bar');
-      const brand = el('div', undefined, 'po-brand-group');
-      brand.append(
-        el('span', '✨ 定制我的账号人设', 'po-title-badge'),
-        el('span', '点选几步就能生成，自动和同事错开不重样', 'po-stat-pill')
-      );
-
-      const rightControls = el('div', undefined, 'po-brand-group');
-      const tabs = el('div', undefined, 'po-mode-tabs');
-      for (const [tid, tlabel] of [
-        ['questionnaire', '📝 答 4 题定人设'],
-        ['card_fission', `🗂️ 挑现成参考模板（${cat.evidence_stats.active_sample_cards_count}款）`],
-      ]) {
-        const tb = el('button', tlabel, 'po-mode-tab');
-        tb.type = 'button';
-        tb.setAttribute('aria-selected', String(uiState.tab === tid));
-        tb.addEventListener('click', () => { uiState.tab = tid; renderAll(); });
-        tabs.append(tb);
-      }
-      rightControls.append(tabs);
-
-      if (state.user?.is_super_admin) {
-        const admBtn = el('button', '📥 导入新人设包', 'as-btn sm');
-        admBtn.type = 'button';
-        admBtn.addEventListener('click', () => { uiState.showAdminImport = !uiState.showAdminImport; renderAll(); });
-        rightControls.append(admBtn);
-      }
-
-      topBar.append(brand, rightControls);
-      root.append(topBar);
-
-      if (uiState.showAdminImport) {
-        const drawer = renderSuperAdminDrawer();
-        if (drawer) root.append(drawer);
-      }
-
-      if (uiState.tab === 'questionnaire') {
-        root.append(renderQuestionnaireBody());
-      } else {
-        root.append(renderCardFissionBody());
-      }
-
-      if (statusLine.textContent) {
-        root.append(statusLine);
-      }
-
-      const resEl = renderCandidatesResult();
-      if (resEl) root.append(resEl);
-    }
-
-    (async () => {
-      try {
-        cat = await fetchCatalog(accountId, Boolean(accountId));
-        uiState.cityAnchor = (cat.recommended_cities && cat.recommended_cities[0]) || '全国通用';
-        if (cat.current_gene) {
-          const g = cat.current_gene;
-          uiState.gender = g.gender || uiState.gender;
-          uiState.lifeStageId = g.life_stage_id || uiState.lifeStageId;
-          uiState.motherTrackId = g.mother_track_id || uiState.motherTrackId;
-          uiState.careerLensId = g.career_lens_id || uiState.careerLensId;
-          uiState.voiceSkeletonId = g.voice_skeleton_id || uiState.voiceSkeletonId;
-          uiState.cityAnchor = g.city_anchor || uiState.cityAnchor;
-          const mtObj = (cat.mother_tracks || []).find(m => m.id === uiState.motherTrackId);
-          if (mtObj) uiState.quadrantId = mtObj.quadrant;
-          statusLine.textContent = `当前账号人设方向：${mtObj?.short_label || '已定制'}（城市：${g.city_anchor || '通用'}），随时可以重新挑选更换。`;
-        } else {
-          statusLine.textContent = '';
-        }
-        renderAll();
-      } catch (err) {
-        statusLine.className = 'error';
-        statusLine.textContent = err.message || '加载人设选项失败';
-      }
-    })();
   }
 
-  function openModalForAccount(account, onSuccess) {
-    if (!account?.id) return;
-    if (!modalEl) {
-      modalEl = el('dialog', undefined, 'po-modal-dialog');
-      document.body.append(modalEl);
+  function buildHeaderSection() {
+    const head = el('div', undefined, 'pw-top-head');
+    const left = el('div');
+    const h1 = el('h1', '人设搭建', 'pw-title');
+    h1.id = 'persona-workshop-title';
+    h1.tabIndex = -1;
+    left.append(h1, el('p', '3 步定好账号名字、主页简介和写稿风格，自动和同城同事错开不重样', 'pw-subtitle'));
+
+    const controls = el('div', undefined, 'pw-top-controls');
+    const selWrap = el('label', undefined, 'pw-acct-select-wrap');
+    selWrap.append(el('span', '目标账号：'));
+    const sel = el('select', undefined, 'pw-acct-select');
+    sel.append(new Option('➕ 新建一个账号', ''));
+    for (const acc of ws.myAccounts) {
+      const pName = platformNames[acc.platform] || acc.platform;
+      sel.append(new Option(`换人设：${acc.name}（${pName}）`, String(acc.id)));
     }
-    modalEl.replaceChildren();
-    const head = el('div', undefined, 'po-modal-head');
-    head.append(el('strong', `✨ 给「${account.name}」定制 / 更换账号人设`));
-    const closeBtn = el('button', '关闭 ×', 'po-modal-close');
-    closeBtn.type = 'button';
-    closeBtn.addEventListener('click', () => modalEl.close());
-    head.append(closeBtn);
-
-    const body = el('div');
-    body.style.padding = '12px 16px 18px';
-    modalEl.append(head, body);
-    modalEl.showModal();
-
-    mountWorkshop(body, {
-      accountId: account.id,
-      initialName: account.name || '',
-      modeContext: 'standalone_modal',
-      onAppliedImmediate: (saved) => {
-        setTimeout(() => {
-          if (modalEl?.open) modalEl.close();
-          if (typeof onSuccess === 'function') onSuccess(saved);
-        }, 450);
-      },
+    sel.value = String(ws.targetAccountId || '');
+    sel.addEventListener('change', () => {
+      ws.targetAccountId = sel.value;
+      const hit = ws.myAccounts.find(a => String(a.id) === ws.targetAccountId);
+      if (hit && !ws.callName) ws.callName = hit.name.slice(0, 5);
+      renderStandalonePage();
     });
+    selWrap.append(sel);
+    controls.append(selWrap);
+
+    const allBtn = el('button', '📚 全部 90 张人设卡', 'pw-btn');
+    allBtn.type = 'button';
+    allBtn.addEventListener('click', () => {
+      ws.catalogModalOpen = true;
+      renderStandalonePage();
+    });
+    controls.append(allBtn);
+
+    if (state.user && state.user.is_super_admin) {
+      const impBtn = el('button', '📥 导入卡包', 'pw-btn');
+      impBtn.type = 'button';
+      impBtn.addEventListener('click', () => {
+        ws.importModalOpen = !ws.importModalOpen;
+        renderStandalonePage();
+      });
+      controls.append(impBtn);
+    }
+
+    head.append(left, controls);
+    return head;
+  }
+
+  function buildStepperSection() {
+    const bar = el('div', undefined, 'pw-stepper');
+    const steps = [
+      [1, '第 1 步', '找你想做的方向'],
+      [2, '第 2 步', '挑顺眼的参考人设'],
+      [3, '第 3 步', '确认口气与称呼'],
+      [4, '生成完成', '选 1 套保存开写'],
+    ];
+    for (const [num, sTop, sName] of steps) {
+      const btn = el('button', undefined, 'pw-step-pill');
+      btn.type = 'button';
+      const st = ws.step === num ? 'active' : (ws.step > num ? 'done' : 'idle');
+      btn.dataset.state = st;
+      btn.append(
+        el('div', `${ws.step > num ? '✓ ' : ''}${sTop}`, 'pw-step-num'),
+        el('div', sName, 'pw-step-name')
+      );
+      btn.addEventListener('click', () => {
+        if (num === 1) { ws.step = 1; renderStandalonePage(); }
+        else if (num === 2 && ws.matchedCards.length) { ws.step = 2; renderStandalonePage(); }
+        else if (num === 3 && ws.selectedCard) { ws.step = 3; renderStandalonePage(); }
+        else if (num === 4 && ws.candidates.length) { ws.step = 4; renderStandalonePage(); }
+      });
+      bar.append(btn);
+    }
+    return bar;
+  }
+
+  function buildStep1View() {
+    const wrap = el('div');
+
+    // 1) Top Instant Search / Natural Idea Bar
+    const searchCard = el('div', undefined, 'pw-card-surface');
+    searchCard.append(el('p', '🔍 心里已经有想聊的词或自己的经历？直接输入 1 秒帮你找：', 'pw-search-title'));
+    const row = el('div', undefined, 'pw-search-row');
+    const inp = el('input', undefined, 'pw-search-input');
+    inp.type = 'text';
+    inp.value = ws.queryText;
+    inp.placeholder = '例如：痛风 / 更年期 / 孩子追高 / 除甲醛 / 以前当过护士想聊带娃…';
+    inp.addEventListener('input', () => { ws.queryText = inp.value; });
+    inp.addEventListener('keydown', e => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        runSearchMatch(inp.value);
+      }
+    });
+    const goBtn = el('button', '帮我找人设 →', 'pw-btn primary');
+    goBtn.type = 'button';
+    goBtn.addEventListener('click', () => runSearchMatch(inp.value));
+    row.append(inp, goBtn);
+    searchCard.append(row);
+
+    const tryRow = el('div', undefined, 'pw-try-row');
+    tryRow.append(el('span', '点一下试试：'));
+    const examples = ['痛风高尿酸', '45岁更年期', '孩子脾胃追高', '新房除甲醛', '鱼油益生菌', '我是爱煲汤的宝妈，老公有脂肪肝'];
+    for (const ex of examples) {
+      const c = el('button', ex, 'pw-mini-chip');
+      c.type = 'button';
+      c.addEventListener('click', () => runSearchMatch(ex));
+      tryRow.append(c);
+    }
+    searchCard.append(tryRow);
+    wrap.append(searchCard);
+
+    // 2) Mode Switcher: By Topic vs By My Identity
+    const modeBar = el('div', undefined, 'pw-mode-bar');
+    const seg = el('div', undefined, 'pw-mode-seg');
+    const bTopic = el('button', '💬 按想聊的话题选', 'pw-mode-btn');
+    bTopic.type = 'button';
+    bTopic.setAttribute('aria-selected', String(ws.entryMode === 'topic'));
+    bTopic.addEventListener('click', () => { ws.entryMode = 'topic'; renderStandalonePage(); });
+
+    const bRole = el('button', '👤 不知道聊啥？按我的情况帮我推', 'pw-mode-btn');
+    bRole.type = 'button';
+    bRole.setAttribute('aria-selected', String(ws.entryMode === 'role'));
+    bRole.addEventListener('click', () => { ws.entryMode = 'role'; renderStandalonePage(); });
+    seg.append(bTopic, bRole);
+    modeBar.append(
+      seg,
+      el('span', ws.entryMode === 'topic' ? '点大卡片，或直接点卡里面的具体小词都能进下一步' : '选两项你最熟的自身情况，自动跨领域帮你挑', 'pw-subtitle')
+    );
+    wrap.append(modeBar);
+
+    if (ws.entryMode === 'topic') {
+      const doorsGrid = el('div', undefined, 'pw-doors-grid');
+      const doors = (catalogCache && catalogCache.doors) || [];
+      for (const d of doors) {
+        const card = el('div', undefined, 'pw-door-card');
+        card.addEventListener('click', () => runDoorMatch(d));
+        const top = el('div');
+        top.append(el('span', d.badge, 'pw-door-badge'), el('h3', d.label, 'pw-door-title'));
+        const kwsBox = el('div', undefined, 'pw-door-kws');
+        for (const kw of (d.exposed_keywords || [])) {
+          const kb = el('button', kw, 'pw-door-kw');
+          kb.type = 'button';
+          kb.addEventListener('click', e => {
+            e.stopPropagation();
+            runSearchMatch(kw, d.id);
+          });
+          kwsBox.append(kb);
+        }
+        card.append(top, kwsBox);
+        doorsGrid.append(card);
+      }
+      wrap.append(doorsGrid);
+    } else {
+      const roleBox = el('div', undefined, 'pw-card-surface');
+      const g1 = el('div', undefined, 'pw-role-group');
+      g1.append(el('p', '1. 你现在的生活状态更像哪个？', 'pw-role-q'));
+      const w1 = el('div', undefined, 'pw-choice-wrap');
+      for (const opt of LIFE_CHOICES) {
+        const b = el('button', opt.label, 'pw-choice-pill');
+        b.type = 'button';
+        b.setAttribute('aria-pressed', String(ws.roleLife === opt.key));
+        b.addEventListener('click', () => { ws.roleLife = opt.key; renderStandalonePage(); });
+        w1.append(b);
+      }
+      g1.append(w1);
+
+      const g2 = el('div', undefined, 'pw-role-group');
+      g2.append(el('p', '2. 你平时最顺手的老本行或习惯是？', 'pw-role-q'));
+      const w2 = el('div', undefined, 'pw-choice-wrap');
+      for (const opt of SKILL_CHOICES) {
+        const b = el('button', opt.label, 'pw-choice-pill');
+        b.type = 'button';
+        b.setAttribute('aria-pressed', String(ws.roleSkill === opt.key));
+        b.addEventListener('click', () => { ws.roleSkill = opt.key; renderStandalonePage(); });
+        w2.append(b);
+      }
+      g2.append(w2);
+
+      const act = el('div', undefined, 'pw-top-controls');
+      const pushBtn = el('button', '帮我挑最适合我的 4 张人设卡 →', 'pw-btn primary lg');
+      pushBtn.type = 'button';
+      pushBtn.addEventListener('click', runIdentityMatch);
+      act.append(pushBtn);
+      roleBox.append(g1, g2, act);
+      wrap.append(roleBox);
+    }
+    return wrap;
+  }
+
+  function buildStep2View() {
+    const wrap = el('div');
+    if (ws.trapNotice) {
+      wrap.append(el('div', ws.trapNotice, 'pw-tip-banner'));
+    }
+
+    const pool = ws.matchedCards;
+    const totalBatches = Math.max(1, Math.ceil(pool.length / 4));
+    const bIdx = ws.batchIdx % totalBatches;
+    const slice = pool.slice(bIdx * 4, bIdx * 4 + 4);
+
+    const bar = el('div', undefined, 'pw-mode-bar');
+    const left = el('div');
+    const backBtn = el('button', '← 返回换方向', 'pw-btn');
+    backBtn.type = 'button';
+    backBtn.addEventListener('click', () => { ws.step = 1; renderStandalonePage(); });
+    const titleSpan = el('strong', '  点选 1 张最顺眼的参考人设（点中即进下一步）：');
+    titleSpan.style.fontSize = '15px';
+    left.append(backBtn, titleSpan, el('p', `${ws.matchSummary}（第 ${bIdx + 1}/${totalBatches} 批）`, 'pw-subtitle'));
+
+    const rotBtn = el('button', `🔄 换 4 张看看 (${bIdx + 1}/${totalBatches})`, 'pw-btn');
+    rotBtn.type = 'button';
+    rotBtn.addEventListener('click', () => {
+      if (totalBatches <= 1 && catalogCache) {
+        const curDoor = slice[0] ? slice[0].door_id : 'D1_meal_gut_metabolic';
+        const extra = (catalogCache.sample_cards || []).filter(c => c.door_id === curDoor && !ws.matchedCards.some(m => m.id === c.id));
+        ws.matchedCards = ws.matchedCards.concat(extra);
+      }
+      ws.batchIdx += 1;
+      renderStandalonePage();
+    });
+    bar.append(left, rotBtn);
+    wrap.append(bar);
+
+    const grid = el('div', undefined, 'pw-four-grid');
+    for (const c of slice) {
+      const btn = el('button', undefined, 'pw-persona-card');
+      btn.type = 'button';
+      const top = el('div');
+      const meta = el('div', undefined, 'pw-persona-meta');
+      const secShort = (c.sector_label || c.sub_niche || '大健康').split('·')[0];
+      meta.append(
+        el('span', secShort, 'pw-persona-tag'),
+        el('span', c.gender === 'male' ? '👨 适合男号/通用' : '👩 适合女号/通用')
+      );
+      top.append(
+        meta,
+        el('div', c.style_tag || '健康生活达人', 'pw-persona-title'),
+        el('p', c.one_liner || c.positioning || '', 'pw-persona-desc')
+      );
+      const refs = (c.benchmark_refs || []).slice(0, 2).join('、');
+      const foot = el('div', undefined, 'pw-persona-foot');
+      foot.append(el('span', refs ? `📌 参考热门博主：${refs}` : '📌 热门个人号风格'), el('span', '选这张 →'));
+      btn.append(top, foot);
+      btn.addEventListener('click', () => {
+        applyCardDefaults(c);
+        ws.step = 3;
+        ws.statusText = '';
+        renderStandalonePage();
+      });
+      grid.append(btn);
+    }
+    wrap.append(grid);
+    return wrap;
+  }
+
+  function buildStep3View() {
+    const wrap = el('div', undefined, 'pw-card-surface');
+    const c = ws.selectedCard;
+    if (!c) {
+      ws.step = 1;
+      return buildStep1View();
+    }
+
+    const headRow = el('div', undefined, 'pw-mode-bar');
+    headRow.style.marginTop = '0';
+    const pickedInfo = el('div');
+    pickedInfo.append(
+      el('strong', `已选参考人设：${c.style_tag}`),
+      el('p', c.one_liner || c.positioning || '', 'pw-subtitle')
+    );
+    const backBtn = el('button', '← 换一张卡', 'pw-btn');
+    backBtn.type = 'button';
+    backBtn.addEventListener('click', () => { ws.step = 2; renderStandalonePage(); });
+    headRow.append(pickedInfo, backBtn);
+    wrap.append(headRow);
+
+    wrap.append(el('p', '1. 平时朋友问你事，你最像哪种说话口气？（已按卡片默认选好，也可换）', 'pw-role-q'));
+    const toneGrid = el('div', undefined, 'pw-four-grid');
+    for (const t of TONE_CHOICES) {
+      const tb = el('button', undefined, 'pw-tone-card');
+      tb.type = 'button';
+      tb.setAttribute('aria-pressed', String(ws.voiceId === t.voiceId));
+      tb.append(el('div', t.label, 'pw-tone-title'), el('div', t.desc, 'pw-tone-desc'));
+      tb.addEventListener('click', () => { ws.voiceId = t.voiceId; renderStandalonePage(); });
+      toneGrid.append(tb);
+    }
+    wrap.append(toneGrid);
+
+    const fields = el('div', undefined, 'pw-fields-grid');
+    // Gender
+    const f1 = el('div');
+    f1.append(el('label', '账号口吻性别', 'pw-field-label'));
+    const gWrap = el('div', undefined, 'pw-choice-wrap');
+    for (const [gcode, glabel] of [['female', '👩 女生'], ['male', '👨 男生']]) {
+      const gb = el('button', glabel, 'pw-choice-pill');
+      gb.type = 'button';
+      gb.setAttribute('aria-pressed', String(ws.gender === gcode));
+      gb.addEventListener('click', () => { ws.gender = gcode; renderStandalonePage(); });
+      gWrap.append(gb);
+    }
+    f1.append(gWrap);
+
+    // City
+    const f2 = el('div');
+    f2.append(el('label', '平时所在城市（和同事错开重样）', 'pw-field-label'));
+    const cityInp = el('input', undefined, 'pw-input');
+    cityInp.type = 'text';
+    cityInp.value = ws.city;
+    cityInp.placeholder = '如：上海 / 深圳 / 北京';
+    cityInp.addEventListener('input', () => { ws.city = cityInp.value; });
+    f2.append(cityInp);
+
+    // Call name
+    const f3 = el('div');
+    f3.append(el('label', '账号里怎么称呼你', 'pw-field-label'));
+    const nameInp = el('input', undefined, 'pw-input');
+    nameInp.type = 'text';
+    nameInp.value = ws.callName;
+    nameInp.placeholder = '如：林姐 / 梁煜 / 大鹏';
+    nameInp.addEventListener('input', () => { ws.callName = nameInp.value; });
+    f3.append(nameInp);
+
+    fields.append(f1, f2, f3);
+    wrap.append(fields);
+
+    const expBox = el('div');
+    expBox.style.marginTop = '14px';
+    expBox.append(el('label', '2. 有句你自己的真实经历想写进去吗？（选填，不填也能直接生成；填了吸粉更快）', 'pw-field-label'));
+    const expInp = el('input', undefined, 'pw-input');
+    expInp.type = 'text';
+    expInp.value = ws.customExp;
+    expInp.placeholder = '例如：陪老爸控糖5年 / 自己干眼3年调好了 / 以前在财务待过6年…';
+    expInp.addEventListener('input', () => { ws.customExp = expInp.value; });
+    expBox.append(expInp);
+    wrap.append(expBox);
+
+    const foot = el('div', undefined, 'pw-mode-bar');
+    foot.style.marginTop = '18px';
+    const msg = el('span', ws.statusText, ws.statusErr ? 'pw-status-msg error' : 'pw-status-msg');
+    const genBtn = el('button', ws.busy ? '⏳ 正在为你写 3 套专属人设…' : '✨ 生成我的人设', 'pw-btn primary lg');
+    genBtn.type = 'button';
+    genBtn.disabled = ws.busy;
+    genBtn.addEventListener('click', () => { void requestGenerateCandidates(); });
+    foot.append(msg, genBtn);
+    wrap.append(foot);
+
+    return wrap;
+  }
+
+  function buildStep4View() {
+    const wrap = el('div');
+    const cand = ws.candidates[ws.selectedCandIdx];
+    if (!cand) {
+      ws.step = 3;
+      return buildStep3View();
+    }
+
+    const topBar = el('div', undefined, 'pw-mode-bar');
+    topBar.style.marginTop = '0';
+    const backBtn = el('button', '← 返回微调上一页', 'pw-btn');
+    backBtn.type = 'button';
+    backBtn.addEventListener('click', () => { ws.step = 3; renderStandalonePage(); });
+    const regenBtn = el('button', ws.busy ? '⏳ 正在重新写…' : '🔄 不满意？重新写 3 套', 'pw-btn');
+    regenBtn.type = 'button';
+    regenBtn.disabled = ws.busy;
+    regenBtn.addEventListener('click', () => {
+      ws.saltOffset += 1;
+      void requestGenerateCandidates();
+    });
+    topBar.append(backBtn, regenBtn);
+    wrap.append(topBar);
+
+    const tabs = el('div', undefined, 'pw-scheme-tabs');
+    ws.candidates.forEach((item, idx) => {
+      const tb = el('button', `${item.recommend_badge || `方案 ${idx + 1}`} · ${item.sample_style_tag || ''}`, 'pw-scheme-tab');
+      tb.type = 'button';
+      tb.setAttribute('aria-selected', String(idx === ws.selectedCandIdx));
+      tb.addEventListener('click', () => {
+        pickSchemeIndex(idx);
+        renderStandalonePage();
+      });
+      tabs.append(tb);
+    });
+    wrap.append(tabs);
+
+    const card = el('div', undefined, 'pw-card-surface');
+
+    // 1) Nicknames
+    card.append(el('label', '🏷️ 推荐账号名字（点一下直接选用，也可在底下自己改）：', 'pw-field-label'));
+    const nickRow = el('div', undefined, 'pw-choice-wrap');
+    nickRow.style.marginBottom = '14px';
+    for (const nk of (cand.nickname_suggestions || [])) {
+      const nb = el('button', `+ ${nk}`, 'pw-nick-pill');
+      nb.type = 'button';
+      nb.setAttribute('aria-pressed', String(ws.pickedNick === nk));
+      nb.addEventListener('click', () => {
+        ws.pickedNick = nk;
+        renderStandalonePage();
+      });
+      nickRow.append(nb);
+    }
+    card.append(nickRow);
+
+    // 2) Bio
+    const bioHead = el('div', undefined, 'pw-mode-bar');
+    bioHead.style.margin = '0 0 6px';
+    bioHead.append(el('label', '📱 小红书 / 视频号主页简介（点右边复制贴到手机 App 主页，也可直接在框里改字）：', 'pw-field-label'));
+    const copyBioBtn = el('button', '📋 复制主页简介', 'pw-btn');
+    copyBioBtn.type = 'button';
+    copyBioBtn.addEventListener('click', () => { void copyTextSafe(ws.editedBio, copyBioBtn); });
+    bioHead.append(copyBioBtn);
+    card.append(bioHead);
+
+    const bioTa = el('textarea', undefined, 'pw-textarea');
+    bioTa.rows = 4;
+    bioTa.value = ws.editedBio;
+    bioTa.addEventListener('input', () => { ws.editedBio = bioTa.value; });
+    card.append(bioTa);
+
+    // 3) Positioning
+    const posWrap = el('div');
+    posWrap.style.marginTop = '14px';
+    posWrap.append(el('label', '🎯 你的账号写稿人设（以后系统给你写图文就按这个感觉写，也可直接改）：', 'pw-field-label'));
+    const posTa = el('textarea', undefined, 'pw-textarea');
+    posTa.rows = 3;
+    posTa.value = ws.editedPos;
+    posTa.addEventListener('input', () => { ws.editedPos = posTa.value; });
+    posWrap.append(posTa);
+    card.append(posWrap);
+
+    // 4) 2 Starter Topic Demos
+    if (Array.isArray(cand.hotspot_demos) && cand.hotspot_demos.length) {
+      const demoWrap = el('div');
+      demoWrap.style.marginTop = '14px';
+      demoWrap.append(el('label', '👀 按这个人设，第一周最容易火的 2 篇起步标题示范：', 'pw-field-label'));
+      const dGrid = el('div', undefined, 'pw-demo-grid');
+      for (const dm of cand.hotspot_demos) {
+        const db = el('div', undefined, 'pw-demo-box');
+        const dt = el('div', `《${dm.demo_title || ''}》`);
+        dt.style.fontWeight = '700';
+        dt.style.fontSize = '13.5px';
+        const dn = el('p', dm.angle_note || '', 'pw-subtitle');
+        db.append(dt, dn);
+        dGrid.append(db);
+      }
+      demoWrap.append(dGrid);
+      card.append(demoWrap);
+    }
+
+    // 5) 1-Click Save / Create Account & Go Write!
+    const saveBar = el('div', undefined, 'pw-save-bar');
+    const isCreatingNew = !ws.targetAccountId;
+    saveBar.append(el(
+      'div',
+      isCreatingNew ? '🚀 最后一步：用这套人设直接创建账号并去写第一篇图文' : '🚀 最后一步：把这套新人设保存到当前选中的账号',
+      'pw-role-q'
+    ));
+
+    const saveFields = el('div', undefined, 'pw-fields-grid');
+    if (isCreatingNew) {
+      const pf = el('div');
+      pf.append(el('label', '发布平台', 'pw-field-label'));
+      const pSel = el('select', undefined, 'pw-select');
+      for (const [k, v] of Object.entries(platformNames)) {
+        pSel.append(new Option(v, k));
+      }
+      pSel.value = ws.newPlatform;
+      pSel.addEventListener('change', () => { ws.newPlatform = pSel.value; });
+      pf.append(pSel);
+      saveFields.append(pf);
+    }
+
+    const nf = el('div');
+    nf.append(el('label', '最终账号名字', 'pw-field-label'));
+    const nInp = el('input', undefined, 'pw-input');
+    nInp.type = 'text';
+    nInp.value = ws.pickedNick;
+    nInp.addEventListener('input', () => { ws.pickedNick = nInp.value; });
+    nf.append(nInp);
+    saveFields.append(nf);
+
+    if (isCreatingNew) {
+      const af = el('div');
+      af.append(el('label', '平台账号ID（选填，还没注册可留空）', 'pw-field-label'));
+      const aInp = el('input', undefined, 'pw-input');
+      aInp.type = 'text';
+      aInp.value = ws.newPlatformAccount;
+      aInp.placeholder = '如小红书号，可先留空以后再补';
+      aInp.addEventListener('input', () => { ws.newPlatformAccount = aInp.value; });
+      af.append(aInp);
+      saveFields.append(af);
+    }
+    saveBar.append(saveFields);
+
+    const saveFoot = el('div', undefined, 'pw-mode-bar');
+    saveFoot.style.marginBottom = '0';
+    const stMsg = el('span', ws.statusText, ws.statusErr ? 'pw-status-msg error' : 'pw-status-msg');
+    const saveBtn = el(
+      'button',
+      ws.busy ? '⏳ 正在保存…' : (isCreatingNew ? '✅ 创建账号并保存人设，去写第一篇 →' : '✅ 保存到该账号，去写图文 →'),
+      'pw-btn primary lg'
+    );
+    saveBtn.type = 'button';
+    saveBtn.disabled = ws.busy;
+    saveBtn.addEventListener('click', () => { void saveAndGoCreatePost(); });
+    saveFoot.append(stMsg, saveBtn);
+    saveBar.append(saveFoot);
+
+    card.append(saveBar);
+    wrap.append(card);
+    return wrap;
+  }
+
+  function buildCatalogModal() {
+    const backdrop = el('div', undefined, 'pw-modal-backdrop');
+    backdrop.addEventListener('click', e => {
+      if (e.target === backdrop) {
+        ws.catalogModalOpen = false;
+        renderStandalonePage();
+      }
+    });
+    const dlg = el('div', undefined, 'pw-modal-dialog');
+    const head = el('div', undefined, 'pw-mode-bar');
+    head.style.marginTop = '0';
+    head.append(el('strong', '📚 大健康 15 领域 · 全部 90 张参考人设卡（点任意一张直接带入定制）'));
+    const closeBtn = el('button', '关闭 ✕', 'pw-btn');
+    closeBtn.type = 'button';
+    closeBtn.addEventListener('click', () => { ws.catalogModalOpen = false; renderStandalonePage(); });
+    head.append(closeBtn);
+    dlg.append(head);
+
+    const allCards = (catalogCache && catalogCache.sample_cards) || [];
+    const doors = (catalogCache && catalogCache.doors) || [];
+    const filterRow = el('div', undefined, 'pw-choice-wrap');
+    filterRow.style.marginBottom = '12px';
+
+    const allPill = el('button', `全部 (${allCards.length})`, 'pw-mini-chip');
+    allPill.type = 'button';
+    if (ws.catalogDoorFilter === 'ALL') allPill.style.borderColor = '#0f766e';
+    allPill.addEventListener('click', () => { ws.catalogDoorFilter = 'ALL'; renderStandalonePage(); });
+    filterRow.append(allPill);
+
+    for (const d of doors) {
+      const cnt = allCards.filter(c => c.door_id === d.id).length;
+      const dp = el('button', `${d.label} (${cnt})`, 'pw-mini-chip');
+      dp.type = 'button';
+      if (ws.catalogDoorFilter === d.id) dp.style.borderColor = '#0f766e';
+      dp.addEventListener('click', () => { ws.catalogDoorFilter = d.id; renderStandalonePage(); });
+      filterRow.append(dp);
+    }
+    dlg.append(filterRow);
+
+    const shown = ws.catalogDoorFilter === 'ALL' ? allCards : allCards.filter(c => c.door_id === ws.catalogDoorFilter);
+    const grid = el('div', undefined, 'pw-four-grid');
+    grid.style.maxHeight = '62vh';
+    grid.style.overflowY = 'auto';
+    for (const c of shown) {
+      const item = el('button', undefined, 'pw-persona-card');
+      item.type = 'button';
+      const top = el('div');
+      top.append(
+        el('div', `${(c.sector_label || '').split('·')[0]} · 参考：${(c.benchmark_refs || [])[0] || ''}`, 'pw-subtitle'),
+        el('div', c.style_tag, 'pw-persona-title'),
+        el('p', c.one_liner || c.positioning || '', 'pw-persona-desc')
+      );
+      item.append(top);
+      item.addEventListener('click', () => {
+        ws.catalogModalOpen = false;
+        ws.matchedCards = allCards.filter(x => x.door_id === c.door_id);
+        applyCardDefaults(c);
+        ws.step = 3;
+        renderStandalonePage();
+      });
+      grid.append(item);
+    }
+    dlg.append(grid);
+    backdrop.append(dlg);
+    return backdrop;
+  }
+
+  function buildSuperAdminImportBox() {
+    const box = el('div', undefined, 'pw-card-surface');
+    box.append(el('p', '📥 管理员扩充人设卡包（粘贴 JSON 后一键热更新入库，无需重启服务）', 'pw-role-q'));
+    const ta = el('textarea', undefined, 'pw-textarea');
+    ta.rows = 4;
+    ta.placeholder = '{"source_tag":"202612_new_batch","sample_cards":[...]}';
+    const msg = el('p', '', 'pw-status-msg');
+    const row = el('div', undefined, 'pw-top-controls');
+    row.style.marginTop = '8px';
+    const btn = el('button', '校验并导入人设库', 'pw-btn primary');
+    btn.type = 'button';
+    btn.addEventListener('click', async () => {
+      try {
+        const parsed = JSON.parse(ta.value.trim());
+        const res = await api(`${baseEndpoint}/admin/import-pack`, 'POST', parsed);
+        catalogCache = null;
+        await fetchCatalog(true);
+        msg.className = 'pw-status-msg';
+        msg.textContent = `✅ 成功导入 ${res.imported_count} 条人设卡片`;
+      } catch (e) {
+        msg.className = 'pw-status-msg error';
+        msg.textContent = e.message || 'JSON 格式有误或缺少对标博主';
+      }
+    });
+    row.append(btn);
+    box.append(ta, row, msg);
+    return box;
+  }
+
+  function renderStandalonePage() {
+    const root = $('persona-workshop-root');
+    if (!root) return;
+    root.replaceChildren();
+    if (!catalogCache) {
+      root.append(el('p', '正在加载大健康人设库…', 'pw-subtitle'));
+      return;
+    }
+    root.append(buildHeaderSection());
+    if (ws.importModalOpen && state.user && state.user.is_super_admin) {
+      root.append(buildSuperAdminImportBox());
+    }
+    root.append(buildStepperSection());
+
+    if (ws.step === 1) root.append(buildStep1View());
+    else if (ws.step === 2) root.append(buildStep2View());
+    else if (ws.step === 3) root.append(buildStep3View());
+    else root.append(buildStep4View());
+
+    if (ws.catalogModalOpen) {
+      root.append(buildCatalogModal());
+    }
+  }
+
+  async function bootStandalonePage() {
+    const root = $('persona-workshop-root');
+    if (root && !catalogCache) {
+      root.replaceChildren(el('p', '正在加载 15 大健康领域 · 90 张真人原型卡库…', 'pw-subtitle'));
+    }
+    try {
+      const [cat] = await Promise.all([fetchCatalog(), fetchWritableAccounts()]);
+      if (!ws.city) {
+        ws.city = (cat.recommended_cities && cat.recommended_cities[0]) || '上海';
+      }
+      if (!ws.callName && state.user && state.user.display_name) {
+        ws.callName = String(state.user.display_name).trim().slice(0, 5);
+      }
+      renderStandalonePage();
+    } catch (err) {
+      if (root) {
+        root.replaceChildren(el('p', err.message || '加载人设库失败，请刷新重试', 'pw-status-msg error'));
+      }
+    }
+  }
+
+  function syncView(signedIn) {
+    const panel = $('persona-workshop');
+    if (!panel) return false;
+    const active = Boolean(signedIn && location.hash === '#persona-workshop');
+    panel.hidden = !active;
+    if (active && !activePageOpened) {
+      activePageOpened = true;
+      void bootStandalonePage();
+      window.scrollTo(0, 0);
+    } else if (!active) {
+      activePageOpened = false;
+    }
+    return active;
+  }
+
+  function openModalForAccount(account, onSaved) {
+    ws.targetAccountId = account && account.id ? String(account.id) : '';
+    if (account && account.name) ws.callName = account.name.slice(0, 5);
+    ws.step = 1;
+    studioReturnCallback = typeof onSaved === 'function' ? onSaved : null;
+    location.hash = '#persona-workshop';
+    if (activePageOpened) renderStandalonePage();
+  }
+
+  function mountWorkshop(container, options = {}) {
+    if (!container) return;
+    container.replaceChildren();
+    const banner = el('div', undefined, 'pw-shortcut-banner');
+    banner.append(
+      el('span', '💡 不知道怎么起名或写人设？去「人设搭建」点 3 下就能自动生成名字、主页简介和写稿风格'),
+    );
+    const goBtn = el('button', '✨ 去「人设搭建」自动生成 →', 'pw-btn primary');
+    goBtn.type = 'button';
+    goBtn.addEventListener('click', () => {
+      ws.targetAccountId = options.accountId ? String(options.accountId) : '';
+      if (options.initialName) ws.callName = String(options.initialName).slice(0, 5);
+      ws.step = 1;
+      location.hash = '#persona-workshop';
+    });
+    banner.append(goBtn);
+    container.append(banner);
   }
 
   function reset() {
     catalogCache = null;
     pendingAccountBindPayload = null;
-    if (modalEl?.open) modalEl.close();
+    activePageOpened = false;
+    studioReturnCallback = null;
+    ws.step = 1;
+    ws.queryText = '';
+    ws.matchedCards = [];
+    ws.selectedCard = null;
+    ws.candidates = [];
+    ws.targetAccountId = '';
+    ws.customExp = '';
+    ws.statusText = '';
+    const panel = $('persona-workshop');
+    if (panel) panel.hidden = true;
   }
 
   return {
+    syncView,
     mountWorkshop,
     openModalForAccount,
-    commitPendingToAccount,
     clearPendingBind,
+    commitPendingToAccount,
     reset,
   };
 })();

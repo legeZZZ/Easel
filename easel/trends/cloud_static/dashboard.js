@@ -191,6 +191,7 @@ function unlock(visible) {
   $('workspace').hidden = !visible;
   $('logout').hidden = !visible;
   if ($('agent-studio-link')) $('agent-studio-link').hidden = !visible;
+  if ($('persona-workshop-link')) $('persona-workshop-link').hidden = !visible;
   if ($('matrix-dashboard-link')) $('matrix-dashboard-link').hidden = !showFullNav;
   if ($('spark-studio-link')) $('spark-studio-link').hidden = !showFullNav;
   if ($('curated-topics-link')) $('curated-topics-link').hidden = !showFullNav;

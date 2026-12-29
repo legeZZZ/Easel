@@ -531,7 +531,7 @@ const publishingDesk = (() => {
     );
     if (isAgent) {
       const h = location.hash;
-      const allowed = !h || h === '#' || h === '#agent-studio' || h === '#publishing-accounts' ||
+      const allowed = !h || h === '#' || h === '#agent-studio' || h === '#persona-workshop' || h === '#publishing-accounts' ||
         /^#publishing-account\/([1-9]\d{0,18})$/.test(h);
       if (!allowed) {
         history.replaceState(null, '', `${location.pathname}${location.search}#agent-studio`);
@@ -569,16 +569,20 @@ const publishingDesk = (() => {
     const viewingEnterprise = enterpriseHub.syncView(canViewAdmin);
     const viewingCurated = typeof curatedTopicsHub !== 'undefined' ? curatedTopicsHub.syncView(canViewAdmin) : false;
     const viewingAgentStudio = typeof agentStudio !== 'undefined' ? agentStudio.syncView(signedIn) : false;
+    const viewingPersonaWorkshop = typeof personaOnboarding !== 'undefined' && typeof personaOnboarding.syncView === 'function'
+      ? personaOnboarding.syncView(signedIn)
+      : false;
     const wasWorkspaceHidden = $('hotspot-workspace').hidden;
     panel.hidden = !viewing;
     $('hotspot-workspace').hidden = Boolean(
-      viewing || detail || managingMembers || viewingReport || viewingOverview || viewingEnterprise || viewingCurated || viewingAgentStudio
+      viewing || detail || managingMembers || viewingReport || viewingOverview || viewingEnterprise || viewingCurated || viewingAgentStudio || viewingPersonaWorkshop
     );
     const workspaceRevealed = wasWorkspaceHidden && !$('hotspot-workspace').hidden;
     const hashChanged = lastHash !== location.hash;
     lastHash = location.hash;
     $('workspace').setAttribute('aria-labelledby', managingMembers ? 'member-admin-title'
       : detail ? 'publishing-detail-title' : viewing ? 'publishing-title'
+      : viewingPersonaWorkshop ? 'persona-workshop-title'
       : viewingAgentStudio ? 'agent-studio-title'
       : viewingCurated ? 'curated-topics-title'
       : viewingReport ? 'lingxi-report-title'
@@ -587,6 +591,9 @@ const publishingDesk = (() => {
       : viewingEnterprise === 'matrix' ? 'matrix-dashboard-title'
       : viewingEnterprise === 'sparks' ? 'spark-studio-title'
       : viewingEnterprise === 'insights' ? 'platform-insights-title' : 'title');
+    if ($('persona-workshop-link')) {
+      $('persona-workshop-link').setAttribute('aria-current', viewingPersonaWorkshop ? 'page' : 'false');
+    }
     $('publishing-link').setAttribute('aria-current', viewing || detail ? 'page' : 'false');
     $('member-admin-link').setAttribute('aria-current', managingMembers ? 'page' : 'false');
     const viewingDesk = !$('hotspot-workspace').hidden && location.hash === '#creator-desk';

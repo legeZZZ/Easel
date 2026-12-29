@@ -177,9 +177,26 @@ MOTHER_NICK_TAGS: dict[str, tuple[str, str, str]] = {
     "3E_real_lived_care_recovery": ("陪护手记", "调理日记", "过来人手记"),
     "4A_ingredient_worker_bridge": ("看配料", "扒成分", "选品笔记"),
     "4B_warm_meal_budget_ledger": ("家常菜", "买菜账单", "暖胃食记"),
+    "BH01_tcm_qixue": ("食养记", "养生茶汤", "顺时调养"),
+    "BH02_anti_inflam_ingredient": ("看配料", "抗炎三餐", "选品本"),
+    "BH03_posture_spine_sport": ("护腰笔记", "体态打卡", "轻运动"),
+    "BH04_sleep_energy_calm": ("好眠记", "回血清单", "早睡日记"),
+    "BH05_ent_eye_dental_skin": ("护眼手记", "日常养护", "避坑记"),
+    "BH06_female_lifecycle": ("暖养手记", "元气日常", "保养清单"),
+    "BH07_kids_spleen_height": ("养娃食记", "脾胃追高", "育儿备忘"),
+    "BH08_silver_chronic_devices": ("控糖三餐", "陪爸妈养生", "居家养护"),
+    "BH13_gut_stomach_lowgi": ("暖胃小厨", "养胃三餐", "控糖食记"),
+    "BH14_home_otc_emergency": ("家庭药箱", "居家护理", "应急清单"),
+    "BH15_home_env_ergonomic": ("居家排雷", "护腰日常", "安心小家"),
 }
 
 USER_JARGON_REPLACEMENTS: tuple[tuple[str, str], ...] = (
+    ("防撞裂变", "专属定制"),
+    ("防撞脸", "不重样"),
+    ("防撞", "不重样"),
+    ("中位数", "常见水平"),
+    ("中位阅读", "平均热度"),
+    ("中位", "平均"),
     ("8:2软桥接", "日常顺带提醒"),
     ("软桥接", "顺带提醒"),
     ("桥接", "衔接"),
@@ -224,9 +241,9 @@ PERSONA_LLM_POLISH_SYSTEM_PROMPT = """你是资深小红书与视频号个人IP�
 
 【铁律要求】
 1. 严禁跨话题串台：
-   - 若该方案话题是「配料表/买菜做饭/上班族保养」，简介与人设只能围绕超市外卖配料成分、一家老小日常饮食和体检健康备忘展开，严禁出现“交了多年社保”“经办窗口口径”等政务套话！
-   - 若话题是「医保/退税/养老/家庭配险」，就聚焦省钱算账、少跑冤枉路与看清条款小字。
-   - 若话题是「体检小箭头/三高饮食/陪爸妈看病」，就用非医生普通人或家属过来人口吻聊日常复查归档、控糖三餐与陪诊省心清单。
+   - 若该方案话题属于「食养/养胃/控糖/中式养生/助眠/体态跟练/干眼鼻炎看牙/女性经期更年期/孩子脾胃追高/父母慢病器械/家庭药箱/居家除醛排雷」，主页简介必须保持 100% 纯粹的大健康生活经验人设，严禁在主页简介里突兀出现“交了多年社保”“经办窗口口径”“保单规划”等跨界套话！
+   - 若话题属于「医保/退税/养老/家庭配险」，就聚焦省钱算账、少跑冤枉路与看清条款小字。
+   - 若用户填写了 `user_custom_experience`（用户本人的真实经历或想法），必须将这段经历自然融进主页简介第 1 行和 `positioning` 人设说明里，让它成为该账号最鲜活的真人特点！
 2. 真实城市生活气息（拒绝死板贴城市前缀）：
    - 如果给了具体城市（如上海、深圳、西安、北京、广州、杭州、成都等），请在简介或人设里自然带出 1 处符合该城市与该话题的真实生活细节（例如：上海逛超市/白领便利店外卖/随申办共济、深圳一二档医保绑社康、西安面食碳水党控糖、北京社区医院与个税、广州街坊汤水与定点门诊等），绝不要生硬拼出“上海脆皮打工人”这类怪词。
 3. 推荐账号名字（`nickname_suggestions`，每套 4 个）：
@@ -396,8 +413,10 @@ def ensure_persona_onboarding_schema(desk: EditorialDesk, *, force_reseed: bool 
                 ("bio_structure", seed.get("bio_structures") or []),
             )
             for kind, items in seed_batches:
+                active_seed_ids: set[str] = set()
                 for obj in items:
                     iid = str(obj["id"])
+                    active_seed_ids.add(iid)
                     payload = json.dumps(obj, ensure_ascii=False)
                     prev = existing.get((kind, iid))
                     if prev is None:
@@ -418,6 +437,17 @@ def ensure_persona_onboarding_schema(desk: EditorialDesk, *, force_reseed: bool 
                              WHERE item_kind = ? AND item_id = ? AND source_tag = 'seed'
                             """,
                             (payload, now, kind, iid),
+                        )
+                # Retire obsolete seed items no longer present in the seed file (never touches admin hot-imported items!)
+                for (ekind, eiid), (estatus, esrc) in existing.items():
+                    if ekind == kind and esrc == "seed" and estatus == "active" and eiid not in active_seed_ids:
+                        db.execute(
+                            """
+                            UPDATE desk_persona_catalog_items
+                               SET status = 'archived', updated_at = ?
+                             WHERE item_kind = ? AND item_id = ? AND source_tag = 'seed'
+                            """,
+                            (now, kind, eiid),
                         )
         _SEEDED_DB_PATHS.add(db_key)
 
@@ -442,9 +472,10 @@ def load_active_catalog_snapshot(db, *, include_archived: bool = False) -> dict[
 
     return {
         "schema_version": seed.get("schema_version", "v1"),
-        "evidence_base_count": seed.get("evidence_base_count", 1087),
-        "high_conversion_personal_count": seed.get("high_conversion_personal_count", 580),
-        "keyword_matrix_count": seed.get("keyword_matrix_count", 52),
+        "evidence_base_count": seed.get("evidence_base_count", 3857),
+        "high_conversion_personal_count": seed.get("high_conversion_personal_count", 3616),
+        "keyword_matrix_count": seed.get("keyword_matrix_count", 146),
+        "doors": seed.get("doors") or [],
         "question_tree": seed.get("question_tree") or [],
         "mother_tracks": buckets["mother_track"],
         "life_stages": (seed.get("gene_pools") or {}).get("life_stages") or [],
@@ -1072,8 +1103,18 @@ def _polish_candidates_with_llm(
     name_short: str,
     gender: str,
     pop_stats: dict[str, Any],
+    custom_experience: str = "",
 ) -> list[dict[str, Any]]:
     """Anchor on real benchmark blogger exemplars and use GLM to write fluent, vivid, non-colliding human copy."""
+    if custom_experience:
+        for idx_c, c in enumerate(candidates):
+            if idx_c in (0, 1):
+                lines = [ln for ln in (c.get("bio_suggestion") or "").splitlines() if ln.strip()]
+                if lines:
+                    lines[0] = f"👋 坐标{city}的{name_short}｜{custom_experience}"[:34]
+                    c["bio_suggestion"] = "\n".join(lines[:4])
+                c["positioning"] = f"生活在{city}的{name_short}（{custom_experience}），{c.get('positioning') or ''}"[:240]
+
     if not candidates or not llm_enabled_for_desk():
         return _strip_internal_cand_keys(candidates)
 
@@ -1084,6 +1125,9 @@ def _polish_candidates_with_llm(
     )
     blueprint_items = []
     for idx, c in enumerate(candidates):
+        exp_str = f"{c['career_badge']}（{c.get('_career_cred') or ''}）"
+        if custom_experience:
+            exp_str = f"用户亲述经历：「{custom_experience}」；参考身份：{exp_str}"
         blueprint_items.append({
             "index": idx,
             "style_direction": style_angles[idx % len(style_angles)],
@@ -1091,7 +1135,8 @@ def _polish_candidates_with_llm(
             "core_subtopics": c.get("_topic_pillars") or [],
             "gender": "女" if gender == "female" else "男",
             "life_stage": c["life_stage_label"],
-            "personal_experience": f"{c['career_badge']}（{c.get('_career_cred') or ''}）",
+            "personal_experience": exp_str,
+            "user_custom_experience": custom_experience,
             "speaking_style": c.get("_voice_label") or c["tone_style"],
             "city": city,
             "user_call_name": name_short,
@@ -1222,6 +1267,8 @@ class PersonaAssembleInput(BaseModel):
     voice_skeleton_id: str = Field(default="劝退算账派", max_length=64)
     city_anchor: str = Field(default="", max_length=24)
     nickname_seed: str = Field(default="", max_length=24)
+    custom_experience: str = Field(default="", max_length=100)
+    salt_offset: int = Field(default=0, ge=0, le=100)
     confirmed_real_experience: bool = False
 
 
@@ -1332,6 +1379,7 @@ def persona_onboarding_router(desk: EditorialDesk, current_account) -> APIRouter
             "actor_org": target_org,
             "recommended_cities": default_cities,
             "all_organizations": list(ORGANIZATIONS),
+            "doors": cat.get("doors") or [],
             "question_tree": cat["question_tree"],
             "mother_tracks": cat["mother_tracks"],
             "life_stages": cat["life_stages"],
@@ -1387,9 +1435,12 @@ def persona_onboarding_router(desk: EditorialDesk, current_account) -> APIRouter
         voice = voices_by_id.get(data.voice_skeleton_id) or cat["voice_skeletons"][0]
         gender = data.gender
 
-        salt_raw = f"{actor['id']}:{data.account_id or 0}:{city}:{data_nick}:{len(pop['existing_bios'])}"
+        salt_raw = f"{actor['id']}:{data.account_id or 0}:{city}:{data_nick}:{len(pop['existing_bios'])}:{data.salt_offset}"
         base_salt = int(hashlib.sha256(salt_raw.encode("utf-8")).hexdigest()[:8], 16) % 1000
         name_short = _extract_short_name(data_nick, actor_disp, gender, base_salt)
+        clean_custom_exp = scrub_user_jargon(data.custom_experience or "")[:80]
+        if clean_custom_exp:
+            validate_persona_compliance({"个人真实经历": clean_custom_exp})
 
         # Mode B: Sample Card Fission (prohibits raw static cloning; fissures via personal genes + anti-collision)
         if data.mode == "card_fission":
@@ -1413,6 +1464,17 @@ def persona_onboarding_router(desk: EditorialDesk, current_account) -> APIRouter
             if needs_real and not data.confirmed_real_experience:
                 raise DeskError("该样板卡属于真人亲历连载（孕产/儿科陪护/康复/长辈照护），请先勾选确认本人或家人确有该真实经历", 400)
 
+            # Find a sibling card in the same sector/track for Scheme 3 so colleagues get an extra distinct angle
+            sibling_cards = [
+                sc for sc in cat["sample_cards"]
+                if sc["id"] != ref_card["id"]
+                and (sc.get("sector_label") == ref_card.get("sector_label") or sc.get("mother_track_id") == ref_card.get("mother_track_id"))
+            ]
+            sibling_cards.sort(key=lambda sc: (pop["org_card_counts"].get(sc["id"], 0), sc["id"]))
+            alt_card = sibling_cards[data.salt_offset % len(sibling_cards)] if sibling_cards else ref_card
+            alt_mother = mothers_by_id.get(alt_card.get("mother_track_id", "")) or mother
+            alt_career = careers_by_id.get(alt_card.get("default_career_lens_id", "")) or career
+
             batch_bios: list[str] = []
             batch_positions: list[str] = []
             used_bios: set[str] = set()
@@ -1420,18 +1482,26 @@ def persona_onboarding_router(desk: EditorialDesk, current_account) -> APIRouter
             used_skins: set[str] = set()
             variants = []
             voice_list = [voice] + [v for v in cat["voice_skeletons"] if v["id"] != voice["id"]][:2]
+            card_badges = (
+                "🥇 方案 1（最贴合你）",
+                "🥈 方案 2（生活陪伴感）",
+                "🥉 方案 3（换个角度不重样）",
+            )
             for idx_v, v_obj in enumerate(voice_list):
+                use_card = alt_card if idx_v == 2 else ref_card
+                use_mother = alt_mother if idx_v == 2 else mother
+                use_career = alt_career if idx_v == 2 else career
                 cand = _assemble_single_candidate(
                     cat=cat,
                     pop_stats=pop,
-                    mother=mother,
+                    mother=use_mother,
                     gender=gender,
                     stage=stage,
-                    career=career,
+                    career=use_career,
                     voice=v_obj,
                     city=city,
                     name_short=name_short,
-                    ref_card=ref_card,
+                    ref_card=use_card,
                     batch_bios=batch_bios,
                     batch_positions=batch_positions,
                     excluded_bio_ids=used_bios,
@@ -1439,7 +1509,7 @@ def persona_onboarding_router(desk: EditorialDesk, current_account) -> APIRouter
                     excluded_skins=used_skins,
                     salt=base_salt + idx_v * 13,
                 )
-                cand["recommend_badge"] = "✨ 按你的情况改好的专属版" if idx_v == 0 else f"🔄 换种说话口气 #{idx_v + 1}"
+                cand["recommend_badge"] = card_badges[idx_v] if idx_v < len(card_badges) else f"备选 #{idx_v + 1}"
                 batch_bios.append(cand["bio_suggestion"])
                 batch_positions.append(cand["positioning"])
                 used_bios.add(cand["bio_structure_id"])
@@ -1452,6 +1522,7 @@ def persona_onboarding_router(desk: EditorialDesk, current_account) -> APIRouter
                 name_short=name_short,
                 gender=gender,
                 pop_stats=pop,
+                custom_experience=clean_custom_exp,
             )
             return {"mode": "card_fission", "city_anchor": city, "candidates": variants}
 
@@ -1563,6 +1634,7 @@ def persona_onboarding_router(desk: EditorialDesk, current_account) -> APIRouter
             name_short=name_short,
             gender=gender,
             pop_stats=pop,
+            custom_experience=clean_custom_exp,
         )
         return {"mode": "questionnaire", "city_anchor": city, "candidates": candidates}
 

@@ -13,8 +13,8 @@
   <link rel="stylesheet" href="/static/enterprise-hub.css?v=enterprise-hub-4">
   <link rel="stylesheet" href="/static/matrix-funnel.css?v=3">
   <link rel="stylesheet" href="/static/agent-studio.css?v=agent-studio-7">
-  <link rel="stylesheet" href="/static/persona-onboarding.css?v=2">
-  <script defer src="/static/dashboard.js?v=briefing-10"></script>
+  <link rel="stylesheet" href="/static/persona-onboarding.css?v=5">
+  <script defer src="/static/dashboard.js?v=briefing-11"></script>
   <script defer src="/static/hotspot-briefing.js?v=briefing-10"></script>
   <script defer src="/static/curated-topics.js?v=curated-1"></script>
   <script defer src="/static/matrix.js?v=rbac-1"></script>
@@ -24,9 +24,9 @@
   <script defer src="/static/overview-boards.js?v=overview-boards-4"></script>
   <script defer src="/static/matrix-funnel.js?v=5"></script>
   <script defer src="/static/enterprise-hub.js?v=enterprise-hub-11"></script>
-  <script defer src="/static/persona-onboarding.js?v=3"></script>
+  <script defer src="/static/persona-onboarding.js?v=5"></script>
   <script defer src="/static/agent-studio.js?v=agent-studio-17"></script>
-  <script defer src="/static/publishing-accounts.js?v=persona-5"></script>
+  <script defer src="/static/publishing-accounts.js?v=persona-6"></script>
   <script defer src="/static/member-admin.js?v=rbac-2"></script>
   <script defer src="/static/desk.js?v=briefing-1"></script>
 </head>
@@ -69,6 +69,7 @@
     <div id="radar-layout" class="radar-layout" hidden>
       <nav class="radar-sidebar" aria-label="热点雷达栏目">
         <a href="#agent-studio" id="agent-studio-link" hidden>图文创作</a>
+        <a href="#persona-workshop" id="persona-workshop-link" hidden>人设搭建</a>
         <a href="#matrix-dashboard" id="matrix-dashboard-link" hidden>矩阵看板</a>
         <a href="#hotspot-dispatch" id="hotspot-dispatch-link" hidden>热点分配一览</a>
         <a href="#spark-studio" id="spark-studio-link" hidden>火种工坊</a>
@@ -774,6 +775,10 @@
           </div>
           <p id="as-status" class="as-status" role="status" hidden></p>
           <div id="as-root" class="as-panel"></div>
+        </section>
+
+        <section id="persona-workshop" class="pw-panel" hidden aria-labelledby="persona-workshop-title">
+          <div id="persona-workshop-root"></div>
         </section>
       </section>
     </div>
