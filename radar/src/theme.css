@@ -1,0 +1,22 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+
+@theme {
+  --font-sans:
+    "Inter", -apple-system, BlinkMacSystemFont, "PingFang SC",
+    "Microsoft YaHei", Arial, sans-serif;
+  --color-primary: #008b78;
+  --color-primary-foreground: #fff;
+  --color-background: #fff;
+  --color-foreground: #192c37;
+  --color-popover: #fff;
+  --color-popover-foreground: #192c37;
+  --color-accent: #edfaf6;
+  --color-accent-foreground: #007a68;
+  --color-secondary: #eff5f6;
+  --color-secondary-foreground: #40515c;
+  --color-muted-foreground: #6b7c89;
+  --color-border: #e6ecef;
+  --color-input: #d9e4e6;
+  --color-ring: #00a988;
+}
